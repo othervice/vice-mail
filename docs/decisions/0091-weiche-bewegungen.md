@@ -104,7 +104,11 @@ Gescrollt wird wie bisher ohne Animation: Die Zeilen tragen eine Übergangsregel
 `data-list-glide`. Der `wheel`-Listener des Wischens ist nicht passiv (sonst ließe sich eine
 waagrechte Geste nicht vom Browser fernhalten); WebKit und Chromium warten darauf nur beim ersten
 Ereignis einer Geste, und er tut je Ereignis eine feste, kleine Arbeit (keine Messung des Layouts,
-kein Rendern). Gemessen: siehe „Ungeprüft“ und den Abschnitt Ergebnis der Stufe.
+kein Rendern). Gemessen mit `perf.e2e.mjs` im Debug-Build (`docs/testing/performance.md`, Stufe
+24): Scrollen 59,9 / 59,8 Bilder pro Sekunde wie vorher, Archivieren bis gezeichnet 45 ms (vorher
+36 ms), die übrigen Aktionen unverändert. Die Dauern liest `motion.ts` einmal aus den Tokens; bei
+jeder Animation neu gelesen, erzwangen sie gleich nach dem Archivieren einen Stil-Durchgang (83 ms
+bis gezeichnet im ersten Lauf).
 
 ## Verworfen
 
