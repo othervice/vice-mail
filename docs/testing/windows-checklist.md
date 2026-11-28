@@ -640,6 +640,18 @@ Zwei oder drei Konten einrichten; Windows 11 mit Transparenzeffekten (Mica) und 
   bei jedem Konto und im Fuß je einmal; → und ← klappen „Mehr“ auf und zu.
 - **Ergebnis:**
 
+## 25. Benachrichtigungen und Newsletter in der Liste (Stufe 24, 0089)
+
+_Folgt mit Stufe 24._
+
+## 26. Wischen und Bewegungen (Stufe 24, 0090, 0091)
+
+_Folgt mit Stufe 24._
+
+## 27. Echtheit des Absenders (Stufe 24, 0092)
+
+_Folgt mit Stufe 24._
+
 ## Notizen und „Wartet auf“
 
 _Platz für alles, was nicht in die Schritte passt._
