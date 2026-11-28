@@ -265,6 +265,19 @@ describe("stage 24, sender authenticity", () => {
     await screen.findByTestId("sender-warning");
   });
 
+  it("names the reasons in “All headers”, also for a trusted sender", async () => {
+    const { user } = setup({ ...SPOOFED, trusted: true }, { trustedSenders: [{ address: SPOOFED.address, createdAt: 1 }] });
+    await openFirst(user);
+    await user.click(screen.getByRole("button", { name: "More for this message" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Show all headers" }));
+    const block = await screen.findByTestId("all-headers-sender");
+    expect(block.textContent).toContain("Is the sender genuine?");
+    expect(block.textContent).toContain("paypa1.com looks like paypal.com.");
+    expect(block.textContent).toContain("You trust this sender, so the message shows no warning.");
+    expect(screen.queryByTestId("sender-warning")).toBeNull();
+    expect(await seriousFindings()).toEqual([]);
+  });
+
   it("lists trusted senders under Settings → Reading, where trust can be taken back", async () => {
     const { core, user } = setup(null, {
       trustedSenders: [

@@ -4544,6 +4544,9 @@ export const en = {
       loading: "Loading the headers…",
       failed: "The headers could not be loaded.",
       empty: "This message has no header fields.",
+      // Stage 24 (decision 0092).
+      sender: "Is the sender genuine?",
+      senderTrusted: "You trust this sender, so the message shows no warning.",
     },
   },
   redirect: {

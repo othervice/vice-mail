@@ -1546,6 +1546,10 @@ Absendern (Fläche `canvas`, Haarlinie, Schild mit Haken in `text-secondary`, 13
 solange die Mail offen ist. Einstellungen → Lesen → „Vertraute Absender“ listet die Adressen mit
 „Nicht mehr vertrauen“ (Zeilen wie bei „Externe Inhalte“).
 
+**Alle Kopfzeilen.** Hat die Prüfung Gründe gefunden, stehen sie (auch bei vertrauten Absendern)
+oben in „Alle Kopfzeilen“ unter „Ist der Absender echt?“ in 12 px, bei einem vertrauten Absender
+mit dem Satz, dass deshalb keine Warnung erscheint.
+
 ## Regeln für Interaktion
 
 - Jede Aktion wirkt sofort in der Oberfläche; der Abgleich mit dem Server läuft dahinter.

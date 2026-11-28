@@ -4526,6 +4526,9 @@ export const de: Translation = {
       loading: "Kopfzeilen werden geladen\u00a0…",
       failed: "Die Kopfzeilen konnten nicht geladen werden.",
       empty: "Diese Mail hat keine Kopfzeilen.",
+      // Stage 24 (decision 0092).
+      sender: "Ist der Absender echt?",
+      senderTrusted: "Du vertraust diesem Absender, deshalb zeigt die Mail keine Warnung.",
     },
   },
   redirect: {

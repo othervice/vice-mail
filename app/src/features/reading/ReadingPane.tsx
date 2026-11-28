@@ -535,6 +535,7 @@ export function ReadingPane({
             {allHeaders && (
               <AllHeaders
                 messageId={view.id}
+                senderCheck={view.senderCheck}
                 onHide={() => {
                   setHeadersFor(null);
                 }}

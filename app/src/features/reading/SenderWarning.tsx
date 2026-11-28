@@ -7,7 +7,7 @@ import type { SenderCheck, SenderReason } from "../../services/ipc";
 import { isTrusted, useSetSenderTrusted, useTrustedSenders } from "./senderQueries";
 
 /** One reason as a sentence; every value is the core's (domains, addresses, the brand). */
-function useReasonText(): (reason: SenderReason) => string {
+export function useReasonText(): (reason: SenderReason) => string {
   const { t } = useTranslation();
   return (reason) => {
     switch (reason.kind) {
