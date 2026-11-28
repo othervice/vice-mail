@@ -114,6 +114,8 @@ const rows = () =>
           name: row.querySelector('[data-testid="row-name"]')?.textContent ?? "",
           mark: box(row.querySelector('[data-testid="row-mark"]')),
           sender: box(row.querySelector('[data-testid="row-sender"]')),
+          // Stage 24 (decision 0089): a notification's or newsletter's icon starts the sender's column.
+          category: box(row.querySelector('[data-testid="row-category"]')),
           unreadDot: box(row.querySelector('[data-testid="row-unread-dot"]')),
           subject: box(row.querySelector('[data-testid="row-subject"]')),
           accountDot: box(dot),
@@ -190,7 +192,7 @@ describe("stage 22: no pictures, the mark column, account dots and the settings 
       assert.ok(row.mark, `no mark column in "${row.name}"`);
       assert.ok(Math.abs(row.mark.width - 16 * scale) < 1, `the mark column of "${row.name}" is ${String(row.mark.width)} px`);
       // Stage 23 (decision 0084): 4 px in narrow (several-line) rows, 8 px in wide ones.
-      const after = row.sender.left - row.mark.right;
+      const after = (row.category ?? row.sender).left - row.mark.right;
       assert.ok([4, 8].some((gap) => Math.abs(after - gap * scale) < 1.5), `the sender of "${row.name}" is ${String(after)} px after the mark`);
       assert.equal(row.accountDot, null, `an account dot in a single account's list ("${row.name}")`);
       if (row.unreadDot) assert.ok(row.unreadDot.left >= row.mark.left && row.unreadDot.right <= row.mark.right, "the unread dot is not in the mark column");
