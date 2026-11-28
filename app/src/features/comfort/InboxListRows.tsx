@@ -1,21 +1,17 @@
-import { AlarmClockCheck, Bell, ChevronDown, ChevronRight, MailWarning, Newspaper, Pin, Zap, type LucideIcon } from "lucide-react";
+import { AlarmClockCheck, ChevronDown, ChevronRight, MailWarning, Pin, Zap, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
-import type { Address, MessageCategory } from "../../services/ipc";
+import type { Address } from "../../services/ipc";
 import { useLayoutStore } from "../../stores/layout";
 import { useNarrowList, useTreeList } from "../messages/listLayout";
 import type { InboxBlock, InboxBundle } from "./inboxRows";
+import { CategoryIcon, senderTone } from "./rowCategory";
 
 const BLOCK_ICONS: Record<InboxBlock, LucideIcon> = {
   pinned: Pin,
   returned: AlarmClockCheck,
   followUps: MailWarning,
   priority: Zap,
-};
-
-export const BUNDLE_ICONS: Record<Exclude<MessageCategory, "person">, LucideIcon> = {
-  notification: Bell,
-  newsletter: Newspaper,
 };
 
 function senderName(address: Address): string {
@@ -82,7 +78,6 @@ export function BundleRow({ bundle, expanded }: BundleRowProps) {
   const compact = useLayoutStore((state) => state.density === "compact");
   const wrap = narrow && !compact;
   const category = bundle.category === "person" ? "notification" : bundle.category;
-  const Icon = BUNDLE_ICONS[category];
   const name = t(`comfort.bundle.${category}`);
   const { count, unread, senders } = bundle.summary;
   const others = count - senders.reduce((sum, chip) => sum + chip.count, 0);
@@ -100,10 +95,14 @@ export function BundleRow({ bundle, expanded }: BundleRowProps) {
   ]
     .filter(Boolean)
     .join(", ");
+  // Stage 24 (decision 0089): the icon and the quiet look of the rows of its category; unread
+  // shows in the dot, the counter ("2 new") and the unread senders' chips.
   const title = (
     <>
-      <Icon aria-hidden className="size-(--ui-icon-small) shrink-0 text-secondary" strokeWidth={1.75} data-testid="bundle-icon" />
-      <span className={cx("shrink-0 truncate text-13 text-primary", unread > 0 ? "font-bold" : "font-semibold")}>{name}</span>
+      <CategoryIcon category={category} tooltip={false} data-testid="bundle-icon" />
+      <span className={cx("shrink-0 truncate text-13", senderTone(unread > 0, category))} data-testid="bundle-name">
+        {name}
+      </span>
       <span className="shrink-0 text-12 text-tertiary tabular-nums" data-testid="bundle-count">
         {counter}
       </span>
@@ -118,7 +117,7 @@ export function BundleRow({ bundle, expanded }: BundleRowProps) {
           data-testid="bundle-chip"
           className={cx(
             "flex min-w-0 shrink items-center gap-1 text-12",
-            chip.unread > 0 ? "font-medium text-primary" : "text-secondary",
+            chip.unread > 0 ? "text-primary" : "text-secondary",
           )}
         >
           <span className="truncate" data-testid="bundle-chip-name">

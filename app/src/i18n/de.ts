@@ -2460,6 +2460,11 @@ export const de: Translation = {
       collapsed: "zugeklappt",
       expanded: "aufgeklappt",
     },
+    // Stufe 24 (Entscheidung 0089): die Kategorie einer Zeile (Tooltip ihres Symbols, Name der Zeile).
+    rowCategory: {
+      notification: "Benachrichtigung",
+      newsletter: "Newsletter",
+    },
     marks: {
       important: "Wichtiger Absender",
       pinned: "Angepinnt",

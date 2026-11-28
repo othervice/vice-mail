@@ -42,6 +42,7 @@ import { useMarkReadOnOpen } from "../actions/useMarkReadOnOpen";
 import { useAppInfo } from "../app-info/queries";
 import { isMarkKind, useListSource, type ListKind } from "../comfort/listSources";
 import type { MarkListKind } from "../comfort/queries";
+import { useRowCategories } from "../comfort/rowCategory";
 import { ListResizeHandle } from "../layout/ListResizeHandle";
 import { NoMessageSelected } from "../reading/NoMessageSelected";
 import { usePreviewing } from "../reading/usePreviewing";
@@ -266,7 +267,8 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
   const unreadSource = useUnreadSource(unreadScope, ["messages", account.id, mailbox.id], listView.active ? null : unreadMode, selection.items);
   const threadSource = useThreadSource(account.id, mailbox.id, conversations && kind === "folder" && !unreadSource && !listView.active);
   const comfortSource = useListSource(unreadSource || listView.active ? "folder" : kind, account, mailbox);
-  const source = listView.source ?? unreadSource ?? threadSource ?? comfortSource;
+  // Stage 24 (decision 0089): every list of the inbox shows notifications and newsletters apart.
+  const source = useRowCategories(listView.source ?? unreadSource ?? threadSource ?? comfortSource, kind === "inbox");
   const platform = shortcutPlatform(useAppInfo().data?.platform);
   const mailboxes = useMailboxes(account.id).data;
   const pages = useMessagePages(account.id, mailbox.id, kind === "folder" && !conversations && !unreadSource && !listView.active);

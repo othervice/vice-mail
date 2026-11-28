@@ -2475,6 +2475,11 @@ export const en = {
       collapsed: "collapsed",
       expanded: "expanded",
     },
+    // Stage 24 (decision 0089): the category of one row (its icon's tooltip, the row's name).
+    rowCategory: {
+      notification: "Notification",
+      newsletter: "Newsletter",
+    },
     marks: {
       important: "Important sender",
       pinned: "Pinned",

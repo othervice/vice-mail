@@ -106,8 +106,8 @@ export function handleInboxChanged(queryClient: QueryClient, accountId: AccountI
   refreshAttachmentPins(queryClient);
 }
 
-export function useInboxSettings() {
-  return useQuery({ queryKey: inboxSettingsQueryKey, queryFn: () => comfortIpc.getInboxSettings() });
+export function useInboxSettings(enabled = true) {
+  return useQuery({ queryKey: inboxSettingsQueryKey, queryFn: () => comfortIpc.getInboxSettings(), enabled });
 }
 
 /** Categories and bundles on or off (device setting). `inboxChanged` reloads the lists. */

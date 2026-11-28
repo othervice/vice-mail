@@ -88,6 +88,8 @@ const READING_COMMANDS = new Set([
   "list_inbox",
   "get_message_category",
   "set_notification_texts",
+  // Stage 24 (decision 0089): whether categories are on, for the look of the inbox's rows.
+  "get_inbox_settings",
   // Stage 9 part B: unsubscribe options and invitations (local, nothing sent), launch links (local).
   "get_message_extras",
   "take_launch_links",

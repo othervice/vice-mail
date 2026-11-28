@@ -12,6 +12,7 @@ import { MessageList, NO_SELECTION, type ListSelection, type MessageListHandle }
 import type { ListTableConfig } from "../views/TableHeader";
 import { MIXED_LIST_SCOPE } from "../../stores/listSelect";
 import { useUnifiedInboxSource } from "../comfort/listSources";
+import { useRowCategories } from "../comfort/rowCategory";
 import { ListResizeHandle } from "../layout/ListResizeHandle";
 import { NoMessageSelected } from "../reading/NoMessageSelected";
 import { usePreviewing } from "../reading/usePreviewing";
@@ -70,10 +71,14 @@ function UnifiedPanes({ view, accounts, name, platform }: PanesProps) {
   });
   const unread = useUnreadSource(unreadScope, ["unified", view], listView.active ? null : unreadMode, selection.items);
   const sorted = useUnifiedInboxSource(view, !unread && !listView.active);
-  const source: MessageListSource = {
-    empty: { icon: Inbox, title: t("unified.empty.title"), body: t("unified.empty.body") },
-    ...(listView.source ?? unread ?? sorted),
-  };
+  // Stage 24 (decision 0089): notifications and newsletters apart from people's mail.
+  const source = useRowCategories(
+    {
+      empty: { icon: Inbox, title: t("unified.empty.title"), body: t("unified.empty.body") },
+      ...(listView.source ?? unread ?? sorted),
+    },
+    true,
+  );
   return (
     <MixedPanes
       accounts={accounts}

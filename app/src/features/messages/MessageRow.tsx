@@ -7,6 +7,7 @@ import type { AccountColor, Address, MessageActivity, MessageListItem, SearchHig
 import { useLayoutStore } from "../../stores/layout";
 import { accountFill } from "../accounts/accountColor";
 import { RowMarks, useRowMarkLabels, type RowMark } from "../comfort/RowMarks";
+import { CategoryIcon, senderTone, subjectTone, type RowCategory } from "../comfort/rowCategory";
 import { formatSize } from "../reading/format";
 import { formatFullDate, formatListDate, type DayBounds } from "./rows";
 
@@ -67,6 +68,11 @@ export interface RowDecoration {
    * conversation tree, which stays while a newer message becomes the row's.
    */
   threadId?: number | null;
+  /**
+   * Stage 24 (decision 0089): a notification's or newsletter's row in an inbox with categories
+   * on: the category's icon before the sender, the quiet look, the category in the row's name.
+   */
+  category?: RowCategory;
 }
 
 /** Where `trimmed` starts in `raw`, so ranges into `raw` still fit after trimming. */
@@ -126,6 +132,7 @@ export function useRowLabel(
   const comfortMarks = useRowMarkLabels();
   return [
     item.unread && t("list.unread"),
+    decoration?.category && t(`comfort.rowCategory.${decoration.category}`),
     who,
     rowSubject(item, decoration).text || t("list.noSubject"),
     decoration?.account && t("presentation.rowAccount", { name: decoration.account }),
@@ -362,10 +369,12 @@ export function MessageRowContent({
   // Narrow comfortable rows give the preview a line of its own.
   const threeLine = twoLine && !compact;
 
+  // Stage 24 (decision 0089): notifications and newsletters quieter, with their icon.
+  const category = decoration?.category;
   const senderText = (
     <span
       title={who}
-      className={cx("min-w-0 truncate text-13 text-primary", item.unread ? "font-bold" : "font-semibold")}
+      className={cx("min-w-0 truncate text-13", senderTone(item.unread, category))}
       data-testid="row-sender"
     >
       {highlights && !showRecipients && item.from && ownSender ? (
@@ -377,7 +386,12 @@ export function MessageRowContent({
   );
   // The sender's column (narrow: as wide as the names; the account's name beside them gives way
   // first).
-  const sender = <span className={cx("flex min-w-0 items-center", !twoLine && "w-(--ui-list-sender-width) shrink-0")}>{senderText}</span>;
+  const sender = (
+    <span className={cx("flex min-w-0 items-center gap-2", !twoLine && "w-(--ui-list-sender-width) shrink-0")}>
+      {category && <CategoryIcon category={category} />}
+      {senderText}
+    </span>
+  );
   const previewElement = preview && (
     <span
       className={cx("min-w-0 truncate text-12 text-tertiary", !threeLine && "flex-1 basis-0")}
@@ -400,10 +414,7 @@ export function MessageRowContent({
     <span className="flex min-w-0 flex-1 items-center gap-2">
       <span
         title={subject}
-        className={cx(
-          "min-w-0 truncate text-13",
-          !shownSubject.text ? "text-tertiary" : item.unread ? "font-semibold text-primary" : "text-primary",
-        )}
+        className={cx("min-w-0 truncate text-13", !shownSubject.text ? "text-tertiary" : subjectTone(item.unread, category))}
         data-testid="row-subject"
       >
         {highlights && shownSubject.text && shownSubject.offset !== null ? (
@@ -571,6 +582,8 @@ export function TableRowContent({
   const activity = rowActivity(item);
   const threadCount = decoration?.threadCount ?? 1;
   const recipients = item.to.length > 0 ? item.to.map(addressName).join(", ") : "";
+  // Stage 24 (decision 0089): as in the rows.
+  const category = decoration?.category;
   const cell = (id: TableColumnId) => {
     switch (id) {
       case "flag":
@@ -587,13 +600,9 @@ export function TableRowContent({
         );
       case "correspondent":
         return (
-          <span
-            key={id}
-            title={who}
-            className={cx("min-w-0 truncate pe-3 text-13 text-primary", item.unread ? "font-bold" : "font-semibold")}
-            data-testid="cell-correspondent"
-          >
-            {who}
+          <span key={id} title={who} className="flex min-w-0 items-center gap-2 pe-3 text-13" data-testid="cell-correspondent">
+            {category && <CategoryIcon category={category} />}
+            <span className={cx("min-w-0 truncate", senderTone(item.unread, category))}>{who}</span>
           </span>
         );
       case "recipient":
@@ -607,10 +616,7 @@ export function TableRowContent({
           <span key={id} className="flex min-w-0 items-center gap-2 pe-3" data-testid="cell-subject">
             <span
               title={subject}
-              className={cx(
-                "min-w-0 truncate text-13",
-                !shownSubject.text ? "text-tertiary" : item.unread ? "font-semibold text-primary" : "text-primary",
-              )}
+              className={cx("min-w-0 truncate text-13", !shownSubject.text ? "text-tertiary" : subjectTone(item.unread, category))}
             >
               {subject}
             </span>

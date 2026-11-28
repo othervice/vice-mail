@@ -192,6 +192,13 @@ const CONTROL_PAIRS: [string, string][] = [
   ...ACCOUNTS.map((account): [string, string] => [account, "selected-muted"]),
   ...["toolbar", "panel", "button", "band"].map((bg): [string, string] => ["border-strong", bg]),
   ...["toolbar", "button", "rail-selected", "band", "panel"].map((bg): [string, string] => ["focus-ring", bg]),
+  // Stage 24 (decision 0089): the category's icon (tertiary) of notifications and newsletters,
+  // and their quiet sender and read subject (secondary, text pairs above), on the list, its hover,
+  // the muted selection, the unfolded bundle's card and the priority card. In the filled
+  // selection both turn to `text-on-accent` (on `accent-fill`, above).
+  ...["text-tertiary", "text-secondary"].flatMap((fg) =>
+    ["surface-list", "hover", "selected-muted", "surface-raised", "priority-tint"].map((bg): [string, string] => [fg, bg]),
+  ),
 ];
 
 describe.each(Object.entries(themes))("%s theme", (_name, tokens) => {
