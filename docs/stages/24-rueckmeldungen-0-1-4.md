@@ -33,6 +33,51 @@ vollständig ist.
   zeigen oben eine kleine Marke mit Symbol („Benachrichtigung ▾“) und einem Menü: „Als Person
   einordnen“, „Absender wichtig“, „Warum hier?“. Wartet auf Bestätigung.
 
+### 3 — Nur bei Personen melden
+
+- Gewählt (28.11.) aus der Ideenliste: Popup und Ton nur bei Mails von Personen und wichtigen
+  Absendern (Block „Priorität“); Benachrichtigungen und Newsletter kommen still an. Einstellbar pro
+  Konto. Passt zu Punkt 1 (dieselbe Einordnung entscheidet, ob eine Mail sich meldet).
+- Offen beim Bau: Standardwert (Vorschlag: an für neue und bestehende Konten, mit Hinweis im
+  Abschnitt „Benachrichtigungen“), Verhalten von Zähler am Dock/Taskleiste (Vorschlag: zählt
+  weiter alle ungelesenen, wie bisher).
+
+### 4 — Wischen auf dem Trackpad
+
+- Gewählt (28.11.): Mit zwei Fingern über eine Zeile der Liste wischen; nach links archivieren,
+  nach rechts gelesen/ungelesen, beide Richtungen einstellbar. Hinter der Zeile erscheinen Farbe
+  und Symbol der Aktion, ab einer Schwelle rastet sie ein; Loslassen vor der Schwelle bricht ab.
+  Mac-Trackpad und Windows-Precision-Touchpads (waagrechte Scroll-Ereignisse), Mausrad bleibt
+  unberührt. Nur lesende Konten: Wischen zeigt den bekannten Hinweis statt der Aktion.
+
+### 5 — Weiche Bewegungen
+
+- Gewählt (28.11.): Archivierte, gelöschte und verschobene Mails gleiten aus der Liste und die
+  Lücke schließt sich; Ordner klappen weich auf; die Karte für neue Mails gleitet herein; Zähler
+  wechseln ohne Sprung. „Bewegung reduzieren“ im System schaltet alles ab (Barrierefreiheit). Die
+  Leistungsziele gelten weiter (sichtbare Reaktion unter 100 ms, Scrollen mit 60 Bildern pro
+  Sekunde).
+
+### 6 — Echtheit des Absenders
+
+- Gewählt (28.11.): Hinweis im Lesebereich, wenn
+  - der Anzeigename eine bekannte Marke oder einen Kontakt nennt, die Adresse aber woanders
+    herkommt (z. B. „PayPal“ von einer Gmail-Adresse),
+  - die Domain eine bekannte oder schon gesehene nachahmt (paypa1.com, rn statt m, fremde
+    Schriftzeichen),
+  - die Prüfung des eigenen Mailservers fehlgeschlagen ist (`Authentication-Results`: SPF, DKIM,
+    DMARC), nur von Servern des eigenen Kontos gelesen, nicht aus beliebigen Kopfzeilen.
+- Ohne Netzverbindung, nur aus den Kopfzeilen und den lokalen Kontakten. Keine Warnung ohne
+  Begründung; der Hinweis sagt, was auffällt.
+
+### Größere Vorhaben (nicht in 0.1.5)
+
+- Gewählt (28.11.) als eigene Stufen nach 0.1.5, siehe Entscheidung 0088:
+  - Kalender und Kontakte mit dem Server abgleichen (CalDAV/CardDAV).
+  - Verschlüsseln und Signieren (S/MIME, PGP).
+- Nicht gewählt: Zusagen/Absagen bei Einladungen, Konversation stummschalten, Newsletter
+  aufräumen, Tempo im echten Build, Serverregeln und Abwesenheitsnotiz (Sieve).
+
 ## Ergebnis
 
 Noch offen; die Liste wird gesammelt.

@@ -162,8 +162,8 @@ Geprüft wird mit 10.000, 100.000 und 500.000 Mails, mehreren Konten, sehr lange
 
 ## Nicht in Version 1
 
-- PGP und S/MIME
-- Kalender und Adressbuch-Abgleich (CalDAV, CardDAV); Einladungen werden nur angezeigt. Kommt als eigene Stufe nach Version 1 (0032)
+- PGP und S/MIME; kommt als eigene Stufe nach 0.1.5 (0088)
+- Kalender und Adressbuch-Abgleich (CalDAV, CardDAV); Einladungen werden bis dahin nur angezeigt. Kommt als eigene Stufe nach 0.1.5 (0032, 0088)
 - POP3
 - Serverseitige Filter (Sieve)
 - Eigener Sync-Server; die Sync-Schicht ist aber so gebaut, dass ein zweiter Transportweg möglich bleibt
