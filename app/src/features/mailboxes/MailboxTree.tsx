@@ -25,6 +25,7 @@ import { accountReadScope, useMarkReadItem } from "./markRead";
 import { useMailboxes } from "./queries";
 import { buildMailboxTree, isRoleView, splitAccountTree, type MailboxNode } from "./tree";
 import { DROP_REFUSED_CLASS, dropTargetState, useDropTarget } from "./useDropTarget";
+import { useCountMotion } from "../../components/useCountMotion";
 
 interface MailboxTreeProps {
   account: Account;
@@ -58,11 +59,14 @@ export function accountUnread(mailboxes: readonly Mailbox[]): number {
  */
 export function UnreadCount({ count, emphasis = false }: { count: number; emphasis?: boolean }) {
   const { i18n } = useTranslation();
+  // Stage 24 (decision 0091): a new number without a jump.
+  const ref = useCountMotion<HTMLSpanElement>(count);
   if (count <= 0) return null;
   return (
     <>
       {" "}
       <span
+        ref={ref}
         aria-hidden
         className={cx(
           "ms-auto shrink-0 ps-2 text-12 tabular-nums group-hover/folder:invisible group-focus-visible/folder:invisible group-has-[[aria-expanded=true]]/folder:invisible",

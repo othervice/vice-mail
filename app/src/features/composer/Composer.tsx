@@ -13,7 +13,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -60,6 +60,7 @@ import { useAppInfo } from "../app-info/queries";
 import { formatShortcut, shortcutPlatform } from "../actions/shortcuts";
 import { formatSize, htmlToText, invalidAddressIn, textToHtml } from "./addresses";
 import { ComposerAttachments } from "./ComposerAttachments";
+import { barEnters, cardEnters, cardLeaves, cardMounted, composerCard } from "./cardMotion";
 import { MailtoNotices } from "../extras/MailtoNotices";
 import { useComposeIdentities } from "./queries";
 import { RecipientField } from "./RecipientField";
@@ -177,6 +178,17 @@ function loadOnce(key: string, start: () => Promise<Draft>): Promise<Draft> {
 export function ComposerHost() {
   const session = useComposerStore((state) => state.session);
   const open = session !== null;
+  // Stage 24 (decision 0091): the card glides out when it closes (or another one takes its
+  // place): a copy of it, taken before the card leaves the DOM. It glides in by itself (`seq`).
+  useEffect(
+    () =>
+      useComposerStore.subscribe((state, previous) => {
+        if (!previous.session || state.session?.seq === previous.session.seq) return;
+        const card = composerCard();
+        if (card) cardLeaves(card, "close");
+      }),
+    [],
+  );
   // Closed (sent, saved, discarded): the focus goes back to where it was, e.g. the message list.
   useEffect(() => {
     if (open) return;
@@ -219,7 +231,7 @@ function Composer({ seq, source }: { seq: number; source: ComposerSource }) {
   if (draft) return <ComposerForm seq={seq} initial={draft} prefill={source.kind === "new" ? source.prefill : undefined} />;
   const title = t(`composer.title.${loadingTitle(source.kind)}`);
   return (
-    <ComposerFrame title={title} heading={<ComposerTitle title={title} />} onClose={close}>
+    <ComposerFrame seq={seq} title={title} heading={<ComposerTitle title={title} />} onClose={close}>
       {error ? (
         <div className="px-6 py-4">
           <ErrorNotice
@@ -350,6 +362,8 @@ function placeCard(node: HTMLElement, host: HTMLElement): HTMLElement[] {
 }
 
 interface ComposerFrameProps {
+  /** Stage 24: the composer this card belongs to (it glides in once per composer). */
+  seq: number;
   /** The card's name (the subject, else the kind of message); also the minimised bar's text. */
   title: string;
   /** The top line's main part: the subject field (or the title while loading). */
@@ -373,7 +387,7 @@ interface ComposerFrameProps {
  * "Minimise" docks it as a slim bar at the bottom of the window; the draft, the editor and the
  * focus inside wait there. In a window of its own (stage 8) the same card fills the window.
  */
-function ComposerFrame({ title, heading, onClose, status, actions, children, onKeyDown, dropping = false, minimised = false, onMinimisedChange }: ComposerFrameProps) {
+function ComposerFrame({ seq, title, heading, onClose, status, actions, children, onKeyDown, dropping = false, minimised = false, onMinimisedChange }: ComposerFrameProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const platform = shortcutPlatform(useAppInfo().data?.platform);
@@ -397,7 +411,16 @@ function ComposerFrame({ title, heading, onClose, status, actions, children, onK
     };
   }, [covering, setCardOpen]);
 
+  // Stage 24 (decision 0091): the floating card glides in when its composer opens.
+  const entered = useEffectEvent(() => {
+    if (card.current && !inWindow && !shownMinimised) cardMounted(card.current, seq);
+  });
+  useLayoutEffect(() => {
+    entered();
+  }, []);
   const minimise = () => {
+    // Stage 24 (decision 0091): the card shrinks towards its bar while the bar slides up.
+    if (card.current && !inWindow) cardLeaves(card.current, "bar");
     onMinimisedChange?.(true);
   };
   const restore = () => {
@@ -409,9 +432,11 @@ function ComposerFrame({ title, heading, onClose, status, actions, children, onK
     if (wasMinimised.current === shownMinimised) return;
     wasMinimised.current = shownMinimised;
     if (shownMinimised) {
+      if (card.current) barEnters(card.current);
       restoreButton.current?.focus();
       return;
     }
+    if (card.current) cardEnters(card.current, "bar");
     const target = lastFocus.current;
     lastFocus.current = null;
     if (target?.isConnected && card.current?.contains(target) && shown(target)) target.focus();
@@ -1372,6 +1397,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const busySending = sending || frozen || scheduling;
   return (
     <ComposerFrame
+      seq={seq}
       title={title}
       heading={
         <input

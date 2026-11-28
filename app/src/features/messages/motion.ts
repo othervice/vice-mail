@@ -1,4 +1,4 @@
-import { animate, motionMs, removeAfter } from "../../components/motion";
+import { animate, motionCopy, removeAfter } from "../../components/motion";
 
 /**
  * Stage 24 (decision 0091): motion of the message list. Rows that leave it because of an action
@@ -11,14 +11,6 @@ import { animate, motionMs, removeAfter } from "../../components/motion";
  * pointer events, hidden from screen readers), and the rows below glide up because the list
  * carries `data-list-glide` for a moment (their position animates, app.css).
  */
-
-/** Attributes a copy must not keep: it is no option, no target of anything, found by no test. */
-const SCRUBBED = ["id", "role", "tabindex", "aria-selected", "aria-describedby", "aria-setsize", "aria-posinset", "aria-level", "aria-expanded", "aria-busy", "data-index", "data-testid", "draggable"];
-
-function scrub(element: Element): void {
-  for (const name of SCRUBBED) element.removeAttribute(name);
-  for (const child of element.children) scrub(child);
-}
 
 /** Where a row slides, from where it is now (a swiped row from its offset). */
 export interface SlideOut {
@@ -34,18 +26,9 @@ export interface SlideOut {
  * (nothing under reduced motion).
  */
 export function slideOutCopy(row: HTMLElement, layer: HTMLElement, slide: SlideOut): boolean {
-  if (motionMs("base") === 0) return false;
-  const copy = row.cloneNode(true) as HTMLElement;
-  scrub(copy);
-  copy.setAttribute("aria-hidden", "true");
-  copy.inert = true;
-  // The inline style of the original is the CSSOM's (the CSP allows no style attributes); the
-  // copy gets it the same way, whatever an engine makes of a cloned attribute.
-  copy.removeAttribute("style");
-  copy.style.transform = row.style.transform;
-  const progress = row.style.getPropertyValue("--swipe-progress");
-  if (progress) copy.style.setProperty("--swipe-progress", progress);
-  layer.append(copy);
+  // Its place (the virtualizer's `transform`) and the swipe's progress come with it.
+  const copy = motionCopy(row, layer);
+  if (!copy) return false;
   const content = copy.querySelector<HTMLElement>(":scope > [data-swipe-content]");
   if (content) {
     content.removeAttribute("style");

@@ -71,3 +71,47 @@ export function removeAfter(element: Element, animation: Animation | null, speed
   animation.finished.then(remove, remove);
   window.setTimeout(remove, motionMs(speed) + 200);
 }
+
+/** Attributes a copy for motion must not keep: it is no control, no target, found by no test. */
+const SCRUBBED = [
+  "id",
+  "role",
+  "tabindex",
+  "aria-selected",
+  "aria-describedby",
+  "aria-labelledby",
+  "aria-controls",
+  "aria-setsize",
+  "aria-posinset",
+  "aria-level",
+  "aria-expanded",
+  "aria-busy",
+  "data-index",
+  "data-testid",
+  "draggable",
+];
+
+function scrub(element: Element): void {
+  for (const name of SCRUBBED) element.removeAttribute(name);
+  for (const child of element.children) scrub(child);
+}
+
+/**
+ * A copy of `element` for motion only, appended to `parent`: something that just left the DOM
+ * (or changed its shape) can still be seen leaving. Hidden from screen readers, inert, without
+ * ids, roles or test ids; its inline style comes from the original through the CSSOM (the CSP
+ * allows no style attributes), whatever an engine makes of a cloned one. Null under "reduce
+ * motion", where nothing is seen leaving.
+ */
+export function motionCopy(element: HTMLElement, parent: Element): HTMLElement | null {
+  if (motionMs("base") === 0) return null;
+  const copy = element.cloneNode(true) as HTMLElement;
+  scrub(copy);
+  copy.setAttribute("aria-hidden", "true");
+  copy.inert = true;
+  copy.removeAttribute("style");
+  for (const name of Array.from(element.style)) copy.style.setProperty(name, element.style.getPropertyValue(name));
+  copy.style.pointerEvents = "none";
+  parent.append(copy);
+  return copy;
+}

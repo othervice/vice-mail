@@ -6,6 +6,7 @@ import { ResizeHandle } from "../components/ResizeHandle";
 import { useAccountMoveByDrag } from "../features/accounts/accountDrag";
 import { useSelectedAccount } from "../features/accounts/selection";
 import { useSidebarFoldStore } from "../features/layout/sidebarFolds";
+import { setSidebarMotionRoot } from "../components/flip";
 import { MailboxTree } from "../features/mailboxes/MailboxTree";
 import { useDragAutoScroll } from "../features/mailboxes/useDragAutoScroll";
 import { useMailboxes } from "../features/mailboxes/queries";
@@ -211,6 +212,8 @@ export function SidebarColumn({ overlay }: { overlay: boolean }) {
           sideways; should anything still do it, it goes straight back. */}
       <div
         id={contentId}
+        // Stage 24 (decision 0091): its parts open and close smoothly (components/flip.ts).
+        ref={setSidebarMotionRoot}
         onScroll={(event) => {
           if (event.currentTarget.scrollLeft !== 0) event.currentTarget.scrollLeft = 0;
         }}

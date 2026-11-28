@@ -22,6 +22,7 @@ import { useBoundShortcuts } from "../stores/shortcuts";
 import type { Account } from "../services/ipc";
 import { useUiStore, type MailViewId } from "../stores/ui";
 import type { DropRole } from "../stores/drag";
+import { useCountMotion } from "../components/useCountMotion";
 
 /** Roving focus of the rail group the entry belongs to (`useRovingFocus`). */
 type Roving = ReturnType<ReturnType<typeof useRovingFocus>["itemProps"]>;
@@ -138,8 +139,11 @@ function StateBadge({ account }: { account: Account }) {
  * once something needs the user.
  */
 export function RailCount({ value, attention, trailing = false, ...rest }: { value: string; attention: boolean; trailing?: boolean; "data-testid": string }) {
+  // Stage 24 (decision 0091): a new number without a jump.
+  const ref = useCountMotion<HTMLSpanElement>(value);
   return (
     <span
+      ref={ref}
       aria-hidden
       data-testid={rest["data-testid"]}
       data-attention={attention || undefined}

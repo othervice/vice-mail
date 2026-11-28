@@ -19,6 +19,7 @@ import type { Account } from "../services/ipc";
 import { useUiStore } from "../stores/ui";
 import { coversScope } from "../features/unified/scope";
 import { RailCount, useActivityEntry, useOutboxEntry, type StatusEntry } from "./IconRail";
+import { useCountMotion } from "../components/useCountMotion";
 
 /** A view row's "…": hide it from the column and the rail, or "Edit views…". */
 function ViewRowMenu({ id, onHide, returnFocus }: { id: ColumnViewId; onHide: () => void; returnFocus: () => void }) {
@@ -42,6 +43,8 @@ function ViewRowMenu({ id, onHide, returnFocus }: { id: ColumnViewId; onHide: ()
 
 /** The count of Activity or the outbox: quiet while things wait, a red pill once they need the user. */
 function StatusCount({ entry, ...rest }: { entry: StatusEntry; "data-testid": string }) {
+  // Stage 24 (decision 0091): a new number without a jump (the red pill has its own).
+  const ref = useCountMotion<HTMLSpanElement>(entry.count);
   if (!entry.count) return null;
   return (
     <>
@@ -49,7 +52,7 @@ function StatusCount({ entry, ...rest }: { entry: StatusEntry; "data-testid": st
       {entry.attention > 0 ? (
         <RailCount value={entry.count} attention trailing data-testid={rest["data-testid"]} />
       ) : (
-        <span aria-hidden data-testid={rest["data-testid"]} className="ms-auto shrink-0 ps-2 text-12 text-tertiary tabular-nums">
+        <span ref={ref} aria-hidden data-testid={rest["data-testid"]} className="ms-auto shrink-0 ps-2 text-12 text-tertiary tabular-nums">
           {entry.count}
         </span>
       )}
