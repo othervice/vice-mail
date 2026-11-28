@@ -698,6 +698,18 @@ fn the_users_own_and_known_mail_is_quiet() {
         &format!("From: Anna <anna@other.example>\n{BODY}"),
         "first name only",
     );
+    // A role many senders share, also when the user wrote to one of them.
+    let mut support = context();
+    support.correspondents.push(Correspondent {
+        address: "support@shop-a.example".into(),
+        group: 9,
+        names: vec!["Customer Service".into()],
+    });
+    let check = check_with(
+        &format!("From: Customer Service <noreply@shop-b.example>\n{BODY}"),
+        &support,
+    );
+    assert!(check.reasons.is_empty(), "{:?}", check.reasons);
 }
 
 #[test]

@@ -62,7 +62,8 @@ hebt nie einen anderen Grund auf und wird nie als „echt“ angezeigt.
 - **Name eines Kontakts, andere Adresse:** nur für Kontakte, denen der Nutzer selbst geschrieben
   hat (`contact.sent > 0`, höchstens die 5.000 häufigsten), damit ein zufälliger Namensvetter
   nichts auslöst. Der Name muss aus mindestens zwei Wörtern mit zusammen fünf Buchstaben bestehen
-  und als Wortmenge gleich sein („Schmidt, Anna“ = „Anna Schmidt“, „Jürgen“ = „JURGEN“). Still
+  und als Wortmenge gleich sein („Schmidt, Anna“ = „Anna Schmidt“, „Jürgen“ = „JURGEN“); Namen
+  nur aus Dienstwörtern („Customer Service“, „Kundenservice Team“) sind keine Person. Still
   bleibt es, wenn der Nutzer auch der Absenderadresse schreibt, die Adresse zur selben
   Kontaktgruppe gehört (zusammengeführt) oder eine bekannte Adresse des Kontakts dieselbe
   registrierbare Domain hat (dieselbe Firma). Ein Kollege, der von privat schreibt, löst die

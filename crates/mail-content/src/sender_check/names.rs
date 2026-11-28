@@ -182,7 +182,8 @@ pub(crate) fn address_in_name(name: &str, sender_key: &str) -> Option<String> {
 }
 
 /// A person's name for comparing with contacts: the folded words, sorted, only for names of
-/// at least two words with five letters or more ("Anna Schmidt", "Schmidt, Anna").
+/// at least two words with five letters or more ("Anna Schmidt", "Schmidt, Anna") that are not
+/// only service words ("Customer Service").
 pub(crate) fn person_name_key(name: &str) -> Option<Vec<String>> {
     let visible = strip_hidden_chars(name).text;
     let folded = fold(&visible);
@@ -193,6 +194,10 @@ pub(crate) fn person_name_key(name: &str) -> Option<Vec<String>> {
         .collect();
     let letters: usize = words.iter().map(|w| w.chars().count()).sum();
     if words.len() < 2 || letters < 5 || words.iter().all(|w| w.chars().count() < 2) {
+        return None;
+    }
+    // "Customer Service", "Kundenservice Team": a role many senders share, not a person.
+    if words.iter().all(|w| SERVICE.contains(&skeleton(w))) {
         return None;
     }
     words.sort();
@@ -303,5 +308,8 @@ mod tests {
         assert_eq!(person_name_key("Anna"), None);
         assert_eq!(person_name_key("A B"), None);
         assert!(person_name_key("Li Na Wu").is_some());
+        assert_eq!(person_name_key("Customer Service"), None);
+        assert_eq!(person_name_key("Kundenservice Team"), None);
+        assert_eq!(person_name_key("Support Team"), None);
     }
 }
