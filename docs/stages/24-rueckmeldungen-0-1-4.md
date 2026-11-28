@@ -6,7 +6,7 @@
 erst alle Rückmeldungen sammeln, gebaut wird erst, wenn der Mensch sagt, dass die Liste
 vollständig ist.
 
-**Stand:** Sammeln (seit 28.11.2026). Noch nichts umgesetzt.
+**Stand:** Liste vollständig (28.11.2026: „sonst noch was? ansonsten leg los“). In Arbeit.
 
 ## Rückmeldungen
 
@@ -21,7 +21,8 @@ vollständig ist.
 - Vorschlag (26.11. an den Menschen): Zeilen von Benachrichtigungen und Newslettern bekommen ein
   kleines Symbol vor dem Absender (Glocke bzw. Zeitung) und stehen ruhiger da (Absender grau,
   nicht fett; ungelesen weiter am Punkt erkennbar); Mails von Personen bleiben kräftig. Die
-  gebündelte Zeile bekommt dasselbe Symbol und denselben Stil. Wartet auf Bestätigung.
+  gebündelte Zeile bekommt dasselbe Symbol und denselben Stil. Bestätigt am 28.11. („ansonsten
+  leg los“, ohne Einwand gegen den Vorschlag).
 
 ### 2 — „In Personen · Warum hier?“ oben in jeder Mail
 
@@ -31,16 +32,20 @@ vollständig ist.
   markieren.
 - Vorschlag: Bei Personen (dem Normalfall) entfällt der Hinweis. Benachrichtigungen und Newsletter
   zeigen oben eine kleine Marke mit Symbol („Benachrichtigung ▾“) und einem Menü: „Als Person
-  einordnen“, „Absender wichtig“, „Warum hier?“. Wartet auf Bestätigung.
+  einordnen“, „Absender wichtig“, „Warum hier?“.
+- Entschieden (28.11.): „2. lassen wir erstmal wie es ist.“ Der Hinweis bleibt unverändert; nicht
+  in 0.1.5.
 
 ### 3 — Nur bei Personen melden
 
 - Gewählt (28.11.) aus der Ideenliste: Popup und Ton nur bei Mails von Personen und wichtigen
   Absendern (Block „Priorität“); Benachrichtigungen und Newsletter kommen still an. Einstellbar pro
   Konto. Passt zu Punkt 1 (dieselbe Einordnung entscheidet, ob eine Mail sich meldet).
-- Offen beim Bau: Standardwert (Vorschlag: an für neue und bestehende Konten, mit Hinweis im
-  Abschnitt „Benachrichtigungen“), Verhalten von Zähler am Dock/Taskleiste (Vorschlag: zählt
-  weiter alle ungelesenen, wie bisher).
+- Beim Start der Umsetzung festgestellt: Das gibt es schon seit Stufe 9 (Entscheidung 0020) und
+  gilt seit Stufe 18 auch für das Popup und den Ton: Einstellungen → Benachrichtigungen, Schalter
+  „Von Personen“, „Von wichtigen Absendern“, „Benachrichtigungen“, „Newsletter“; Standard nur die
+  ersten beiden. Neu wäre nur die Einstellung pro Konto statt für alle Konten. Nicht gebaut; dem
+  Menschen am 28.11. so gesagt.
 
 ### 4 — Wischen auf dem Trackpad
 
