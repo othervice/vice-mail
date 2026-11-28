@@ -6,7 +6,7 @@
 erst alle Rückmeldungen sammeln, gebaut wird erst, wenn der Mensch sagt, dass die Liste
 vollständig ist.
 
-**Stand:** Liste vollständig (28.11.2026: „sonst noch was? ansonsten leg los“). In Arbeit.
+**Stand:** Fertig am 28.11.2026, veröffentlicht als 0.1.5.
 
 ## Rückmeldungen
 
@@ -85,4 +85,60 @@ vollständig ist.
 
 ## Ergebnis
 
-Noch offen; die Liste wird gesammelt.
+Erledigt am 28.11.2026, ergibt 0.1.5. Entscheidungen 0088 (Kalender, Kontakte und Verschlüsselung
+als eigene Stufen), 0089 (Benachrichtigungen und Newsletter in der Liste), 0090 (Wischen), 0091
+(weiche Bewegungen), 0092 (Echtheit des Absenders). Migration 0033 (vertraute Absender); neue
+Einstellungen: `ui.swipe_actions` (abgeglichen), vertraute Absender als Sync-Art `trustedSender`.
+Neue Abhängigkeit: `psl` (Public Suffix List, MIT/Apache-2.0).
+
+- **1:** Zeilen von Benachrichtigungen und Newslettern im Posteingang und in „Alle Posteingänge“
+  mit Glocke bzw. Zeitung vor dem Absender, Absender grau und nicht fett, Betreff nie fett;
+  ungelesen am Punkt. Personen und wichtige Absender bleiben kräftig, Bündelzeilen passend.
+  Gesprächszeilen nach ihrer Zeilenmail. Bildschirmleser nennen die Kategorie.
+- **2:** Unverändert (Entscheidung des Menschen).
+- **3:** Gab es schon (Stufe 9, 0020; Popup und Ton seit Stufe 18); nicht gebaut.
+- **4:** Wischen mit zwei Fingern über `wheel`-Ereignisse (Achse beim ersten Ereignis, Ende nach
+  140 ms Ruhe, Nachlauf verschluckt), Marke ein Viertel der Zeile; gleicher Weg wie die
+  Schnellaktionen (Outbox, Rückgängig, Konto der Zeile). Einstellungen → Lesen, je Richtung
+  Archivieren, Löschen, Gelesen/Ungelesen, Markieren, Nichts.
+- **5:** Zeilen gleiten nach Aktionen hinaus, Gespräche, Bündel und Seitenleiste klappen weich,
+  die Karte für neue Mails gleitet, Zähler blenden über; alles aus mit „Bewegung reduzieren“.
+  Zurückstellen im Posteingang nimmt die Zeile sofort heraus. Beim Zusammenführen gefunden und
+  behoben: Ein Dichtewechsel direkt nach dem Zuklappen ließ Zeilen ohne Bildwiederholung an der
+  alten Stelle stehen (`endGlide`).
+- **6:** Warnung im Lesebereich (Bernstein, je Grund ein Satz): Marke oder fremde Adresse im
+  Namen, Name eines Kontakts von unbekannter Adresse, nachgeahmte Domain, DMARC-Fehlschlag laut
+  eigenem Mailserver (nur dessen `Authentication-Results`). Ohne Netz, beim Öffnen berechnet
+  (1–2 ms, 5.000 Korrespondenten etwa 30 ms im Release-Build). „Absender vertrauen“ je Adresse,
+  abgeglichen; Liste unter Einstellungen → Lesen; Gründe auch in „Alle Kopfzeilen“.
+
+**Geprüft:**
+- `scripts/check.sh` grün auf `2524026` (Version 0.1.5): 1.720 Rust-Tests, 6.602 Vitest,
+  Clippy für macOS und Windows, Lizenzen, Advisories.
+- Server-Tests gegen den lokalen Testserver: 1.832 grün.
+- Desktop: 48 Spec-Dateien. Erster Gesamtlauf nach dem Zusammenführen 43/48; Ursachen: Testdaten
+  des neuen Kategorie-Tests (Minuten statt Sekunden), ein echter Fehler der Bewegungen (siehe 5),
+  ein Test, der die Uhr am Wochenende zwei Tage vorstellte und nicht zurück; alle behoben.
+  Zweiter Gesamtlauf 44/48: die Test-App stürzte einmal in WebKit ab
+  (`WebCore::ScrollingTree::takePendingScrollUpdates`, Speicherzugriff beim Bildaufbau, zwischen
+  zwei Specs) und riss drei Specs mit, dazu der bekannte wackelige Abstandslauf; die vier
+  Spec-Dateien mit ihren Voraussetzungen danach zweimal 7/7 grün, kein weiterer Absturz.
+- GitHub-CI auf `a83f51f` grün auf macOS und Windows. Auf `2524026` scheiterte unter Windows der
+  Zeit-Test der Absenderprüfung (137 ms im Debug-Build, Grenze 100 ms); Grenze großzügig gesetzt.
+- Release 0.1.5 aus `a83f51f`: Update-Signaturen geprüft, NSIS-Prüfsumme stimmt, App aus dem
+  Disk-Image startet als 0.1.5; GitHub-Release „Latest“ ohne Anmeldung geprüft (Manifest 0.1.5,
+  Prüfsummen, Signaturen), Gitea-Release als Sicherung.
+
+**Ungeprüft:**
+- Wischen mit echtem Trackpad (macOS) und Precision-Touchpad (Windows); wie sich Pause (140 ms)
+  und Nachlauf auf echter Hardware anfühlen; WebView2-Wischnavigation (abgesichert, nicht
+  probiert). Die Tests lösen die Ereignisse in der Seite aus.
+- Wie die Bewegungen auf einem echten Bildschirm aussehen (die Tests laufen hinter dem
+  Sperrbildschirm ohne Bildwiederholung).
+- Absenderprüfung gegen echte Mails von iCloud, Fastmail und mailbox.org (Formate nach
+  Dokumentation); GMX und WEB.DE schreiben kein `Authentication-Results`.
+- Ursache des einmaligen WebKit-Absturzes (nicht wieder aufgetreten; im Auge behalten).
+- Alles auf Windows (Prüfliste 25–27).
+
+**Wartet auf:** Test von 0.1.5 auf Mac und Windows: Wischen, Bewegungen, Kategorie-Zeilen,
+Warnung bei verdächtigen Absendern (Prüfliste 25–27).

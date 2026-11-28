@@ -41,7 +41,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 21 | [Rückmeldungen zu 0.1.1](stages/21-rueckmeldungen-0-1-1.md) | fertig (0.1.2), Punkt 1 wartet auf den Menschen | Rückmeldungen aus dem Test von 0.1.1; ergibt 0.1.2 |
 | 22 | [Rückmeldungen zu 0.1.2](stages/22-rueckmeldungen-0-1-2.md) | fertig (0.1.3) | Konten verschieben und umbenennen, keine Bilder/Initialen, ein Schlüsselbund-Eintrag, Kontakte in der Suche, Spamfilter, Suche im Wort, Einstellungen durchsuchen, Windows-11-Optik, Passwörter übernehmen; ergibt 0.1.3 |
 | 23 | [Rückmeldungen zu 0.1.3 und neues Erscheinungsbild](stages/23-rueckmeldungen-0-1-3.md) | fertig (0.1.4) | Ziehen und Ablegen auf Mac und Windows, Konten wie bei Thunderbird umsortieren, neues Erscheinungsbild nach Mailbird/Canary |
-| 24 | [Rückmeldungen zu 0.1.4](stages/24-rueckmeldungen-0-1-4.md) | in Arbeit | Benachrichtigungen in der Liste unterscheiden, Wischen auf dem Trackpad, weiche Bewegungen, Echtheit des Absenders; ergibt 0.1.5 |
+| 24 | [Rückmeldungen zu 0.1.4](stages/24-rueckmeldungen-0-1-4.md) | fertig (0.1.5) | Benachrichtigungen in der Liste unterscheiden, Wischen auf dem Trackpad, weiche Bewegungen, Echtheit des Absenders; ergibt 0.1.5 |
 | 25 | Kalender und Kontakte (Auftrag folgt, 0088) | offen | Termine und Adressbuch mit dem Server abgleichen (CalDAV, CardDAV) |
 | 26 | Verschlüsseln und Signieren (Auftrag folgt, 0088) | offen | S/MIME und/oder PGP |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
@@ -112,6 +112,22 @@ Gilt, wenn der Auftrag lautet, die Stufen nacheinander ohne Begleitung abzuarbei
 - Jede Stufe endet mit grünem `scripts/check.sh` und einem Push.
 
 ## Letzter Lauf
+
+**Lauf vom 28.11.2026 (Version 0.1.5).** Rückmeldungen zu 0.1.4 und gewählte Ideen (Stufe 24):
+Benachrichtigungen und Newsletter in der Liste mit Symbol und ruhiger, Wischen auf dem Trackpad,
+weiche Bewegungen, Warnung bei vermutlich unechten Absendern; „Nur bei Personen melden“ gab es
+schon, der Hinweis „In Personen · Warum hier?“ bleibt. Kalender/Kontakte und Verschlüsselung als
+Stufen 25 und 26 geplant (0088). Drei Subagenten in eigenen Worktrees, danach ein vierter für drei
+Desktop-Fehler nach dem Zusammenführen (einer davon ein echter Fehler der Bewegungen).
+Gesamtprüfung: `check.sh` grün (1.720 Rust, 6.602 Vitest), Server-Tests 1.832, Desktop 44/48 im
+letzten Gesamtlauf (ein einmaliger WebKit-Absturz der Test-App, Rest danach zweimal grün),
+GitHub-CI grün. 0.1.5 als GitHub-Release „Latest“ und im Gitea.
+
+**Wartet auf den Menschen (neu):** Update auf 0.1.5 über die App; Wischen mit echtem Trackpad
+bzw. Touchpad, Bewegungen, Kategorie-Zeilen und Absender-Warnung auf Mac und Windows (Prüfliste
+25–27); Wünsche für die Stufen 25 und 26.
+
+### Lauf vom 26./27.11.2026 (0.1.4)
 
 **Lauf vom 26./27.11.2026 (Version 0.1.4).** Rückmeldungen zu 0.1.3 (Stufe 23): Ziehen ging
 auf keinem Gerät (Ursache in Tauris Drop-Handler), und der Mensch wünschte ein hochwertigeres
