@@ -646,7 +646,50 @@ _Folgt mit Stufe 24._
 
 ## 26. Wischen und Bewegungen (Stufe 24, 0090, 0091)
 
-_Folgt mit Stufe 24._
+Ein Konto mit Schreibzugriff und ein nur lesendes; ein Laptop mit Precision-Touchpad (Einstellungen
+→ Bluetooth und Geräte → Touchpad zeigt „Präzisionstouchpad“), dazu eine Maus mit Rad.
+
+**26.1 Wischen mit zwei Fingern**
+- **Tun:** Im Posteingang des schreibbaren Kontos mit zwei Fingern langsam nach links über eine
+  Zeile wischen, vor der Marke loslassen; noch einmal weiter, bis die Fläche grün wird, loslassen;
+  in der Meldung „Rückgängig“. Nach rechts über eine ungelesene Zeile wischen, bis sie blau wird.
+  Einmal schnell schnippen (kurz, mit Schwung). Danach in der Liste mit zwei Fingern schräg und
+  senkrecht rollen, auch mitten in einer Wischbewegung die Richtung nach oben ändern.
+- **Erwartet:** Die Zeile folgt den Fingern (bei Touchpad-Richtung „nach unten bewegen scrollt nach
+  unten“ entgegengesetzt, wie seitliches Rollen), dahinter das Symbol der Aktion; vor der Marke
+  losgelassen gleitet sie zurück und nichts passiert. Ab der Marke füllt sich die Fläche mit Grün
+  und „Archivieren“, losgelassen gleitet die Zeile hinaus, die nächste rückt weich nach, die Meldung
+  „Archiviert“ kommt; „Rückgängig“ bringt sie zurück. Rechts wird sie gelesen und bleibt. Ein
+  Schnipsen archiviert genau eine Zeile, nie die nachgerückte. Senkrechtes und schräges Rollen
+  rollt wie bisher, nichts wischt dabei.
+- **Ergebnis:**
+
+**26.2 Nur lesend, Einstellungen, Tabelle, Maus, Navigation**
+- **Tun:** Im nur lesenden Konto über eine Zeile wischen. Einstellungen → Lesen → „Wischen auf dem
+  Trackpad“: links „Löschen“, rechts „Nichts“ wählen und wischen; wieder zurückstellen. Die breite
+  Liste als Tabelle mit allen Spalten so schmal ziehen, dass sie seitwärts rollt, und seitwärts
+  wischen. Mit dem Mausrad rollen, mit Umschalt+Mausrad seitwärts rollen. Über der Seitenleiste,
+  dem Lesebereich und der Liste kräftig nach rechts und links wischen.
+- **Erwartet:** Nur lesend: ein Schloss mit „Nur lesend“, losgelassen gleitet die Zeile zurück, der
+  Hinweis zu nur lesenden Konten erscheint. „Löschen“ legt die Mail in den Papierkorb, „Nichts“
+  bewegt die Zeile nicht. Die zu breite Tabelle rollt seitwärts statt zu wischen. Das Mausrad rollt
+  nur, Umschalt+Mausrad wischt nicht. Nirgends geht die Ansicht „zurück“ oder zeigt einen Pfeil
+  am Rand (WebView2-Wischnavigation).
+- **Ergebnis:**
+
+**26.3 Weiche Bewegungen und „Animationseffekte“**
+- **Tun:** Eine Mail mit E archivieren, mehrere mit Umschalt markieren und löschen, eine auf einen
+  Ordner ziehen, eine im Posteingang zurückstellen. „Mehr“, ein Konto, „Weitere Ordner“ und einen
+  Ordner mit Unterordnern auf- und zuklappen; ein Gespräch in der Liste aufklappen. „Neue Mail“
+  öffnen, verkleinern, wieder öffnen, schließen. Danach Einstellungen von Windows → Barrierefreiheit
+  → Visuelle Effekte → „Animationseffekte“ aus und alles wiederholen. Dabei schnell durch eine
+  lange Liste rollen.
+- **Erwartet:** Gehende Zeilen gleiten kurz nach links und blenden aus, die Lücke schließt sich
+  weich, der Fokus steht sofort auf der nächsten Mail; nichts ruckelt oder hängt nach. Ordner
+  klappen weich, die Karte gleitet herein, schrumpft zur Leiste unten rechts und gleitet hinaus;
+  Zähler wechseln ohne Sprung. Mit „Animationseffekte“ aus passiert alles ohne Bewegung, sofort.
+  Rollen bleibt flüssig.
+- **Ergebnis:**
 
 ## 27. Echtheit des Absenders (Stufe 24, 0092)
 

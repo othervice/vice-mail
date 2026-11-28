@@ -134,6 +134,10 @@ export const config = {
     // parts kept on the device, the foot, the rail). Sets up and removes alice and bob, and puts
     // the sidebar's parts back as it found them.
     "./tests/e2e/stage23-sidebar.e2e.mjs",
+    // Stage 24, items 4 and 5 (decisions 0090, 0091): swiping list rows (wheel events in the
+    // page), archive with undo and read or unread, screenshots in German. Sets up and removes
+    // alice itself; appends `S24 swipe <run>` messages to her inbox.
+    "./tests/e2e/swipe-motion.e2e.mjs",
     // Stage 21, item 4 (decision 0071): the spacing pass, every main view light and dark at
     // 1280×800 and 900×600, measured. Sets up alice and bob itself, appends `Spacing <run>`
     // messages, and leaves theme, density and the column as it found them.
