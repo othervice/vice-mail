@@ -293,8 +293,13 @@ describe("stage 18: the border between list and pane moves; unfolding beside the
 
   after(async () => {
     await mouse("move", { x: 2, y: 2 }).catch(() => undefined);
+    // The sidebar first: the app stores its whole layout with it (the density as well, compact
+    // if a test stopped before it set comfortable rows again), the layout from before last.
+    if (sidebarBefore !== null) {
+      await setSidebar(sidebarBefore).catch(() => undefined);
+      await browser.waitUntil(async () => (await storedLayout()).sidebarExpanded === sidebarBefore, { timeout: 5000 }).catch(() => undefined);
+    }
     if (layoutBefore) await coreCall("set_window_layout", { layout: layoutBefore }).catch(() => undefined);
-    if (sidebarBefore !== null) await setSidebar(sidebarBefore).catch(() => undefined);
     if (preferencesBefore) await coreCall("set_preferences", { preferences: preferencesBefore }).catch(() => undefined);
     await setConversations(false).catch(() => undefined);
     const left = await coreCall("list_accounts").catch(() => []);
