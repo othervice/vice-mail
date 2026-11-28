@@ -2291,6 +2291,17 @@ export const de: Translation = {
       toggleFlag: "Markieren",
       none: "Nichts",
     },
+    // Hinter der gewischten Zeile neben dem Symbol der Aktion: kurz, die Zeile ist schmal.
+    reveal: {
+      archive: "Archivieren",
+      delete: "Löschen",
+      deletePermanently: "Löschen",
+      markRead: "Gelesen",
+      markUnread: "Ungelesen",
+      flag: "Markieren",
+      unflag: "Entmarkieren",
+      readOnly: "Nur lesend",
+    },
   },
   threads: {
     toggle: "Konversationen",

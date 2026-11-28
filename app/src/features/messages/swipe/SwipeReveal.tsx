@@ -26,6 +26,13 @@ const SYMBOL: Record<Exclude<SwipeAction, "none">, string> = {
   toggleFlag: "text-warning",
 };
 
+/** The actions a swipe can run (`plan.ts`), by their label in the action directory. */
+const REVEAL_NAMES = ["archive", "delete", "deletePermanently", "markRead", "markUnread", "flag", "unflag"] as const;
+
+function isRevealName(name: string): name is (typeof REVEAL_NAMES)[number] {
+  return (REVEAL_NAMES as readonly string[]).includes(name);
+}
+
 function RevealIcon({ icon: Icon, tone, latched }: { icon: LucideIcon; tone: string | undefined; latched: boolean }) {
   return <Icon aria-hidden className={cx("size-(--ui-icon) shrink-0", tone)} strokeWidth={latched ? 2 : 1.75} />;
 }
@@ -50,7 +57,9 @@ export function SwipeReveal({ side, latched, plan }: SwipeRevealProps) {
   const definition = ACTIONS[plan.id];
   // The action's own symbol (it depends on the row: read or unread, flag or unflag).
   const icon = plan.readOnly ? Lock : definition.icon(plan.target.ctx);
-  const label = t(`actions.labels.${definition.label(plan.target.ctx)}`);
+  // A short name: the toolbar's names are too long for the edge of a narrow row.
+  const name = definition.label(plan.target.ctx);
+  const label = plan.readOnly ? t("swipe.reveal.readOnly") : isRevealName(name) ? t(`swipe.reveal.${name}`) : t(`actions.labels.${name}`);
   return (
     <div
       aria-hidden
@@ -63,9 +72,12 @@ export function SwipeReveal({ side, latched, plan }: SwipeRevealProps) {
       data-latched={latched || undefined}
       data-testid="swipe-reveal"
     >
+      {/* As wide as the uncovered area allows (`--swipe-offset`, set by useRowSwipe): a name that
+          does not fit beside the symbol wraps to a second line, which is cut off, so it shows only
+          whole and never under the row. */}
       <span
         className={cx(
-          "swipe-reveal-label flex items-center gap-2 text-12 font-semibold transition-transform",
+          "swipe-reveal-label flex h-5 max-w-[calc(var(--swipe-offset,0px)-var(--ui-space-8))] flex-wrap items-center gap-x-2 overflow-hidden text-12 leading-5 font-semibold transition-transform",
           latched ? "scale-110" : "scale-100",
           side === "left" && "flex-row-reverse",
         )}

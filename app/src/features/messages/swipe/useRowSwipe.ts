@@ -69,11 +69,14 @@ export function useRowSwipe({ element, plansOf, commit }: RowSwipeOptions): Swip
     const draw = (current: Tracked, frame: SwipeFrame) => {
       current.content.style.transform = `translate3d(${String(frame.offset)}px, 0, 0)`;
       current.row.style.setProperty("--swipe-progress", String(Math.min(1, frame.progress)));
+      // How much of the reveal shows: its symbol and name take no more (SwipeReveal).
+      current.row.style.setProperty("--swipe-offset", `${String(Math.abs(frame.offset))}px`);
     };
     const clear = (row: HTMLElement, content: HTMLElement) => {
       settling.delete(row);
       delete row.dataset["swiping"];
       delete row.dataset["swipeSettling"];
+      row.style.removeProperty("--swipe-offset");
       content.style.removeProperty("transform");
       row.style.removeProperty("--swipe-progress");
       setShown((current) => (current && current.key === row.getAttribute(SWIPE_ROW) ? null : current));

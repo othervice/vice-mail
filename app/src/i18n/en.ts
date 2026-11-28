@@ -2306,6 +2306,17 @@ export const en = {
       toggleFlag: "Flag",
       none: "Nothing",
     },
+    // Behind the swiped row, beside the action's symbol: short, the row's width is small.
+    reveal: {
+      archive: "Archive",
+      delete: "Delete",
+      deletePermanently: "Delete",
+      markRead: "Read",
+      markUnread: "Unread",
+      flag: "Flag",
+      unflag: "Unflag",
+      readOnly: "Read-only",
+    },
   },
   threads: {
     toggle: "Conversations",

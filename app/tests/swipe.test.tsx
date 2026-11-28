@@ -253,7 +253,7 @@ describe("swiping list rows", () => {
     const { core, items } = setup();
     const row = await rowOf("Message 1");
     swipeOver(row, -(LIST_MARK + 30));
-    expect(within(row).getByTestId("swipe-reveal-label").textContent).toBe("Mark as read");
+    expect(within(row).getByTestId("swipe-reveal-label").textContent).toBe("Read");
     await waitFor(() => {
       expect(actionCalls(core).map((call) => call.action)).toEqual([{ type: "markRead" }]);
     });

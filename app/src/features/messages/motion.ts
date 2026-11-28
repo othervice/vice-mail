@@ -26,7 +26,7 @@ export interface SlideOut {
  * (nothing under reduced motion).
  */
 export function slideOutCopy(row: HTMLElement, layer: HTMLElement, slide: SlideOut): boolean {
-  // Its place (the virtualizer's `transform`) and the swipe's progress come with it.
+  // Its place (the virtualizer's `transform`) and the swipe's state come with it.
   const copy = motionCopy(row, layer);
   if (!copy) return false;
   const content = copy.querySelector<HTMLElement>(":scope > [data-swipe-content]");

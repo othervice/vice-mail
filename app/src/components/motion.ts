@@ -48,12 +48,22 @@ export function animate(
 ): Animation | null {
   const duration = motionMs(speed);
   if (duration === 0 || typeof element.animate !== "function") return null;
-  return element.animate(keyframes, {
+  const delay = options.delay ?? 0;
+  const animation = element.animate(keyframes, {
     duration,
     easing: options.easing ?? motionEase(),
-    delay: options.delay ?? 0,
+    delay,
     fill: options.fill ?? "none",
   });
+  // A page the engine takes for hidden (a covered window, a locked screen) gets no frames: its
+  // animations would wait on their first keyframe until it shows. They end on time regardless.
+  window.setTimeout(
+    () => {
+      if (animation.playState === "running" || animation.playState === "paused") animation.finish();
+    },
+    Math.max(0, duration + delay) + 100,
+  );
+  return animation;
 }
 
 /**
