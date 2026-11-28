@@ -2282,6 +2282,18 @@ Source: https://code.haverbeke.berlin/prosemirror/prosemirror-view
 Copyright (C) 2015-2017 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 Licence text: MIT
 ==============================================================================
+psl 2.1.266 (Rust crate)
+Licence: MIT (declared: MIT/Apache-2.0)
+Source: https://github.com/addr-rs/psl
+Copyright (c) 2016 Rushmore Mushambi
+Licence text: MIT #2
+==============================================================================
+psl-types 2.0.11 (Rust crate)
+Licence: MIT (declared: MIT/Apache-2.0)
+Source: https://github.com/addr-rs/psl-types
+Copyright (c) 2021 Rushmore Mushambi
+Licence text: MIT #2
+==============================================================================
 pxfm 0.1.30 (Rust crate)
 Licence: Apache-2.0 (declared: BSD-3-Clause OR Apache-2.0)
 Source: https://github.com/awxkee/pxfm

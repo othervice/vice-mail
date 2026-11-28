@@ -15,6 +15,8 @@
 //!   reader does not see (hidden by CSS or attributes), for models; [`strip_hidden_chars`]:
 //!   invisible Unicode characters out of any text for models.
 //! - [`check_link`]: what to warn about before a link opens; only `http`, `https`, `mailto`.
+//! - [`check_sender`]: whether the sender is probably who it claims to be (display name, look-alike
+//!   domains, the receiving server's `Authentication-Results`; stage 24, decision 0092).
 //! - [`strip_tracking_parameters`], [`is_known_tracker_host`], [`is_pixel`]: tracker
 //!   protection (stage 20, decision 0058); [`render_html`] counts the trackers it blocks.
 //! - [`sanitize_filename`], [`is_executable_type`]: attachment names and open warnings.
@@ -62,6 +64,8 @@ mod mbox;
 mod parse;
 mod preview;
 mod reencode;
+// Stage 24 (decision 0092): is the sender probably who it claims to be?
+mod sender_check;
 mod source;
 mod spam;
 mod templates;
@@ -128,6 +132,10 @@ pub use preview::{PREVIEW_CHARS, preview_from_html, preview_from_text};
 pub use reencode::{
     MAX_ANIMATION_BYTES, MAX_ANIMATION_FRAMES, MAX_ANIMATION_PIXELS, ReencodedImage,
     ReencodedImages, is_reencoded_data_url, reencode_image, reencode_images,
+};
+pub use sender_check::{
+    Correspondent, MAX_TRACE_FIELDS, SenderContext, SenderFacts, TraceField, check_sender,
+    registrable_domain, trace_fields,
 };
 pub use source::{HeaderField, SourceText, header_fields, source_text};
 pub use spam::{

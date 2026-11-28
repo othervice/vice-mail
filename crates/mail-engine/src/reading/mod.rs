@@ -346,6 +346,7 @@ impl<C: MailConnector + 'static> Reading<C> {
             attachments: Vec::new(),
             partial: false,
             problems: Vec::new(),
+            sender_check: None,
         })
     }
 
@@ -452,6 +453,7 @@ impl<C: MailConnector + 'static> Reading<C> {
             attachments,
             partial,
             problems,
+            sender_check: None,
         })
     }
 

@@ -5293,6 +5293,34 @@
    ]
   },
   {
+   "name": "psl",
+   "version": "2.1.266",
+   "ecosystem": "rust",
+   "license": "MIT",
+   "declared": "MIT/Apache-2.0",
+   "repository": "https://github.com/addr-rs/psl",
+   "notices": [
+    "Copyright (c) 2016 Rushmore Mushambi"
+   ],
+   "texts": [
+    "MIT #2"
+   ]
+  },
+  {
+   "name": "psl-types",
+   "version": "2.0.11",
+   "ecosystem": "rust",
+   "license": "MIT",
+   "declared": "MIT/Apache-2.0",
+   "repository": "https://github.com/addr-rs/psl-types",
+   "notices": [
+    "Copyright (c) 2021 Rushmore Mushambi"
+   ],
+   "texts": [
+    "MIT #2"
+   ]
+  },
+  {
    "name": "pxfm",
    "version": "0.1.30",
    "ecosystem": "rust",

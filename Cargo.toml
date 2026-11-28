@@ -97,6 +97,10 @@ cssparser = { version = "0.38.0", default-features = false }
 url = "2.5.9"
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 icu_properties = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
+# Stage 24 (decision 0092): the registrable domain of a sender address ("mail.paypal.co.uk" ->
+# "paypal.co.uk") for the sender checks, from the Public Suffix List compiled into the crate (no
+# file, no network; updated with the crate). MIT OR Apache-2.0, released daily.
+psl = "2.1.266"
 
 # Attachment preview (stage 16, decision 0036): images are decoded and re-encoded in Rust, PDF
 # pages rasterised in Rust; the web view only ever gets PNG/JPEG bytes and plain text. `image`

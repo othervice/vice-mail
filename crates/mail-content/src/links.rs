@@ -282,7 +282,7 @@ fn domain_warnings(ascii: &str, warnings: &mut Vec<LinkWarning>) {
 
 /// More than one script in a label, except the combinations UTS 39 ("highly restrictive")
 /// allows for Chinese, Japanese and Korean together with Latin.
-fn mixes_scripts(label: &str) -> bool {
+pub(crate) fn mixes_scripts(label: &str) -> bool {
     let scripts = CodePointMapData::<Script>::new();
     let mut found: Vec<Script> = Vec::new();
     for ch in label.chars() {
@@ -325,7 +325,7 @@ const LOOKALIKES: &[char] = &[
 
 /// A label made only of ASCII letters/digits/hyphens and look-alikes, with at least one
 /// look-alike: it reads as a Latin word but is not one.
-fn imitates_latin(label: &str) -> bool {
+pub(crate) fn imitates_latin(label: &str) -> bool {
     let mut has_lookalike = false;
     for ch in label.chars() {
         if ch.is_ascii_alphanumeric() || ch == '-' {
