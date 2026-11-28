@@ -42,9 +42,12 @@ mod links;
 pub mod opener;
 mod prefetch;
 pub mod remote;
+mod sender;
 mod source;
 mod view;
 
+#[cfg(test)]
+mod sender_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]
@@ -337,6 +340,14 @@ impl<C: MailConnector + 'static> Reading<C> {
                 .await;
         }
         let body = self.body_missing(&summary).await?;
+        // Stage 24: name and domain from the list's data; the server's verdict comes with the
+        // body.
+        let sender_check = if self.own_mail(summary.id).await? {
+            None
+        } else {
+            self.sender_check(summary.from.as_ref(), Vec::new(), false)
+                .await?
+        };
         Ok(MessageView {
             id: summary.id,
             account_id: summary.account_id,
@@ -346,7 +357,7 @@ impl<C: MailConnector + 'static> Reading<C> {
             attachments: Vec::new(),
             partial: false,
             problems: Vec::new(),
-            sender_check: None,
+            sender_check,
         })
     }
 
@@ -417,11 +428,20 @@ impl<C: MailConnector + 'static> Reading<C> {
         remote: Remote,
         scheme: MailScheme,
     ) -> Result<MessageView, CoreError> {
-        let locations = self.store.message_locations(summary.id).await?;
-        let own_mail = locations
-            .iter()
-            .any(|l| matches!(l.role, MailboxRole::Sent | MailboxRole::Drafts));
+        let own_mail = self.own_mail(summary.id).await?;
         let header = content.header(&summary, own_mail);
+        // Stage 24 (decision 0092): is the sender who they claim to be? Not for own mail.
+        let sender_check = if own_mail {
+            None
+        } else {
+            let list = &content.parsed.headers.list;
+            self.sender_check(
+                header.from.first(),
+                content.parsed.trace.clone(),
+                list.id.is_some() || !list.post.is_empty(),
+            )
+            .await?
+        };
         let formats = content.formats();
         let problems = content.problems();
         let attachments = content.attachments.iter().map(|a| a.info.clone()).collect();
@@ -453,8 +473,16 @@ impl<C: MailConnector + 'static> Reading<C> {
             attachments,
             partial,
             problems,
-            sender_check: None,
+            sender_check,
         })
+    }
+
+    /// The user's own mail: it lies in a Sent or Drafts folder.
+    async fn own_mail(&self, message: MessageId) -> Result<bool, CoreError> {
+        let locations = self.store.message_locations(message).await?;
+        Ok(locations
+            .iter()
+            .any(|l| matches!(l.role, MailboxRole::Sent | MailboxRole::Drafts)))
     }
 
     /// Stage 20 (decision 0060): how full the account's mailbox is, over the reading

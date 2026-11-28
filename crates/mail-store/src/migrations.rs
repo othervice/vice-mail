@@ -69,6 +69,8 @@ pub(crate) const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0031_spam_filter.sql")),
     // Stage 22: the user's order of the accounts (decision 0078).
     M::up(include_str!("../migrations/0032_account_order.sql")),
+    // Stage 24: trusted senders (synced) for the sender check (decision 0092).
+    M::up(include_str!("../migrations/0033_trusted_sender.sql")),
 ];
 
 /// All migrations this build knows.

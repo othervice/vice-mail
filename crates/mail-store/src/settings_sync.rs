@@ -497,6 +497,8 @@ pub(crate) fn content_of(
         "attachmentPin" => crate::attachment_pins::synced_content(conn, id)?,
         // Stage 20 (decision 0059).
         "followUp" => crate::follow_ups::synced_content(conn, id)?,
+        // Stage 24 (decision 0092).
+        "trustedSender" => crate::sender_trust::synced_content(conn, id)?,
         "device" => conn
             .prepare_cached(
                 "SELECT name, system, last_seen_ms FROM sync_device WHERE device_id = ?1",
@@ -1065,6 +1067,9 @@ fn put_table(
                 },
             )?;
         }
+        "trustedSender" => {
+            crate::sender_trust::apply_synced(conn, id, Some(value), now)?;
+        }
         "readingList" | "mailboxPref" | "blockedSender" => {
             if let Some((account, _)) = split_scoped(id)
                 && item.kind != "blockedSender"
@@ -1193,6 +1198,7 @@ fn delete_table(
                 other => ApplyError::Store(other),
             })?
         }
+        "trustedSender" => crate::sender_trust::apply_synced(conn, id, None, 0)?,
         "readingList" | "mailboxPref" | "blockedSender" => {
             crate::parity::apply_synced(conn, &item.kind, id, None, 0).map_err(|err| match err {
                 StoreError::InvalidArgument(what) => refused(what),

@@ -799,6 +799,7 @@ fn checking_is_fast_with_many_correspondents() {
     let check = check_with(&raw, &context);
     let took = start.elapsed();
     assert_eq!(kinds(&check), ["nameOfContact"]);
+    eprintln!("sender check, 5,000 correspondents: {took:?}");
     // A debug build; release builds are several times faster.
     assert!(took.as_millis() < 100, "took {took:?}");
 }
