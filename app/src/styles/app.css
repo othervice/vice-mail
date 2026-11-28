@@ -68,6 +68,8 @@
   --color-danger: var(--ui-danger);
   --color-success: var(--ui-success);
   --color-warning: var(--ui-warning);
+  --color-warning-soft: var(--ui-warning-soft);
+  --color-warning-line: var(--ui-warning-line);
 
   /* Accounts */
   --color-account-1: var(--ui-account-1);
