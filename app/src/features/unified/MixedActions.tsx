@@ -8,6 +8,7 @@ import { folderMenuScope, MessageMenu, type MenuScope } from "../actions/Message
 import { QUICK_ACTIONS, type ActionContext, type ActionHost } from "../actions/registry";
 import type { ShortcutPlatform } from "../actions/shortcuts";
 import type { MessageListHandle, RowMenuRequest } from "../messages/MessageList";
+import type { SwipeTarget } from "../messages/swipe/plan";
 import { useOtherAccountFolders } from "../organize/transfer";
 
 /** A folder of the mixed list: the account and folder its rows lie in. */
@@ -219,6 +220,12 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
     return <QuickActions ids={QUICK_ACTIONS} ctx={ctx} host={hostOf(scopeKey(item), child ? new Set([item.id]) : new Set())} platform={platform} />;
   };
 
+  /** Stage 24 (decision 0090): what a swipe over a row acts with, like its quick actions. */
+  const swipeTarget = (item: MessageListItem, child: boolean): SwipeTarget | null => {
+    const ctx = ctxOf([item]);
+    return ctx ? { ctx, host: hostOf(scopeKey(item), child ? new Set([item.id]) : new Set()) } : null;
+  };
+
   /** The menu's scopes: the request's messages by account and folder. */
   const menuScopes = (request: RowMenuRequest): MenuScope[] => {
     const groups = new Map<string, MessageListItem[]>();
@@ -302,5 +309,5 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
     </>
   );
 
-  return { hiddenIds, renderQuickActions, onRowMenu: setMenu, element };
+  return { hiddenIds, renderQuickActions, swipeTarget, onRowMenu: setMenu, element };
 }

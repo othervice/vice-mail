@@ -222,6 +222,7 @@ export function MixedPanes({
           table={table}
           hiddenIds={hiddenIds}
           renderQuickActions={mixed.renderQuickActions}
+          swipeTarget={mixed.swipeTarget}
           onRowMenu={mixed.onRowMenu}
           onDragRows={drops.onDragRows}
           onDragEnd={drops.onDragEnd}

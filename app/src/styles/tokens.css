@@ -77,6 +77,9 @@
   --ui-scrim: rgb(16 24 36 / 0.28);
   --ui-success: #1a6d34;
   --ui-warning: #875000;
+  /* Stage 24 (decision 0090): symbol and name on a `success` or `warning` fill (a swiped row's
+     latched action), like `text-on-danger` on `danger`. */
+  --ui-text-on-status: #ffffff;
 
   /* Account colours: eight distinguishable hues, always shown together with the account name. */
   --ui-account-1: #2f66c8;
@@ -368,6 +371,7 @@
   --ui-accent-soft: #17243f;
   --ui-danger: #fb6a60;
   --ui-text-on-danger: #14181e;
+  --ui-text-on-status: #14181e;
   /* Below the content, so the raised thumb of a segmented control stands out. */
   --ui-track: #0f1217;
   --ui-brand-ink: #ffffff;

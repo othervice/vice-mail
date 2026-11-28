@@ -25,6 +25,7 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { MAX_ACTION_MESSAGES, type Account, type Mailbox, type MessageId, type MessageListItem, type ThreadView } from "../../services/ipc";
 import { MESSAGE_DRAG_TYPE } from "../../stores/drag";
 import { useLayoutStore } from "../../stores/layout";
+import { useNoticeStore } from "../../stores/notices";
 import { scopeMatches, useListSelectAnswer, useListSelectStore, type ListSelectScope } from "../../stores/listSelect";
 import { isFirstSyncRunning } from "../accounts/selection";
 import type { RowMark } from "../comfort/RowMarks";
@@ -40,6 +41,13 @@ import { useMessagePages } from "./queries";
 import { ListLayoutContext, ListTreeContext } from "./listLayout";
 import { buildRows, dayBounds, firstDayOfWeek, formatFullDate, formatMonthSection, type DayBounds, type ListRow, type Section } from "./rows";
 import { useToday } from "./useToday";
+import { motionMs } from "../../components/motion";
+import { fadeIn, LEAVE_DISTANCE, slideOutCopy } from "./motion";
+import type { SwipeSide } from "./swipe/gesture";
+import { plansOf as swipePlansOf, runPlan, type SwipeTarget } from "./swipe/plan";
+import { useSwipeStore } from "./swipe/preference";
+import { SwipeReveal } from "./swipe/SwipeReveal";
+import { SWIPE_ROW, useRowSwipe, type SwipeShown } from "./swipe/useRowSwipe";
 
 /** Marks a row in the priority card leaves out: the card stands for them. */
 const PRIORITY_CARD_MARKS: readonly RowMark[] = ["important"];
@@ -185,6 +193,12 @@ interface MessageListProps {
    * the row's context menu; absent: the system's menu is still kept away from the rows.
    */
   onRowMenu?: (request: RowMenuRequest) => void;
+  /**
+   * Stage 24 (decision 0090): what a two-finger swipe over a row acts with: the context and host
+   * of the row's hover bar (`child` as for `renderQuickActions`); null for a row that does not
+   * swipe. Absent: no row swipes.
+   */
+  swipeTarget?: (item: MessageListItem, child: boolean) => SwipeTarget | null;
 }
 
 /** DOM id of the option of a drawn row with an action (bundle, "Show all"). */
@@ -259,7 +273,31 @@ function SectionLabel({ section, bounds }: { section: Section; bounds: DayBounds
   return <span className="truncate">{label}</span>;
 }
 
-type MessageOptionProps = ComponentPropsWithRef<"div"> & {
+/**
+ * Stage 24 (decision 0090): a row that swipes. Its content lies in a wrapper the swipe moves
+ * (`data-swipe-content`), over the reveal of the action while it is swiped.
+ */
+interface SwipeProps {
+  /** The row's key for the swipe; absent: the row does not swipe. */
+  swipeKey?: string | undefined;
+  /** What lies behind the row while it is swiped. */
+  reveal?: ReactNode;
+}
+
+function SwipeContent({ swipeKey, reveal, children }: SwipeProps & { children: ReactNode }) {
+  if (swipeKey === undefined) return children;
+  return (
+    <>
+      {reveal}
+      <div className="relative h-full" data-swipe-content>
+        {children}
+      </div>
+    </>
+  );
+}
+
+type MessageOptionProps = ComponentPropsWithRef<"div"> &
+  SwipeProps & {
   item: MessageListItem;
   showRecipients: boolean;
   /** Id of the full date, which describes the option (read after its name). */
@@ -279,11 +317,11 @@ type MessageOptionProps = ComponentPropsWithRef<"div"> & {
  * the states the row only shows as symbols (`useRowLabel`); the drawn row is hidden from screen
  * readers. The full date describes it.
  */
-function MessageOption({ item, showRecipients, dateId, bounds, decoration, children, ...rest }: MessageOptionProps) {
+function MessageOption({ item, showRecipients, dateId, bounds, decoration, swipeKey, reveal, children, ...rest }: MessageOptionProps) {
   const { i18n } = useTranslation();
   const label = useRowLabel(item, showRecipients, decoration, bounds);
   return (
-    <div aria-describedby={dateId} {...rest}>
+    <div aria-describedby={dateId} {...rest} {...(swipeKey !== undefined && { [SWIPE_ROW]: swipeKey })}>
       <span className="sr-only" data-testid="row-name">
         {label}
       </span>
@@ -291,12 +329,15 @@ function MessageOption({ item, showRecipients, dateId, bounds, decoration, child
       <span id={dateId} hidden>
         {formatFullDate(item.date, i18n.language)}
       </span>
-      {children}
+      <SwipeContent swipeKey={swipeKey} reveal={reveal}>
+        {children}
+      </SwipeContent>
     </div>
   );
 }
 
-type ChildOptionProps = ComponentPropsWithRef<"div"> & {
+type ChildOptionProps = ComponentPropsWithRef<"div"> &
+  SwipeProps & {
   row: ChildRowEntry;
   dateId: string;
   bounds: DayBounds;
@@ -313,7 +354,7 @@ type ChildOptionProps = ComponentPropsWithRef<"div"> & {
  * content like a message row (`useChildLabel`), with the folder where it lies outside the
  * conversation's folder (the user's own answer in Sent).
  */
-function ChildOption({ row, dateId, bounds, selected, cursor, multiSelect, actions, contextTarget = false, ...rest }: ChildOptionProps) {
+function ChildOption({ row, dateId, bounds, selected, cursor, multiSelect, actions, contextTarget = false, swipeKey, reveal, ...rest }: ChildOptionProps) {
   const { t, i18n } = useTranslation();
   const elsewhere = row.item.mailboxId !== row.parentItem.mailboxId;
   const mailboxes = useMailboxes(elsewhere ? row.item.accountId : null).data;
@@ -321,24 +362,26 @@ function ChildOption({ row, dateId, bounds, selected, cursor, multiSelect, actio
   const folder = mailbox ? (mailbox.role === "custom" ? mailbox.name : t(`roles.${mailbox.role}`)) : null;
   const label = useChildLabel(row.item, folder, bounds);
   return (
-    <div role="treeitem" aria-describedby={dateId} {...rest}>
+    <div role="treeitem" aria-describedby={dateId} {...rest} {...(swipeKey !== undefined && { [SWIPE_ROW]: swipeKey })}>
       <span className="sr-only" data-testid="row-name">
         {label}
       </span>
       <span id={dateId} hidden>
         {formatFullDate(row.item.date, i18n.language)}
       </span>
-      <ChildRowContent
-        item={row.item}
-        folder={folder}
-        bounds={bounds}
-        selected={selected}
-        cursor={cursor}
-        multiSelect={multiSelect}
-        last={row.last}
-        actions={actions}
-        contextTarget={contextTarget}
-      />
+      <SwipeContent swipeKey={swipeKey} reveal={reveal}>
+        <ChildRowContent
+          item={row.item}
+          folder={folder}
+          bounds={bounds}
+          selected={selected}
+          cursor={cursor}
+          multiSelect={multiSelect}
+          last={row.last}
+          actions={actions}
+          contextTarget={contextTarget}
+        />
+      </SwipeContent>
     </div>
   );
 }
@@ -421,6 +464,7 @@ export function MessageList({
   autoSelectFirst = false,
   table,
   onRowMenu,
+  swipeTarget,
 }: MessageListProps) {
   const { t, i18n } = useTranslation();
   const queryClient = useQueryClient();
@@ -461,6 +505,14 @@ export function MessageList({
   const [menuTarget, setMenuTarget] = useState<string | null>(null);
   /** First visible row before an update, to keep it in place when rows are inserted above. */
   const anchor = useRef<{ key: string; offset: number } | null>(null);
+  /** Stage 24 (decision 0091): the layer the copies of leaving rows slide out in. */
+  const leavingLayer = useRef<HTMLDivElement | null>(null);
+  /** Stage 24: the keys of rows whose copies slide out right now (read by a swipe's commit). */
+  const leftKeys = useRef<Set<string>>(new Set());
+  /** Stage 24: the swipe being committed: its row's copy slides on from where it is. */
+  const swipeSlide = useRef<{ key: string; from: number; to: number } | null>(null);
+  /** Stage 24: rows mounted when the list started to glide; others that mount meanwhile fade in. */
+  const glideState = useRef<{ timer: ReturnType<typeof setTimeout>; known: WeakSet<Element> | null } | null>(null);
 
   const items = useMemo(() => {
     const all = query.data?.pages.flatMap((page) => page.items) ?? [];
@@ -775,8 +827,104 @@ export function MessageList({
     let start = metrics.padding;
     for (let i = 0; i < index; i += 1) start += estimateSize(i);
     const wanted = start + kept.offset;
-    if (Math.abs(element.scrollTop - wanted) >= 1) element.scrollTop = wanted;
+    if (Math.abs(element.scrollTop - wanted) < 1) return;
+    // Stage 24: rows that left above the view moved the rest by scrolling, not by gliding.
+    delete element.dataset["listGlide"];
+    element.scrollTop = wanted;
   }, [rows, estimateSize, metrics.padding]);
+
+  /**
+   * Stage 24 (decision 0091): for a moment the rows glide to their new places (`data-list-glide`,
+   * their position animates, app.css): the gap of rows that left closes, rows that
+   * unfold push the ones below down. With `enter`, rows that mount meanwhile and were not there
+   * before fade in (the messages of a conversation that unfolds). Nothing under "reduce motion".
+   */
+  const glide = (enter = false) => {
+    const element = scrollRef.current;
+    const duration = motionMs("base");
+    if (!element || duration === 0) return;
+    if (glideState.current) clearTimeout(glideState.current.timer);
+    let known: WeakSet<Element> | null = null;
+    if (enter) {
+      known = new WeakSet();
+      for (const row of element.querySelectorAll("[data-index]")) known.add(row);
+    }
+    element.dataset["listGlide"] = "";
+    const timer = setTimeout(() => {
+      delete element.dataset["listGlide"];
+      glideState.current = null;
+    }, duration + 60);
+    glideState.current = { timer, known };
+  };
+  useEffect(
+    () => () => {
+      if (glideState.current) clearTimeout(glideState.current.timer);
+    },
+    [],
+  );
+  // Rows that appeared below what the user unfolded fade in while the rest glides down.
+  useLayoutEffect(() => {
+    const known = glideState.current?.known;
+    const element = scrollRef.current;
+    if (!known || !element) return;
+    for (const row of element.querySelectorAll("[data-index]")) {
+      if (known.has(row)) continue;
+      known.add(row);
+      fadeIn(row);
+    }
+  });
+
+  /**
+   * Stage 24 (decision 0091): rows that leave because of the user (archive, delete, move, spam, a
+   * swipe, a drag onto a folder) slide out as copies while the gap closes; `goes` by row index. A
+   * swiped row's copy goes on from where the swipe left it, to the end of the row.
+   */
+  const leaveWithMotion = (goes: readonly boolean[]) => {
+    const layer = leavingLayer.current;
+    const container = layer?.parentElement;
+    if (!layer || !container || motionMs("base") === 0) return;
+    let any = false;
+    for (const element of container.querySelectorAll<HTMLElement>(":scope > [data-index]")) {
+      const index = Number(element.dataset["index"]);
+      if (goes[index] !== true) continue;
+      const key = rowKeys[index] ?? "";
+      const swiped = swipeSlide.current?.key === key ? swipeSlide.current : null;
+      if (!slideOutCopy(element, layer, swiped ?? { from: 0, to: LEAVE_DISTANCE })) continue;
+      leftKeys.current.add(key);
+      any = true;
+    }
+    if (any) glide();
+  };
+
+  // Stage 24 (decision 0090): two-finger swipes over the rows, acting like their hover bars.
+  const swipeActions = useSwipeStore((state) => state.actions);
+  const pushNotice = useNoticeStore((state) => state.push);
+  const swipeShown = useRowSwipe({
+    element: swipeTarget ? scrollElement : null,
+    plansOf: (key) => {
+      const index = rowByKey.get(key);
+      const row = index === undefined ? undefined : rows[index];
+      if (!swipeTarget || !isSelectable(row)) return null;
+      const target = swipeTarget(row.item, row.kind === "child");
+      return target ? swipePlansOf(swipeActions, target) : null;
+    },
+    commit: (key, plan, side: SwipeSide, offset) => {
+      const width = scrollRef.current?.clientWidth ?? 0;
+      swipeSlide.current = { key, from: offset, to: side === "left" ? -width : width };
+      leftKeys.current = new Set();
+      try {
+        runPlan(plan, (accountId) => {
+          pushNotice({ kind: "readOnly", accountId });
+        });
+      } finally {
+        swipeSlide.current = null;
+      }
+      return leftKeys.current.has(key);
+    },
+  });
+  /** The reveal behind the row with `key` while it is swiped. */
+  const revealOf = (key: string, shown: SwipeShown | null) =>
+    shown?.key === key ? <SwipeReveal side={shown.side} latched={shown.latched} plan={shown.plan} /> : null;
 
   const virtualItems = virtualizer.getVirtualItems();
   const lastRendered = virtualizer.range?.endIndex ?? -1;
@@ -948,6 +1096,8 @@ export function MessageList({
         rows.forEach((row, index) => {
           if (row.kind === "child" && goingIdents.has(row.parent)) goes[index] = true;
         });
+        // Stage 24 (decision 0091): they slide out while the gap closes.
+        leaveWithMotion(goes);
         const cursorLeaves = cursorRow !== undefined && goes[cursorRow] === true;
         const selectionLeaves =
           selection.keys.length > 0 && selection.keys.every((key) => goes[rowByKey.get(key) ?? -1] === true);
@@ -1088,6 +1238,7 @@ export function MessageList({
     if (direction === "in") {
       if (ident === null && !bundle) return true;
       if (!open) {
+        glide(true);
         if (ident !== null) setUnfolded(ident, true);
         else bundle?.action?.activate();
         return true;
@@ -1097,6 +1248,7 @@ export function MessageList({
       return true;
     }
     if (open) {
+      glide(true);
       if (ident !== null) setUnfolded(ident, false);
       else bundle?.action?.activate();
       return true;
@@ -1134,6 +1286,8 @@ export function MessageList({
       // The window's shortcuts (Space selects) do not see it: the key belongs to this row.
       event.preventDefault();
       event.stopPropagation();
+      // Stage 24: a bundle that unfolds or folds moves the rows below smoothly.
+      if (activeAction.expanded !== undefined) glide(true);
       activeAction.action.activate();
       return;
     }
@@ -1169,7 +1323,10 @@ export function MessageList({
     // Stage 17: the chevron with the replies unfolds or folds; it selects nothing.
     if (row.kind === "message" && event.target instanceof Element && event.target.closest("[data-row-toggle]") !== null) {
       const ident = expandable(row);
-      if (ident !== null) setUnfolded(ident, !expanded.has(ident));
+      if (ident !== null) {
+        glide(true);
+        setUnfolded(ident, !expanded.has(ident));
+      }
       return;
     }
     const cursor = cursorOf(row);
@@ -1445,6 +1602,8 @@ export function MessageList({
                               pointerPress.current = false;
                               setState((current) => ({ ...current, action: row.key }));
                               scrollRef.current?.focus({ preventScroll: true });
+                              // Stage 24: a bundle that unfolds or folds moves the rows below smoothly.
+                              if (row.expanded !== undefined) glide(true);
                               action.activate();
                             },
                           }
@@ -1537,6 +1696,8 @@ export function MessageList({
                       multiSelect={multiSelect}
                       actions={renderQuickActions?.(row.item, selected, true)}
                       contextTarget={contextTarget}
+                      swipeKey={swipeTarget ? key : undefined}
+                      reveal={revealOf(key, swipeShown)}
                       aria-selected={selected}
                       {...treeAttributes(virtualItem.index)}
                       data-testid="child-row"
@@ -1564,6 +1725,8 @@ export function MessageList({
                     dateId={dateDomId(optionId)}
                     bounds={bounds}
                     decoration={decoration}
+                    swipeKey={swipeTarget ? key : undefined}
+                    reveal={revealOf(key, swipeShown)}
                     aria-selected={selected}
                     {...(tree
                       ? {
@@ -1618,6 +1781,8 @@ export function MessageList({
                   </MessageOption>
                 );
               })}
+              {/* Stage 24 (decision 0091): copies of rows that leave slide out here. */}
+              <div ref={leavingLayer} aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden" data-testid="list-leaving" />
             </div>
           </ListTreeContext>
         </ListLayoutContext>

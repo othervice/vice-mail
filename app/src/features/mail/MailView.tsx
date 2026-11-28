@@ -440,6 +440,11 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
           onDragEnd={drops.onDragEnd}
           table={listView.table}
           onRowMenu={setMenu}
+          // Stage 24 (decision 0090): a swipe acts like the row's quick action of that name.
+          swipeTarget={(item, child) => ({
+            ctx: child ? ctxForMessage(item) : ctxFor([item]),
+            host: child ? controller.hostFor(new Set([item.id])) : controller.host,
+          })}
         />
       </div>
       {/* Stage 18: the border between list and pane can be dragged. */}

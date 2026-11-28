@@ -130,6 +130,10 @@ const TEXT_PAIRS: [string, string][] = [
     ["text-primary", "text-secondary", "text-tertiary"].map((fg): [string, string] => [fg, `file-${type}-tint`]),
   ),
   ...FILE_TYPES.map((type): [string, string] => ["text-on-file", `file-${type}`]),
+  // Stage 24 (decision 0090): the name and symbol of a swiped row's latched action on its fill
+  // (read and unread on `accent-fill` with `text-on-accent`, delete on `danger`, both above).
+  ["text-on-status", "success"],
+  ["text-on-status", "warning"],
 ];
 
 const CONTROL_PAIRS: [string, string][] = [
@@ -140,6 +144,8 @@ const CONTROL_PAIRS: [string, string][] = [
   ["accent", "rail"],
   ["accent", "selected"],
   ["danger", "surface"],
+  // Stage 24 (decision 0090): the symbol of a swiped row's action before the mark, on the band.
+  ...["accent", "success", "warning", "danger"].map((fg): [string, string] => [fg, "band"]),
   // Stage 2. Account colours in list rows (plain, selected, hovered) and in the rail; since stage 22
   // (decision 0072) as dots, before the avatars' rings.
   ...ACCOUNTS.flatMap((account) =>
@@ -220,6 +226,8 @@ describe.each(Object.entries(themes))("%s theme", (_name, tokens) => {
       "danger",
       "success",
       "warning",
+      // Stage 24 (decision 0090)
+      "text-on-status",
       ...ACCOUNTS,
       "mail-canvas",
       // Decision 0031
