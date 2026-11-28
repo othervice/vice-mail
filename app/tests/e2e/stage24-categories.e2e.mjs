@@ -38,7 +38,10 @@ function header(value) {
 
 function eml({ subject, from, to = ALICE_TO, headers = [], minutes }, index) {
   return [
-    `Date: ${new Date(Date.now() - minutes * 60000).toUTCString().replace("GMT", "+0000")}`,
+    // Seconds, not minutes: in the full run earlier specs append mail of their own minutes before;
+    // spread over minutes, the rows of this spec would interleave with theirs and fall out of the
+    // rendered part of the list.
+    `Date: ${new Date(Date.now() - minutes * 1000).toUTCString().replace("GMT", "+0000")}`,
     `From: ${header(from)}`,
     `To: ${to}`,
     `Subject: ${header(subject)}`,
