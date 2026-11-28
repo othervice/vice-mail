@@ -168,23 +168,33 @@ describe("stage 20: reminders, attachments view, trackers, quota", () => {
     report.screenshots.push(await screenshot("stage20-waiting-view"));
 
     // Two days later: above the inbox with "No reply since …".
-    const now = await invoke("e2e_advance_clock", { ms: 2 * 24 * 3600 * 1000 });
+    const DAYS = 2 * 24 * 3600 * 1000;
+    const now = await invoke("e2e_advance_clock", { ms: DAYS });
     assert.ok(now.ok, JSON.stringify(now));
-    await openView("inbox");
-    await testId("inbox-block-followUps").waitForExist({ timeout: 60000 });
-    const mark = await testId("row-mark-noReply");
-    await mark.waitForExist({ timeout: 20000 });
-    assert.match(await mark.getText(), /^No reply since /);
-    report.screenshots.push(await screenshot("stage20-no-reply"));
+    try {
+      await openView("inbox");
+      await testId("inbox-block-followUps").waitForExist({ timeout: 60000 });
+      const mark = await testId("row-mark-noReply");
+      await mark.waitForExist({ timeout: 20000 });
+      assert.match(await mark.getText(), /^No reply since /);
+      report.screenshots.push(await screenshot("stage20-no-reply"));
 
-    // bob answers in the conversation: the reminder goes.
-    const answer = await replyTo(subject);
-    report.steps.followUp = { subject, answer };
-    await browser.waitUntil(
-      async () => !(await coreCall("list_follow_ups", { scope: { kind: "all" } })).some((m) => m.subject === subject),
-      { timeout: 120000, interval: 1000, timeoutMsg: "the answer did not end the reminder" },
-    );
-    await testId("inbox-block-followUps").waitForExist({ reverse: true, timeout: 20000 });
+      // bob answers in the conversation: the reminder goes.
+      const answer = await replyTo(subject);
+      report.steps.followUp = { subject, answer };
+      await browser.waitUntil(
+        async () => !(await coreCall("list_follow_ups", { scope: { kind: "all" } })).some((m) => m.subject === subject),
+        { timeout: 120000, interval: 1000, timeoutMsg: "the answer did not end the reminder" },
+      );
+      await testId("inbox-block-followUps").waitForExist({ reverse: true, timeout: 20000 });
+    } finally {
+      // Back to the real time for the later tasks. Two days on, what they append "now" is filed
+      // by the weekday: from a Saturday or Sunday it is no longer "This week" but the month, where
+      // the seed's November newsletters are, and D's newsletter joins their bundle instead of
+      // being a row of its own.
+      const back = await invoke("e2e_advance_clock", { ms: -DAYS });
+      assert.ok(typeof back.ok === "number" && Math.abs(back.ok - Date.now()) < 60000, `the clock did not go back: ${JSON.stringify(back)}`);
+    }
   });
 
   it("C: lists the attachments of stored mail with filters, previews an image and goes to its message", async () => {
