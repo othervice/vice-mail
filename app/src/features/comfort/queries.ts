@@ -100,6 +100,8 @@ export function handleInboxChanged(queryClient: QueryClient, accountId: AccountI
   refreshComfortLists(queryClient, accountId);
   void queryClient.invalidateQueries({ queryKey: ["comfort", "category"] });
   refreshQuery(queryClient, senderRulesQueryKey);
+  // Stage 24 (decision 0089): categories switched on or off elsewhere change the rows' look too.
+  refreshQuery(queryClient, inboxSettingsQueryKey);
   // Stage 16: a sender blocked or unblocked here or on another device (settings sync).
   refreshQuery(queryClient, blockedSendersQueryKey);
   // Stage 16 (decision 0036): pins on attachments.
