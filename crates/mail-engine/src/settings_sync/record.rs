@@ -62,6 +62,9 @@ pub enum RecordKind {
     ContactList,
     /// "Remind me if no reply", by account and Message-ID (stage 20, 0059).
     FollowUp,
+    /// A sender the user trusts despite an authenticity warning, by its normalised address
+    /// (stage 24, 0092).
+    TrustedSender,
 }
 
 /// How concurrent versions of one record are merged (`docs/ARCHITECTURE.md`, "Settings sync").
@@ -126,7 +129,7 @@ pub struct KindSpec {
 const KIB: usize = 1024;
 
 /// The synchronised kinds, in [`RecordKind`] order. Nothing else is synchronised.
-pub const REGISTRY: [KindSpec; 22] = [
+pub const REGISTRY: [KindSpec; 23] = [
     // 16 KiB since stage 8 (decision 0025): one platform's shortcut changes are one setting.
     spec(
         RecordKind::Setting,
@@ -336,6 +339,16 @@ pub const REGISTRY: [KindSpec; 22] = [
         Removal::Apply,
         KIB,
     ),
+    // Stage 24 (decision 0092): like a blocked sender.
+    spec(
+        RecordKind::TrustedSender,
+        "trustedSender",
+        "trusted_sender",
+        MergeRule::NewerWins,
+        IdShape::Address,
+        Removal::Apply,
+        KIB,
+    ),
 ];
 
 #[allow(clippy::too_many_arguments)]
@@ -411,7 +424,7 @@ pub const SYNCED_SETTINGS: &[&str] = &[
 pub const ACCOUNT_FIELDS: &[&str] = &["email", "displayName", "color", "imap", "smtp"];
 
 impl RecordKind {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 23] = [
         Self::Setting,
         Self::Signature,
         Self::Template,
@@ -434,6 +447,7 @@ impl RecordKind {
         Self::AttachmentPin,
         Self::ContactList,
         Self::FollowUp,
+        Self::TrustedSender,
     ];
 
     pub const fn spec(self) -> &'static KindSpec {
@@ -862,7 +876,7 @@ fn check_structure(kind: RecordKind, value: &Value) -> Result<(), RecordError> {
                 ));
             }
         }
-        RecordKind::BlockedSender => {
+        RecordKind::BlockedSender | RecordKind::TrustedSender => {
             EmptyContent::deserialize(value).map_err(|err| invalid(err.to_string()))?;
         }
         RecordKind::AttachmentPin => {
@@ -1580,6 +1594,11 @@ mod tests {
         }
         assert!(SyncContent::new(RecordKind::BlockedSender, json!({})).is_ok());
         assert!(SyncContent::new(RecordKind::BlockedSender, json!({ "x": 1 })).is_err());
+        // Stage 24 (decision 0092).
+        assert!(RecordKey::parse(RecordKind::TrustedSender, "service@bank.example").is_ok());
+        assert!(RecordKey::parse(RecordKind::TrustedSender, "two words@x").is_err());
+        assert!(SyncContent::new(RecordKind::TrustedSender, json!({})).is_ok());
+        assert!(SyncContent::new(RecordKind::TrustedSender, json!({ "x": 1 })).is_err());
     }
 
     #[test]

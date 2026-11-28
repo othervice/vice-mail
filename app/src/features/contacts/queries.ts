@@ -57,6 +57,8 @@ export function refreshContacts(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ["contactLists"] });
   void queryClient.invalidateQueries({ queryKey: ["contactList"] });
   void queryClient.invalidateQueries({ queryKey: ["contactListSuggestions"] });
+  // Stage 24 (decision 0092): trusted senders (a change here, in another window or device).
+  void queryClient.invalidateQueries({ queryKey: ["trustedSenders"] });
 }
 
 /** Stage 17: names, notes, merges or spam marks changed (any window, any device). */

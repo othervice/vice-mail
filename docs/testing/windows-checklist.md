@@ -676,7 +676,38 @@ _Folgt mit Stufe 24._
 
 ## 27. Echtheit des Absenders (Stufe 24, 0092)
 
-_Folgt mit Stufe 24._
+**27.1 Warnung in WebView2, hell und dunkel, mit Sprachausgabe**
+- **Tun:** An ein eigenes Testkonto eine Mail schicken, deren Absender den Anzeigenamen „PayPal“
+  trägt (z. B. aus einem Gmail-Konto mit diesem Namen), und sie im Lesebereich öffnen; hell und
+  dunkel ansehen, ein anderes Farbthema wählen.
+  Die Sprachausgabe (Narrator, Strg+Win+Eingabe) einschalten und mit Tab in die Mail gehen.
+- **Erwartet:** Unter dem Kopf der Mail eine ruhige Karte in Bernstein (kein Rot) mit Schild,
+  „Vorsicht: Der Absender ist vielleicht nicht echt“ und je Grund einer Zeile, darunter „Prüf die
+  Adresse, …“ und „Absender vertrauen“. Schrift und Farben wie auf dem Mac, auf Mica gut lesbar.
+  Narrator liest den Titel als Namen des Hinweises und die Gründe; der Knopf heißt
+  „… vertrauen und nicht mehr warnen“.
+- **Ergebnis:**
+
+**27.2 Vertrauen, Rückgängig, Abgleich mit dem Mac**
+- **Tun:** „Absender vertrauen“ anklicken, dann „Rückgängig“, dann noch einmal vertrauen. Die Mail
+  schließen und wieder öffnen. Mit eingeschaltetem Einstellungs-Sync auf dem Mac unter
+  Einstellungen → Lesen → „Vertraute Absender“ nachsehen und dort „Nicht mehr vertrauen“ wählen;
+  auf Windows die Mail erneut öffnen.
+- **Erwartet:** Nach dem Vertrauen eine leise Zeile „Du vertraust … Für diese Adresse erscheint
+  keine Warnung mehr.“ mit „Rückgängig“; Rückgängig bringt die Warnung zurück. Wieder geöffnet
+  zeigt die Mail keine Warnung. Die Adresse erscheint nach dem Abgleich auch auf dem Mac; dort
+  zurückgenommen, warnt die Mail auf Windows nach dem nächsten Abgleich wieder.
+- **Ergebnis:**
+
+**27.3 Echte Mail von Outlook.com, Microsoft 365 und Gmail**
+- **Tun:** Im Konto eines echten Anbieters (Outlook.com oder Microsoft 365, Gmail) gewöhnliche Mails
+  öffnen: Newsletter, Rechnungen von Amazon oder PayPal, Mail aus Mailinglisten, weitergeleitete
+  Mail. Wo vorhanden, eine Mail im Spam-Ordner öffnen, die der Anbieter als gefälscht markiert hat.
+  Bei einer Warnung unter „…“ → „Alle Kopfzeilen“ das oberste `Authentication-Results` ansehen.
+- **Erwartet:** Gewöhnliche Mail zeigt keine Warnung (keine Fehlalarme bei echten Marken,
+  Listen und Weiterleitungen). Bei einer gefälschten Mail nennt die Warnung den fehlgeschlagenen
+  DMARC-Test oder den falschen Namen; der Grund passt zu dem, was im Kopf steht.
+- **Ergebnis:**
 
 ## Notizen und „Wartet auf“
 

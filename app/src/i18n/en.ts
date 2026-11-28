@@ -759,6 +759,33 @@ export const en = {
       failed: "The external content could not be loaded.",
     },
     // Stage 20 (decision 0058): tracker protection in the reading pane.
+    // Stage 24 (decision 0092): the sender may not be who they claim to be.
+    sender: {
+      title: "Caution: the sender may not be genuine",
+      hint: "Check the address before you open links or attachments or reply.",
+      trust: "Trust sender",
+      trustLabel: "Trust {{address}} and stop warning about it",
+      trusted: "You trust {{address}}. No more warnings for this address.",
+      undo: "Undo",
+      trustFailed: "The sender could not be trusted.",
+      undoFailed: "The sender is still trusted.",
+      reasons: {
+        ownAddressUnconfirmed:
+          "It carries your own address as the sender, but your mail server could not confirm that it comes from you.",
+        authFailed: "Your mail server’s sender check (DMARC) failed for {{domain}}.",
+        nameHasAddress: "The name contains the address {{named}}, but the message comes from {{domain}}.",
+        nameClaimsBrand: "The name says “{{brand}}”, but the address is from {{domain}}.",
+        nameOfContact: "You write to “{{name}}” at {{known}}; this message comes from another address.",
+        lookalike: {
+          letters: "{{domain}} looks like {{imitates}}.",
+          script: "{{domain}} looks like {{imitates}} but is written with other characters ({{ascii}}).",
+          addedWord: "{{domain}} looks like {{imitates}} but does not belong to it.",
+        },
+        domainInSubdomain: "{{domain}} does not belong to {{named}} but to {{actual}}.",
+        foreignLetters: "{{domain}} ({{ascii}}) is written with letters of other alphabets that look like Latin ones.",
+        authUnconfirmed: "Your mail server could not confirm that the message really comes from {{domain}}.",
+      },
+    },
     trackers: {
       blocked_one: "{{count}} tracker blocked",
       blocked_other: "{{count}} trackers blocked",
@@ -1513,6 +1540,18 @@ export const en = {
         removeLabel: "Block external content from {{sender}} again",
         loadFailed: "The senders could not be loaded.",
         removeFailed: "The sender could not be removed.",
+      },
+      // Stage 24 (decision 0092).
+      trusted: {
+        title: "Trusted senders",
+        description:
+          "For these addresses the app does not warn that the sender may not be genuine. The list is part of the settings sync.",
+        empty: "None. When you choose “Trust sender” in a warning, the address appears here.",
+        listLabel: "Trusted senders",
+        remove: "Stop trusting",
+        removeLabel: "Stop trusting {{address}}",
+        loadFailed: "The trusted senders could not be loaded.",
+        removeFailed: "The sender is still trusted.",
       },
     },
     appearance: {
@@ -4510,6 +4549,9 @@ export const en = {
       loading: "Loading the headers…",
       failed: "The headers could not be loaded.",
       empty: "This message has no header fields.",
+      // Stage 24 (decision 0092).
+      sender: "Is the sender genuine?",
+      senderTrusted: "You trust this sender, so the message shows no warning.",
     },
   },
   redirect: {

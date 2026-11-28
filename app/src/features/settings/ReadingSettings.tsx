@@ -20,6 +20,7 @@ import {
   useRevokeRemoteContent,
   useSetPrefetchSettings,
 } from "../reading/queries";
+import { useSetSenderTrusted, useTrustedSenders } from "../reading/senderQueries";
 
 const MIB = 1024 * 1024;
 
@@ -337,6 +338,57 @@ function SenderList({ account }: { account: Account }) {
  * Settings → Reading: the read status, conversations, messages in the dark theme, tracker
  * protection, what is downloaded in advance, and whose external content loads.
  */
+/**
+ * Stage 24 (decision 0092): the senders the user trusts despite a warning that they may not be
+ * genuine (synchronised). Trusting happens in the warning itself; here it can be taken back.
+ */
+function TrustedSendersBlock() {
+  const { t } = useTranslation();
+  const list = useTrustedSenders();
+  const change = useSetSenderTrusted();
+  return (
+    <Block divided title={t("settings.reading.trusted.title")} description={t("settings.reading.trusted.description")}>
+      <div className="flex flex-col gap-2" data-testid="trusted-senders-block">
+        {list.isError && (
+          <ErrorNotice
+            context={t("settings.reading.trusted.loadFailed")}
+            error={list.error}
+            onRetry={() => {
+              void list.refetch();
+            }}
+          />
+        )}
+        {list.data?.length === 0 && (
+          <p className="text-13 text-secondary" data-testid="trusted-senders-empty">
+            {t("settings.reading.trusted.empty")}
+          </p>
+        )}
+        {list.data && list.data.length > 0 && (
+          <ul aria-label={t("settings.reading.trusted.listLabel")} className="flex flex-col gap-1" data-testid="trusted-senders">
+            {list.data.map((sender) => (
+              <li key={sender.address} className="flex items-center justify-between gap-3 rounded-card px-3 py-1 hover:bg-hover">
+                <span className="min-w-0 truncate text-13 text-primary select-text">{sender.address}</span>
+                <Button
+                  variant="quiet"
+                  disabled={change.isPending}
+                  aria-label={t("settings.reading.trusted.removeLabel", { address: sender.address })}
+                  onClick={() => {
+                    change.mutate({ address: sender.address, trusted: false });
+                  }}
+                  data-testid="untrust-sender"
+                >
+                  {t("settings.reading.trusted.remove")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {change.isError && <ErrorNotice context={t("settings.reading.trusted.removeFailed")} error={change.error} />}
+      </div>
+    </Block>
+  );
+}
+
 export function ReadingSettings() {
   const { t } = useTranslation();
   const accounts = useAccounts();
@@ -365,6 +417,7 @@ export function ReadingSettings() {
           <SenderList key={account.id} account={account} />
         ))}
       </Block>
+      <TrustedSendersBlock />
     </SettingsSection>
   );
 }

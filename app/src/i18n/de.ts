@@ -752,6 +752,33 @@ export const de: Translation = {
       failed: "Die externen Inhalte konnten nicht geladen werden.",
     },
     // Stufe 20 (Entscheidung 0058): Tracker-Schutz im Lesebereich.
+    // Stage 24 (decision 0092): the sender may not be who they claim to be.
+    sender: {
+      title: "Vorsicht: Der Absender ist vielleicht nicht echt",
+      hint: "Prüf die Adresse, bevor du Links oder Anhänge öffnest oder antwortest.",
+      trust: "Absender vertrauen",
+      trustLabel: "{{address}} vertrauen und nicht mehr warnen",
+      trusted: "Du vertraust {{address}}. Für diese Adresse erscheint keine Warnung mehr.",
+      undo: "Rückgängig",
+      trustFailed: "Dem Absender konnte nicht vertraut werden.",
+      undoFailed: "Dem Absender wird weiter vertraut.",
+      reasons: {
+        ownAddressUnconfirmed:
+          "Die Mail trägt deine eigene Adresse als Absender, aber dein Mailserver konnte nicht bestätigen, dass sie von dir kommt.",
+        authFailed: "Die Absenderprüfung (DMARC) deines Mailservers ist für {{domain}} fehlgeschlagen.",
+        nameHasAddress: "Der Name enthält die Adresse {{named}}, die Mail kommt aber von {{domain}}.",
+        nameClaimsBrand: "Der Name sagt „{{brand}}“, die Adresse ist von {{domain}}.",
+        nameOfContact: "Du schreibst „{{name}}“ an {{known}}; diese Mail kommt von einer anderen Adresse.",
+        lookalike: {
+          letters: "{{domain}} sieht aus wie {{imitates}}.",
+          script: "{{domain}} sieht aus wie {{imitates}}, ist aber mit anderen Schriftzeichen geschrieben ({{ascii}}).",
+          addedWord: "{{domain}} sieht aus wie {{imitates}}, gehört aber nicht dazu.",
+        },
+        domainInSubdomain: "{{domain}} gehört nicht zu {{named}}, sondern zu {{actual}}.",
+        foreignLetters: "{{domain}} ({{ascii}}) ist mit Buchstaben anderer Alphabete geschrieben, die wie lateinische aussehen.",
+        authUnconfirmed: "Dein Mailserver konnte nicht bestätigen, dass die Mail wirklich von {{domain}} kommt.",
+      },
+    },
     trackers: {
       blocked_one: "{{count}} Tracker blockiert",
       blocked_other: "{{count}} Tracker blockiert",
@@ -1500,6 +1527,18 @@ export const de: Translation = {
         removeLabel: "Externe Inhalte von {{sender}} wieder blockieren",
         loadFailed: "Die Absender konnten nicht geladen werden.",
         removeFailed: "Der Absender konnte nicht entfernt werden.",
+      },
+      // Stage 24 (decision 0092).
+      trusted: {
+        title: "Vertraute Absender",
+        description:
+          "Für diese Adressen warnt die App nicht, dass der Absender vielleicht nicht echt ist. Die Liste gehört zum Einstellungs-Sync.",
+        empty: "Keine. Wählst du in einer Warnung „Absender vertrauen“, erscheint die Adresse hier.",
+        listLabel: "Vertraute Absender",
+        remove: "Nicht mehr vertrauen",
+        removeLabel: "{{address}} nicht mehr vertrauen",
+        loadFailed: "Die vertrauten Absender konnten nicht geladen werden.",
+        removeFailed: "Dem Absender wird weiter vertraut.",
       },
     },
     appearance: {
@@ -4492,6 +4531,9 @@ export const de: Translation = {
       loading: "Kopfzeilen werden geladen\u00a0…",
       failed: "Die Kopfzeilen konnten nicht geladen werden.",
       empty: "Diese Mail hat keine Kopfzeilen.",
+      // Stage 24 (decision 0092).
+      sender: "Ist der Absender echt?",
+      senderTrusted: "Du vertraust diesem Absender, deshalb zeigt die Mail keine Warnung.",
     },
   },
   redirect: {

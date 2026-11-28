@@ -16,6 +16,8 @@ cssparser.workspace = true
 url.workspace = true
 icu_normalizer.workspace = true
 icu_properties.workspace = true
+# Stage 24 (decision 0092): registrable domains for the sender checks.
+psl.workspace = true
 mail-builder.workspace = true
 # Civil dates only (calendar reader); never the time-zone database outside tests.
 jiff.workspace = true

@@ -126,6 +126,9 @@ const TEXT_PAIRS: [string, string][] = [
   // Attachment cards: name and size on the type's tint, the badge's label on its fill.
   ["text-tertiary", "badge"],
   ...["toolbar", "band", "panel", "button", "rail-hover"].map((bg): [string, string] => ["accent", bg]),
+  // Stage 24 (decision 0092): the sender warning's title, reasons and hint on its amber tint; the
+  // shield symbol and the list markers in the warning colour.
+  ...["text-primary", "text-secondary", "warning"].map((fg): [string, string] => [fg, "warning-soft"]),
   ...FILE_TYPES.flatMap((type) =>
     ["text-primary", "text-secondary", "text-tertiary"].map((fg): [string, string] => [fg, `file-${type}-tint`]),
   ),
@@ -133,7 +136,7 @@ const TEXT_PAIRS: [string, string][] = [
 ];
 
 const CONTROL_PAIRS: [string, string][] = [
-  ...[...SURFACES, "accent-soft"].map((bg): [string, string] => ["focus-ring", bg]),
+  ...[...SURFACES, "accent-soft", "warning-soft"].map((bg): [string, string] => ["focus-ring", bg]),
   ...["canvas", "surface", "surface-raised"].map((bg): [string, string] => ["border-strong", bg]),
   // Checked segment on its track, active-item bars on rail and selected tab.
   ["accent", "canvas"],
@@ -237,6 +240,9 @@ describe.each(Object.entries(themes))("%s theme", (_name, tokens) => {
       // Stage 23 (decision 0083)
       ...FILE_TYPES.flatMap((type) => [`file-${type}`, `file-${type}-tint`]),
       "text-on-file",
+      // Stage 24 (decision 0092)
+      "warning-soft",
+      "warning-line",
     ];
     for (const name of expected) expect(tokens, name).toHaveProperty(name);
   });

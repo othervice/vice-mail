@@ -73,6 +73,7 @@ import type {
   RemoteContentScope,
   SaveAttachmentResult,
   StartupProblem,
+  TrustedSender,
 } from "../../src/services/ipc";
 
 export const APP_INFO: AppInfo = {
@@ -246,6 +247,8 @@ export function makeView(item: MessageListItem, overrides: Partial<MessageView> 
     attachments: [],
     partial: false,
     problems: [],
+    // Stage 24 (decision 0092): an ordinary sender unless a test gives a check.
+    senderCheck: null,
     ...overrides,
   };
 }
@@ -326,6 +329,8 @@ interface FakeCoreOptions {
   prefetchStatus?: Record<string, PrefetchStatus>;
   /** Senders allowed to load external content, by account id. */
   remoteSenders?: Record<string, string[]>;
+  /** Stage 24 (decision 0092): trusted senders (default: none). */
+  trustedSenders?: TrustedSender[];
   readingPreferences?: ReadingPreferences;
   /** Operations already in the outbox (activity view), newest first. */
   operations?: OperationInfo[];
@@ -390,6 +395,10 @@ export interface FakeCore {
   /** Replaces what `getMessage` answers for a message (a fetch finished); the test then emits. */
   setView: (messageId: number, view: MessageView | ((format: BodyFormat, scheme: MailScheme) => MessageView)) => void;
   remoteSenders: (accountId: string) => string[];
+  /** Stage 24: the trusted senders' addresses now. */
+  trustedSenders: () => string[];
+  /** Stage 24: what another window or device left trusted (the test then emits `contactsChanged`). */
+  setTrustedSenders: (list: TrustedSender[]) => void;
   readonly prefetchSettings: PrefetchSettings;
   // ---- Stage 4: actions and the outbox ----
   /** Messages of a folder as the core holds them now (after actions). */
@@ -484,6 +493,7 @@ export function mockCore(options: FakeCoreOptions = {}): FakeCore {
 
   const views = new Map(Object.entries(options.views ?? {}).map(([id, view]) => [Number(id), view]));
   const senders = new Map(Object.entries(options.remoteSenders ?? {}).map(([id, list]) => [id, [...list]]));
+  let trusted: TrustedSender[] = [...(options.trustedSenders ?? [])];
   let prefetchSettings: PrefetchSettings = options.prefetchSettings ?? PREFETCH_DEFAULTS;
 
   function viewOf(messageId: number, format: BodyFormat, scheme: MailScheme = "light"): MessageView | undefined {
@@ -1185,6 +1195,21 @@ export function mockCore(options: FakeCoreOptions = {}): FakeCore {
           }
           return view;
         }
+        // Stage 24 (decision 0092): trusted senders, normalised like the core (trimmed, lower case).
+        case "trust_sender": {
+          const address = String(args["address"]).trim().toLowerCase();
+          // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+          if (!address.includes("@")) return Promise.reject(ipcError("invalid_argument"));
+          if (!trusted.some((entry) => entry.address === address)) trusted = [...trusted, { address, createdAt: Date.now() }];
+          return [...trusted].sort((a, b) => a.address.localeCompare(b.address));
+        }
+        case "untrust_sender": {
+          const address = String(args["address"]).trim().toLowerCase();
+          trusted = trusted.filter((entry) => entry.address !== address);
+          return [...trusted];
+        }
+        case "list_trusted_senders":
+          return [...trusted].sort((a, b) => a.address.localeCompare(b.address));
         case "list_remote_content_senders":
           return [...(senders.get(args["accountId"] as string) ?? [])];
         case "revoke_remote_content": {
@@ -1316,6 +1341,10 @@ export function mockCore(options: FakeCoreOptions = {}): FakeCore {
       views.set(messageId, view);
     },
     remoteSenders: (accountId) => [...(senders.get(accountId) ?? [])],
+    trustedSenders: () => trusted.map((entry) => entry.address),
+    setTrustedSenders: (list) => {
+      trusted = [...list];
+    },
     get prefetchSettings() {
       return prefetchSettings;
     },

@@ -2373,3 +2373,22 @@ export const spamIpc = {
   markLocally: (messageIds: MessageId[], spam: boolean): Promise<number> =>
     call(() => spamCommands.markSpamLocally(messageIds, spam)),
 };
+
+// ---- Stage 24 (decision 0092): whether the sender is who they claim to be ----
+import {
+  commands as senderCommands,
+  type LookalikeKind,
+  type SenderCheck,
+  type SenderReason,
+  type TrustedSender,
+} from "../generated/bindings";
+
+export type { LookalikeKind, SenderCheck, SenderReason, TrustedSender };
+
+export const senderIpc = {
+  /** Trusts an address: no warning for it any more (synchronised). The answer is the whole list. */
+  trust: (address: string): Promise<TrustedSender[]> => call(() => senderCommands.trustSender(address)),
+  /** No longer trusts an address. The answer is the whole list. */
+  untrust: (address: string): Promise<TrustedSender[]> => call(() => senderCommands.untrustSender(address)),
+  list: (): Promise<TrustedSender[]> => call(() => senderCommands.listTrustedSenders()),
+};

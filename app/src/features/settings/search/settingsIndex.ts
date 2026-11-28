@@ -65,6 +65,8 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { section: "reading", title: "settings.reading.prefetch.period.label", description: "settings.reading.prefetch.period.description" },
   { section: "reading", title: "settings.reading.prefetch.size.label", description: "settings.reading.prefetch.size.description" },
   { section: "reading", title: "settings.reading.remote.title", description: "settings.reading.remote.description" },
+  // Stage 24 (decision 0092).
+  { section: "reading", title: "settings.reading.trusted.title", description: "settings.reading.trusted.description" },
   // Writing
   { section: "compose", title: "composer.settings.delay", description: "composer.settings.delayHint" },
   { section: "compose", title: "writingDefaults.quotePosition.label", description: "writingDefaults.quotePosition.hint" },

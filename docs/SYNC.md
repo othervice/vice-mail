@@ -173,6 +173,7 @@ local.
 | `mailboxPref` | `<account uuid>/<decoded mailbox path>` | newer wins | applied | 1 KiB | `mailbox_pref` (stage 16, decision 0033) |
 | `blockedSender` | normalised address | newer wins | applied | 1 KiB | `blocked_sender` (stage 16, decision 0033) |
 | `attachmentPin` | `<account uuid>/<Message-ID>/<attachment index>` | newer wins | applied | 2 KiB | `attachment_pin` (stage 16, decision 0036) |
+| `trustedSender` | normalised address | newer wins | applied | 1 KiB | `trusted_sender` (stage 24, decision 0092) |
 | ~~`contactPicture`~~ | normalised address | retired since stage 22 (decision 0072): ignored, never written | – | – | none (migration 0028 dropped `contact_picture` and its `sync_record` rows) |
 
 Mails are referred to by account UUID and Message-ID (without angle brackets), never by local
@@ -198,6 +199,7 @@ that set "always as newsletter" for the same sender change the same record.
 | `readingList` | `{addedAtMs}` |
 | `mailboxPref` | `{favoritePosition?, color?}`, at least one (colour index 0 to 7 of the account palette) |
 | `blockedSender` | `{}` (that it exists is all) |
+| `trustedSender` | `{}` (that it exists is all): no warning that this exact address may not be genuine (decision 0092). Older versions leave the entries in the folder like any kind they do not know |
 | `attachmentPin` | `{pinnedAtMs, name, mimeType, size}`: the sanitised file name (not empty, no controls), the declared type and the size when it was pinned, so the list shows it without the body |
 | `contact` | `{userName?, mergedInto?, note?}`, at least one: the name the user gave, and for an address the user merged into another contact that contact's normalised address (stage 10), and the user's note (stage 17: at most 1,000 characters, no controls but line breaks and tabs). Applied when this device has the address (and the other one); until then the record waits in `sync_record` and applies when the address appears in the directory. Dismissed duplicate suggestions, counts, ranks, names seen in mail and the kind stay on the device |
 | `contactPicture` | retired (decision 0072). Stage 17 to 21 wrote `{jpeg}`, standard base64 of a 256 × 256 JPEG of at most 40 KiB (decision 0050); this version reads no content of it |

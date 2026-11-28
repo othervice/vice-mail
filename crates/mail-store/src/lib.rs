@@ -75,6 +75,8 @@ mod saved_searches;
 mod schedule;
 mod search;
 mod search_api;
+// Stage 24 (decision 0092): trusted senders and the sender check's reads.
+mod sender_trust;
 mod settings;
 pub mod settings_sync;
 mod signatures;
@@ -135,6 +137,7 @@ pub use saved_searches::{SavedSearchWrite, StoredRecentSearch, StoredSavedSearch
 pub use schedule::{Reschedule, is_missed, is_waiting_schedule};
 pub use search::{MAX_SEARCH_LIMIT, SearchFilter, StoredHit, StoredHitPage};
 pub use search_api::{INDEX_BATCH, IndexStep};
+pub use sender_trust::{CorrespondentRow, MAX_CHECK_CORRESPONDENTS, SenderCheckRows};
 pub use settings::{GLOBAL_SCOPE, Setting};
 pub use settings_sync::{
     AccountServerChange, ApplyOutcome, ApplySkip, CaptureOutcome, CapturedChange, StoredSyncDevice,

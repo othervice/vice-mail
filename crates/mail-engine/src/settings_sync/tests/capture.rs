@@ -295,6 +295,10 @@ async fn every_registered_kind_is_captured_when_it_changes() {
     core.block_sender("spam@offers.example".into())
         .await
         .expect("blocked sender");
+    // Stage 24 (decision 0092): a trusted sender.
+    core.trust_sender("service@bank.example".into())
+        .await
+        .expect("trusted sender");
     core.set_unread_first_view("unified:all".into(), true)
         .await
         .expect("unread first");
@@ -597,6 +601,7 @@ fn captured_content_of_every_table_passes_its_kind() {
             &format!("{account}/x@y"),
             serde_json::json!({ "dueMs": 9, "sentAtMs": 1 }),
         ),
+        ("trustedSender", "a@b", serde_json::json!({})),
     ];
     for (kind, id, content) in cases {
         let kind = RecordKind::from_name(kind).expect("kind");

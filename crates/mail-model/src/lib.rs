@@ -48,6 +48,8 @@ mod saved_search;
 pub mod search;
 mod secret;
 mod send;
+// Stage 24 (decision 0092): sender authenticity.
+mod sender_check;
 mod settings_sync;
 mod snippets;
 mod source;
@@ -229,6 +231,9 @@ pub use secret::Secret;
 pub use send::{
     Envelope, MailSender, RecipientRefusal, SendFuture, SendOutcome, SendRejection, SmtpLimits,
     SmtpReply, SmtpStep,
+};
+pub use sender_check::{
+    LookalikeKind, MAX_TRUSTED_SENDERS, SenderCheck, SenderReason, TrustedSender,
 };
 pub use settings_sync::{
     MIN_SYNC_PASSPHRASE_CHARS, PasswordRequest, PasswordRequestAccount,

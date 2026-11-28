@@ -53,6 +53,9 @@ pub struct ParsedMessage {
     pub preview: String,
     /// What was damaged or could not be decoded. Empty for a well-formed message.
     pub problems: Vec<ParseProblem>,
+    /// Stage 24 (decision 0092): the top-level header fields in order, for the sender check
+    /// ([`crate::check_sender`]): names, and the values of `Authentication-Results`.
+    pub trace: Vec<crate::TraceField>,
 }
 
 /// Header fields, decoded (RFC 2047, charsets). Message ids without angle brackets.
@@ -245,6 +248,11 @@ fn parse_message(raw: &[u8]) -> ParsedMessage {
     let root = message.root();
     let mut problems = Vec::new();
     let headers = headers(&root, &mut problems);
+    let trace = crate::trace_fields(
+        root.headers()
+            .iter()
+            .map(|header| (header.raw_name(), header.raw_value())),
+    );
 
     for part in message.parts() {
         let flags = part.flags();
@@ -279,6 +287,7 @@ fn parse_message(raw: &[u8]) -> ParsedMessage {
         inline,
         preview,
         problems,
+        trace,
     }
 }
 

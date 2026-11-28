@@ -130,6 +130,9 @@ pub struct MessageView {
     pub partial: bool,
     /// Defects found while parsing; the UI shows a hint. Empty for well-formed mail.
     pub problems: Vec<MessageProblem>,
+    /// Stage 24 (decision 0092): whether the sender is probably who it claims to be. `None` for
+    /// the user's own mail (Sent, Drafts) and for a message without a usable sender address.
+    pub sender_check: Option<crate::SenderCheck>,
 }
 
 /// Header of the reading pane. Addresses decoded (RFC 2047), groups flattened.
@@ -574,6 +577,7 @@ mod tests {
             }],
             partial: false,
             problems: vec![MessageProblem::UnknownCharset],
+            sender_check: None,
         };
         let wire = serde_json::to_value(&view).expect("serialize");
         assert_eq!(
@@ -596,7 +600,8 @@ mod tests {
                                   "size": 12_345, "executable": false, "local": true,
                                   "preview": "pdf" }],
                 "partial": false,
-                "problems": ["unknownCharset"]
+                "problems": ["unknownCharset"],
+                "senderCheck": null
             })
         );
         let back: MessageView = serde_json::from_value(wire).expect("deserialize");

@@ -8,7 +8,7 @@ use mail_engine::AppCore;
 use mail_model::{
     AccountId, AttachmentPreview, BodyFormat, CoreError, IpcError, LinkInfo, MailScheme, MessageId,
     MessageView, OpenAttachmentResult, PrefetchSettings, PrefetchStatus, RemoteContentScope,
-    RenderToken, SaveAllAttachmentsResult, SaveAttachmentResult,
+    RenderToken, SaveAllAttachmentsResult, SaveAttachmentResult, TrustedSender,
 };
 use tauri::{Manager, Runtime, State, WebviewWindow};
 
@@ -267,4 +267,40 @@ pub(crate) async fn ask_save_path<R: Runtime>(
     Err(CoreError::Internal(
         "saving attachments needs the system dialog of macOS or Windows".into(),
     ))
+}
+
+/// Stage 24 (decision 0092): trusts a sender, so the reading pane no longer warns that this
+/// exact address may not be genuine (synced); returns all trusted senders.
+#[tauri::command]
+#[specta::specta]
+pub async fn trust_sender(
+    core: State<'_, AppCore>,
+    address: String,
+) -> Result<Vec<TrustedSender>, IpcError> {
+    core.trust_sender(address)
+        .await
+        .map_err(to_ipc("trust_sender"))
+}
+
+/// Stage 24: no longer trusts a sender; returns all trusted senders.
+#[tauri::command]
+#[specta::specta]
+pub async fn untrust_sender(
+    core: State<'_, AppCore>,
+    address: String,
+) -> Result<Vec<TrustedSender>, IpcError> {
+    core.untrust_sender(address)
+        .await
+        .map_err(to_ipc("untrust_sender"))
+}
+
+/// Stage 24: the senders the user trusts, by address.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_trusted_senders(
+    core: State<'_, AppCore>,
+) -> Result<Vec<TrustedSender>, IpcError> {
+    core.list_trusted_senders()
+        .await
+        .map_err(to_ipc("list_trusted_senders"))
 }

@@ -77,6 +77,10 @@
   --ui-scrim: rgb(16 24 36 / 0.28);
   --ui-success: #1a6d34;
   --ui-warning: #875000;
+  /* Stage 24 (decision 0092): the amber card of a warning that needs the reader's attention
+     (the sender may not be genuine): a warm tint and its hairline, never alarm red. */
+  --ui-warning-soft: #fdf6e6;
+  --ui-warning-line: #ecd7a6;
 
   /* Account colours: eight distinguishable hues, always shown together with the account name. */
   --ui-account-1: #2f66c8;
@@ -374,6 +378,8 @@
   --ui-scrim: rgb(1 4 9 / 0.6);
   --ui-success: #3fb950;
   --ui-warning: #d29922;
+  --ui-warning-soft: #251f15;
+  --ui-warning-line: #4c3d1f;
 
   /* Stage 16: find in the open message (the mail-* pair stays as in light, like the canvas) */
   --ui-find-match: #4f4110;

@@ -217,6 +217,15 @@ export const commands = {
 	listRemoteContentSenders: (accountId: AccountId, options?: InvokeOptions) => typedError<string[], IpcError>(__TAURI_INVOKE("list_remote_content_senders", { accountId }, options)),
 	/**  Removes a sender from the remote-content allowlist. */
 	revokeRemoteContent: (accountId: AccountId, sender: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("revoke_remote_content", { accountId, sender }, options)),
+	/**
+	 *  Stage 24 (decision 0092): trusts a sender, so the reading pane no longer warns that this
+	 *  exact address may not be genuine (synced); returns all trusted senders.
+	 */
+	trustSender: (address: string, options?: InvokeOptions) => typedError<TrustedSender[], IpcError>(__TAURI_INVOKE("trust_sender", { address }, options)),
+	/**  Stage 24: no longer trusts a sender; returns all trusted senders. */
+	untrustSender: (address: string, options?: InvokeOptions) => typedError<TrustedSender[], IpcError>(__TAURI_INVOKE("untrust_sender", { address }, options)),
+	/**  Stage 24: the senders the user trusts, by address. */
+	listTrustedSenders: (options?: InvokeOptions) => typedError<TrustedSender[], IpcError>(__TAURI_INVOKE("list_trusted_senders", undefined, options)),
 	/**  The real target of a link of one rendering, with warnings. `not_found` for an unknown token. */
 	describeLink: (renderToken: RenderToken, index: number, options?: InvokeOptions) => typedError<LinkInfo, IpcError>(__TAURI_INVOKE("describe_link", { renderToken, index }, options)),
 	/**
@@ -3452,6 +3461,15 @@ export type LocalTime = {
 	laterDay: boolean,
 };
 
+/**  How a domain imitates another. */
+export type LookalikeKind = 
+/**  Letters swapped for similar ones (`paypa1`, `rn` for `m`, `vv` for `w`, a hyphen). */
+"letters" | 
+/**  Written with characters of another alphabet or with accents (international domain). */
+"script" | 
+/**  The known name with a word added (`paypal-secure.com`). */
+"addedWord";
+
 /**  What the user asks for. One action on many messages is one batch ([`BatchId`]). */
 export type MailAction = { type: "markRead" } | { type: "markUnread" } | { type: "flag" } | { type: "unflag" } | { type: "addKeyword"; keyword: string } | { type: "removeKeyword"; keyword: string } | 
 /**
@@ -4165,6 +4183,11 @@ export type MessageView = {
 	partial: boolean,
 	/**  Defects found while parsing; the UI shows a hint. Empty for well-formed mail. */
 	problems: MessageProblem[],
+	/**
+	 *  Stage 24 (decision 0092): whether the sender is probably who it claims to be. `None` for
+	 *  the user's own mail (Sent, Drafts) and for a message without a usable sender address.
+	 */
+	senderCheck: SenderCheck | null,
 };
 
 /**  Header of the reading pane. Addresses decoded (RFC 2047), groups flattened. */
@@ -5337,6 +5360,22 @@ export type SendState =
 /**  The server accepted it. */
 "sent";
 
+/**  The sender check of one message (part of [`crate::MessageView`]). */
+export type SenderCheck = {
+	/**
+	 *  The checked address (the message's first `From`), normalised (lower case, IDNA domain):
+	 *  what "Trust this sender" stores.
+	 */
+	address: string,
+	/**  The user trusts this address: the reading pane shows no warning for it. */
+	trusted: boolean,
+	/**
+	 *  Why the sender may not be who it claims to be, strongest first; empty for an ordinary
+	 *  message. Computed also while `trusted`.
+	 */
+	reasons: SenderReason[],
+};
+
 /**  A sender chip on a bundle row. */
 export type SenderChip = {
 	/**  The address as first seen (newest message), with the first display name seen. */
@@ -5362,6 +5401,55 @@ export type SenderKeyKind =
 "domain" | 
 /**  A mailing list, by the identifier of its `List-Id`. */
 "list_id";
+
+/**
+ *  One concrete reason to doubt the sender. Domains are shown in Unicode; `ascii` carries the
+ *  punycode form where it differs.
+ */
+export type SenderReason = 
+/**
+ *  The message claims the user's own address, and the user's mail server could not confirm
+ *  it (DMARC failed).
+ */
+{ kind: "ownAddressUnconfirmed"; address: string } | 
+/**
+ *  The user's mail server's DMARC check failed for a domain that asks receivers to reject or
+ *  quarantine such mail.
+ */
+{ kind: "authFailed"; domain: string } | 
+/**  The display name carries another address (`"service@paypal.com" <x@evil.example>`). */
+{ kind: "nameHasAddress"; 
+/**  The address in the name. */
+named: string; 
+/**  The domain the message really comes from. */
+domain: string } | 
+/**  The display name names a well-known brand, the address belongs to another domain. */
+{ kind: "nameClaimsBrand"; brand: string; domain: string } | 
+/**  The display name is that of a contact the user writes to, at another address. */
+{ kind: "nameOfContact"; name: string; 
+/**  One address the user writes to that contact at. */
+known: string } | 
+/**  The domain imitates a brand's, the user's own or a correspondent's domain. */
+{ kind: "lookalike"; domain: string; ascii: string | null; 
+/**  The domain it imitates. */
+imitates: string; how: LookalikeKind } | 
+/**  A known domain written in front of a foreign one (`paypal.com.example.net`). */
+{ kind: "domainInSubdomain"; domain: string; 
+/**  The known domain (or brand) in front. */
+named: string; 
+/**  The registrable domain the address really belongs to. */
+actual: string } | 
+/**
+ *  The domain mixes letters of different alphabets or imitates Latin letters, without
+ *  resembling a domain the app knows.
+ */
+{ kind: "foreignLetters"; domain: string; ascii: string } | 
+/**
+ *  Weaker evidence: the user's mail server could not confirm the domain (DMARC failed, but
+ *  the domain does not ask for rejection). Shown with another reason, or alone for the
+ *  user's own domains and addresses the user writes to.
+ */
+{ kind: "authUnconfirmed"; domain: string };
 
 /**
  *  A rule for a sender, domain or list: the category correction ("always as …") and the
@@ -6147,6 +6235,14 @@ export type TransferMode =
 "copy" | 
 /**  The original is removed from the source once the copy is confirmed in the target. */
 "move";
+
+/**  A sender the user trusts: no authenticity warning for this exact address (synced). */
+export type TrustedSender = {
+	/**  Normalised address (lower case, IDNA domain). */
+	address: string,
+	/**  Unix milliseconds. */
+	createdAt: number,
+};
 
 /**
  *  The UI settings of `getUiPreferences` / `setUiPreferences`. Shortcuts, text size, (stage

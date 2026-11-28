@@ -1,5 +1,6 @@
 //! Fuzz-like tests with a fixed seed: mutated corpus mails, random tag soup, random CSS,
 //! random file names, mutated attachments for the preview decoders (images, PDF, text), the
+//! sender check (stage 24) on every mutated mail, the
 //! composer's HTML cleaners, MIME structure bombs and the HTML guard against the real parser. Nothing may panic, the sanitiser output must pass the independent
 //! checker for every input, every image in it must be one the re-encoder wrote (finding C-4),
 //! sanitised file names must be harmless and stable, and previews may only ever be re-encoded
@@ -24,10 +25,10 @@ use std::time::{Duration, Instant};
 
 use common::{Mode, Rng, eml_files, violations};
 use mail_content::{
-    MAIL_CSP, ParseProblem, RenderOptions, attachment_bytes, calendar_parts, check_link,
-    clean_pasted_html, html_to_text, html_to_visible_text, mail_html, parse, parse_mailto,
-    parse_report, preview_from_html, preview_kind, render_html, render_preview, render_text,
-    sanitize_filename, strip_hidden_chars,
+    MAIL_CSP, ParseProblem, RenderOptions, SenderContext, SenderFacts, attachment_bytes,
+    calendar_parts, check_link, check_sender, clean_pasted_html, html_to_text,
+    html_to_visible_text, mail_html, parse, parse_mailto, parse_report, preview_from_html,
+    preview_kind, render_html, render_preview, render_text, sanitize_filename, strip_hidden_chars,
 };
 use mail_model::{
     AttachmentPreview, MAX_PREVIEW_EDGE, MAX_PREVIEW_TEXT_BYTES, MailScheme, PreviewError,
@@ -167,6 +168,23 @@ fn check_message(raw: &[u8], what: &str) -> usize {
     let _ = strip_hidden_chars(&visible.text);
     let _ = calendar_parts(raw);
     let _ = parse_report(raw);
+    // Stage 24 (decision 0092): the sender check reads the header fields and the name.
+    assert!(
+        message.trace.len() <= mail_content::MAX_TRACE_FIELDS,
+        "{what}"
+    );
+    if let Some(from) = message.headers.from.first() {
+        let facts = SenderFacts {
+            from,
+            trace: &message.trace,
+            mailing_list: message.headers.list.id.is_some(),
+        };
+        let context = SenderContext {
+            own_addresses: vec!["ada@example.org".into()],
+            ..SenderContext::default()
+        };
+        let _ = check_sender(&facts, &context);
+    }
     for attachment in &message.attachments {
         assert!(
             common::harmless_file_name_problems(&attachment.file_name).is_empty(),

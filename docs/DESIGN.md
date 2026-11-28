@@ -323,7 +323,7 @@ feste Farben oder Abstände.
 | Flächen | `canvas` (Rahmen, Mulden in Karten), `rail` (Seitenleiste), `rail-hover`, `rail-selected` (aktiver Eintrag), `toolbar`, `band` (Bänder der Liste), `panel` (Spalte rechts), `button` (Zweitknöpfe), `surface-list` (Listenspalte), `surface` (Lesebereich), `surface-raised` (Karten), `priority-tint`, `selected`, `selected-muted` (gewählte Zeile einer Liste ohne Fokus, Stufe 23), `hover`, `badge` (Pillen, Chips) |
 | Linien | `border`, `border-subtle` (Haarlinien zwischen Bereichen), `border-strong`, `priority-border`, `focus-ring` |
 | Text | `text-primary`, `text-secondary`, `text-tertiary`, `text-on-accent` |
-| Akzent | `accent` (Text, Symbole, Schalter), `accent-fill` (Füllung des Hauptknopfs und kleiner Marken, dazu `text-on-accent`), `accent-soft`, `danger` (mit `text-on-danger`), `success`, `warning` |
+| Akzent | `accent` (Text, Symbole, Schalter), `accent-fill` (Füllung des Hauptknopfs und kleiner Marken, dazu `text-on-accent`), `accent-soft`, `danger` (mit `text-on-danger`), `success`, `warning`; seit Stufe 24 (0092) `warning-soft` und `warning-line` (Fläche und Haarlinie einer Warnung in Bernstein) |
 | Bedienelemente | `track` (Spur von Segmentschaltern und Schaltern), `brand-ink` („Vice“ in der Wortmarke) |
 | Konten | acht unterscheidbare Kontofarben, in beiden Modi geprüft |
 | Dateitypen | `file-pdf`, `file-doc`, `file-sheet`, `file-image`, `file-archive` (Plakette, mit `text-on-file`) und je `-tint` (Karte), Stufe 23 |
@@ -1549,6 +1549,31 @@ wenn …“). Am Fuß der Karte öffnen sie nach oben. Das Feld der Vorlagen und
 Erinnerungszeit stehen als kleine Karten über ihrem Symbol.
 
 Wo jede frühere Bedienung jetzt steht, listet Entscheidung 0086 (Punkt 10).
+
+## Echtheit des Absenders (Stufe 24, Entscheidung 0092)
+
+**Warnung.** Hält der Kern den Absender vermutlich nicht für echt, steht oben in der Mail, direkt
+unter dem Kopf (Name, Adresse, Empfänger, Kategorie) und über dem Text, eine ruhige Karte in
+Bernstein, nie in Alarmrot: Fläche `warning-soft` (hell `#fdf6e6`, dunkel `#251f15`), Haarlinie
+`warning-line` (`#ecd7a6` / `#4c3d1f`), Rundung 10, Innenabstand 16 × 12. Links das Schild mit
+Ausrufezeichen (20 px, `warning`), daneben der Titel 14 px halbfett „Vorsicht: Der Absender ist
+vielleicht nicht echt“, darunter je Grund ein Satz in 13 px `text-primary` als Liste mit Punkten
+in `warning`, dann ein leiser Rat in 12 px `text-secondary` („Prüf die Adresse, bevor du Links
+oder Anhänge öffnest oder antwortest.“) und der Zweitknopf „Absender vertrauen“. Jeder Grund sagt
+konkret, was auffällt („Der Name sagt „PayPal“, die Adresse ist von gmail.com.“, „paypa1.com
+sieht aus wie paypal.com.“, „Die Absenderprüfung (DMARC) deines Mailservers ist für … fehlgeschlagen.“).
+Die Karte ist eine `note` mit dem Titel als Namen; die Bedeutung trägt der Text, nicht die Farbe.
+Nicht im Druck.
+
+**Vertrauen.** Nach „Absender vertrauen“ weicht die Karte einer leisen Zeile wie bei blockierten
+Absendern (Fläche `canvas`, Haarlinie, Schild mit Haken in `text-secondary`, 13 px): „Du vertraust
+… Für diese Adresse erscheint keine Warnung mehr.“ mit „Rückgängig“ als leisem Knopf; sie bleibt,
+solange die Mail offen ist. Einstellungen → Lesen → „Vertraute Absender“ listet die Adressen mit
+„Nicht mehr vertrauen“ (Zeilen wie bei „Externe Inhalte“).
+
+**Alle Kopfzeilen.** Hat die Prüfung Gründe gefunden, stehen sie (auch bei vertrauten Absendern)
+oben in „Alle Kopfzeilen“ unter „Ist der Absender echt?“ in 12 px, bei einem vertrauten Absender
+mit dem Satz, dass deshalb keine Warnung erscheint.
 
 ## Regeln für Interaktion
 

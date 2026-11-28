@@ -4,7 +4,8 @@ import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { IconButton } from "../../components/IconButton";
-import { sourceIpc, type MessageId } from "../../services/ipc";
+import { sourceIpc, type MessageId, type SenderCheck } from "../../services/ipc";
+import { useReasonText } from "./SenderWarning";
 
 /** The header fields of a message do not change: loaded once per message while shown. */
 export function useMessageHeaders(messageId: MessageId) {
@@ -17,7 +18,28 @@ export function useMessageHeaders(messageId: MessageId) {
 
 interface AllHeadersProps {
   messageId: MessageId;
+  /** Stage 24 (decision 0092): the sender check's reasons, also for a trusted sender. */
+  senderCheck?: SenderCheck | null;
   onHide: () => void;
+}
+
+/** Stage 24: the reasons of the sender check above the fields, also when the warning is hidden. */
+function SenderReasons({ check }: { check: SenderCheck }) {
+  const { t } = useTranslation();
+  const reasonText = useReasonText();
+  return (
+    <div className="flex flex-col gap-1 border-b border-border-subtle pb-2 text-12" data-testid="all-headers-sender">
+      <p className="font-semibold text-primary">{t("source.allHeaders.sender")}</p>
+      <ul className="flex list-disc flex-col gap-1 ps-4 text-primary marker:text-warning">
+        {check.reasons.map((reason, index) => (
+          <li key={`${reason.kind}-${String(index)}`} className="break-words">
+            {reasonText(reason)}
+          </li>
+        ))}
+      </ul>
+      {check.trusted && <p className="text-secondary">{t("source.allHeaders.senderTrusted")}</p>}
+    </div>
+  );
 }
 
 /**
@@ -25,7 +47,7 @@ interface AllHeadersProps {
  * message's header in order, as text (the core unfolds and decodes them and shows hidden
  * characters as visible symbols). Long lists scroll inside the card.
  */
-export function AllHeaders({ messageId, onHide }: AllHeadersProps) {
+export function AllHeaders({ messageId, senderCheck, onHide }: AllHeadersProps) {
   const { t } = useTranslation();
   const titleId = useId();
   const query = useMessageHeaders(messageId);
@@ -37,6 +59,7 @@ export function AllHeaders({ messageId, onHide }: AllHeadersProps) {
         </h3>
         <IconButton icon={X} label={t("source.allHeaders.hide")} onClick={onHide} />
       </div>
+      {senderCheck && senderCheck.reasons.length > 0 && <SenderReasons check={senderCheck} />}
       {query.isError ? (
         <ErrorNotice
           context={t("source.allHeaders.failed")}

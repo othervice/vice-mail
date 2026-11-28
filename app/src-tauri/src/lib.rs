@@ -114,6 +114,10 @@ pub fn specta_builder<R: Runtime>() -> Builder<R> {
             commands::reading::load_remote_content,
             commands::reading::list_remote_content_senders,
             commands::reading::revoke_remote_content,
+            // Stage 24 (decision 0092): trusted senders.
+            commands::reading::trust_sender,
+            commands::reading::untrust_sender,
+            commands::reading::list_trusted_senders,
             commands::reading::describe_link,
             commands::reading::open_link,
             // The runtime parameter only matters for the type export; Tauri's handler infers it.

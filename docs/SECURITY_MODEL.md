@@ -134,6 +134,15 @@ party, which is advisable before wide distribution.
   U+200E, U+200F, U+061C) wherever headers are cleaned: IMAP envelopes (`mail-imap`), parsed
   mails, contacts, invitations and rule matching (`mail-content`), with one predicate
   (`mail_model::is_bidi_control`) shared with the file-name sanitiser (C-8).
+- **Sender authenticity** (stage 24, decision 0092): when a message is opened, the core checks
+  without any network whether the sender is probably who it claims to be and the reading pane
+  warns with one line per reason: another address or a well-known brand in the display name, the
+  name of a contact the user writes to at another address, a domain that imitates a brand's, an
+  own or a correspondent's (other scripts, swapped letters, an added word, a known domain in front
+  of a foreign one), and a failed DMARC check reported by the receiving server. Only the topmost
+  `Authentication-Results` above the message's own header (and further ones of the same server)
+  count, never fields a sender could write below it; a pass never hides another reason. The rules
+  are narrow on purpose (few false alarms); "Trust sender" silences them for one exact address.
 - **Hidden text and invisible characters** are removed from what goes to an AI (MCP or built-in):
   the model gets what the reader sees, including only the summary of a closed `<details>` (C-6).
 
@@ -330,9 +339,16 @@ party, which is advisable before wide distribution.
   Store sandbox, which this app does not use).
 - **What a cloud AI or MCP client does with mail it was given.** The app limits what it hands out
   and marks it as untrusted; prompt injection against the client's own tools is outside the app.
-- **Sender authenticity.** `From` can be forged. The app does not evaluate SPF/DKIM/DMARC results
-  in v1; "always load images from this sender" therefore trusts a forgeable address (impact:
-  tracking pixels load).
+- **Sender authenticity, beyond the warning.** `From` can be forged. Since stage 24 (decision
+  0092) the app reads the receiving server's DMARC verdict and compares names and domains, but it
+  does not verify DKIM or SPF itself and looks nothing up (no DNS): it trusts what the user's mail
+  server wrote on top. When the provider adds no `Authentication-Results` (GMX and WEB.DE add
+  none), there is no verdict, and the topmost field may then come from the sender; a forged pass
+  gains nothing, since a pass hides no reason. A forgery from a domain that does not enforce DMARC
+  and imitates nothing known (a perfect spoof of an unknown sender) is not flagged. "Always load
+  images from this sender" and "Trust sender" both trust a forgeable address: whoever forges a
+  trusted address gets no warning, even with a failed DMARC check, and whoever forges an approved
+  one gets its tracking pixels loaded.
 - **Discovery results** (DNS SRV, autoconfig) are not DNSSEC-validated. They are shown to the user
   before use; a server outside the address's domain or given as an IP address carries its own
   warning (N-4), and certificate verification still applies to the chosen host, so a forged answer
@@ -394,8 +410,12 @@ party, which is advisable before wide distribution.
   decoded in the app.
 - **Phishing.** Link warnings, the display of the real target and the executable-type
   confirmation reduce, but cannot remove, the risk that a user follows a convincing message.
-  Bidirectional-text controls are removed from subjects and sender names (C-8); look-alike
-  characters in names are not.
+  Bidirectional-text controls are removed from subjects and sender names (C-8). Since stage 24
+  (decision 0092) look-alike characters in a display name that imitate a brand, and look-alike
+  domains of brands, the user's own and their correspondents' domains, are named in a warning;
+  the built-in list of brands is small, and the rules leave out what would warn too often
+  (a word added to a correspondent's domain, a brand name without a hyphen in a domain, the
+  regional domains of savings and cooperative banks).
 - **Prompt injection.** Hidden text is removed before mail goes to an AI, but the rules cannot
   cover every way to hide text (the module `visible` lists what it does not recognise: text over
   images or other elements, transparent strokes, blurred shadows, image masks, among others), and

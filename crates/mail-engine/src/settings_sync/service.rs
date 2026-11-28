@@ -995,7 +995,8 @@ impl<C: Connector> AppCore<C> {
         }
         // Stage 17 (decision 0050): names, notes, merges and spam marks of contacts.
         // Stage 19 (decision 0056): contact groups too.
-        if any(&["contact", "blockedSender", "contactList"]) {
+        // Stage 24 (decision 0092): trusted senders are shown with the contacts' data.
+        if any(&["contact", "blockedSender", "contactList", "trustedSender"]) {
             self.emit_event(CoreEvent::ContactsChanged);
         }
         if any(&["senderRule"]) {

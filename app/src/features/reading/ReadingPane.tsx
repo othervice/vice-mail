@@ -38,6 +38,8 @@ import { useAppliedTheme } from "../preferences/theme";
 import { useLoadRemoteContent, useMessageView } from "./queries";
 import { RemoteContentBar } from "./RemoteContentBar";
 import { TrackerNotice } from "./TrackerNotice";
+// Stage 24 (decision 0092): the sender may not be who they claim to be.
+import { SenderWarning } from "./SenderWarning";
 import { BlockedNote } from "../organize/BlockedNote";
 // Stage 22 (decision 0077): the learning spam filter's verdict.
 import { SpamNote } from "../spam/SpamNote";
@@ -533,6 +535,7 @@ export function ReadingPane({
             {allHeaders && (
               <AllHeaders
                 messageId={view.id}
+                senderCheck={view.senderCheck}
                 onHide={() => {
                   setHeadersFor(null);
                 }}
@@ -543,6 +546,8 @@ export function ReadingPane({
               <CategoryPanel messageId={view.id} />
             </div>
           </div>
+          {/* Stage 24 (decision 0092): a calm warning when the sender is probably not genuine. */}
+          <SenderWarning key={view.id} check={view.senderCheck} />
           {/* Stage 14 (decision 0034): Gmail labels; nothing for other servers. */}
           <GmailLabels account={account} messageId={view.id} />
           <MessageExtras accountId={account.id} messageId={view.id} />
