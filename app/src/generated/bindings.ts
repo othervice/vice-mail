@@ -5809,6 +5809,31 @@ export type StartupProblem = {
 	backups: string[],
 };
 
+/**
+ *  Stage 24 (decision 0090): what a two-finger swipe over a row of a message list does, the
+ *  same as the row's quick action of that name. A value this version does not know (from a newer
+ *  device) reads as that direction's default.
+ */
+export type SwipeAction = "archive" | 
+/**  Into the trash; in the trash, delete for good (after the question, like the row's button). */
+"delete" | 
+/**  Read or unread, whichever the row is not. */
+"toggleRead" | 
+/**  Flag or unflag. */
+"toggleFlag" | 
+/**  The row does not move that way. */
+"none";
+
+/**
+ *  Stage 24 (decision 0090): the swipe action of each direction, named by the way the row moves
+ *  (with natural scrolling, the way the fingers move). Defaults as in Apple Mail: left archives,
+ *  right marks read or unread.
+ */
+export type SwipeActions = {
+	left: SwipeAction,
+	right: SwipeAction,
+};
+
 /**  A device that takes part (each one writes a small record). */
 export type SyncDevice = {
 	/**  Random id of the device in the sync (not tied to the hardware). */
@@ -6150,9 +6175,9 @@ export type TransferMode =
 
 /**
  *  The UI settings of `getUiPreferences` / `setUiPreferences`. Shortcuts, text size, (stage
- *  16) the accent theme, (decision 0039) the conversation view and (stage 17) the column's views
- *  are synchronised between devices; the recent commands, the AI panel's state and (stage 23) the
- *  sidebar's opened and closed parts stay on this device.
+ *  16) the accent theme, (decision 0039) the conversation view, (stage 17) the column's views
+ *  and (stage 24) the swipe actions are synchronised between devices; the recent commands, the
+ *  AI panel's state and (stage 23) the sidebar's opened and closed parts stay on this device.
  */
 export type UiPreferences = {
 	shortcuts: PlatformShortcuts,
@@ -6185,6 +6210,11 @@ export type UiPreferences = {
 	 *  first. At most 128 entries, no key twice.
 	 */
 	sidebarFolds: SidebarFold[],
+	/**
+	 *  Stage 24 (decision 0090): what swiping a list row left and right does; synced like the
+	 *  text size.
+	 */
+	swipeActions: SwipeActions,
 };
 
 /**  The user's answer to an unclear send. */

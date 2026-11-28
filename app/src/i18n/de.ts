@@ -2274,6 +2274,24 @@ export const de: Translation = {
       filtersOnly: "Gib ein Wort ein: Den Server fragt die App nur nach Text.",
     },
   },
+  // Stufe 24 (Entscheidung 0090): mit zwei Fingern auf dem Trackpad über eine Zeile der Liste wischen.
+  swipe: {
+    setting: {
+      title: "Wischen auf dem Trackpad",
+      description:
+        "Wische mit zwei Fingern seitwärts über eine Zeile, um sie wie mit ihren Knöpfen zu bearbeiten. Ab der Marke rastet die Aktion ein; lässt du vorher los, gleitet die Zeile zurück. Das Mausrad bleibt, wie es ist.",
+      left: "Nach links wischen",
+      right: "Nach rechts wischen",
+      saveFailed: "Die Aktionen zum Wischen konnten nicht gespeichert werden",
+    },
+    actions: {
+      archive: "Archivieren",
+      delete: "Löschen",
+      toggleRead: "Gelesen oder ungelesen",
+      toggleFlag: "Markieren",
+      none: "Nichts",
+    },
+  },
   threads: {
     toggle: "Konversationen",
     toggleOn: "Konversationen zeigen",

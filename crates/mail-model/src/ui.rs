@@ -137,10 +137,46 @@ pub struct SidebarFold {
     pub open: bool,
 }
 
+/// Stage 24 (decision 0090): what a two-finger swipe over a row of a message list does, the
+/// same as the row's quick action of that name. A value this version does not know (from a newer
+/// device) reads as that direction's default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SwipeAction {
+    Archive,
+    /// Into the trash; in the trash, delete for good (after the question, like the row's button).
+    Delete,
+    /// Read or unread, whichever the row is not.
+    ToggleRead,
+    /// Flag or unflag.
+    ToggleFlag,
+    /// The row does not move that way.
+    None,
+}
+
+/// Stage 24 (decision 0090): the swipe action of each direction, named by the way the row moves
+/// (with natural scrolling, the way the fingers move). Defaults as in Apple Mail: left archives,
+/// right marks read or unread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwipeActions {
+    pub left: SwipeAction,
+    pub right: SwipeAction,
+}
+
+impl Default for SwipeActions {
+    fn default() -> Self {
+        Self {
+            left: SwipeAction::Archive,
+            right: SwipeAction::ToggleRead,
+        }
+    }
+}
+
 /// The UI settings of `getUiPreferences` / `setUiPreferences`. Shortcuts, text size, (stage
-/// 16) the accent theme, (decision 0039) the conversation view and (stage 17) the column's views
-/// are synchronised between devices; the recent commands, the AI panel's state and (stage 23) the
-/// sidebar's opened and closed parts stay on this device.
+/// 16) the accent theme, (decision 0039) the conversation view, (stage 17) the column's views
+/// and (stage 24) the swipe actions are synchronised between devices; the recent commands, the
+/// AI panel's state and (stage 23) the sidebar's opened and closed parts stay on this device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct UiPreferences {
@@ -166,6 +202,9 @@ pub struct UiPreferences {
     /// device (like the window's layout). Empty is the default: every part as the UI shows it
     /// first. At most 128 entries, no key twice.
     pub sidebar_folds: Vec<SidebarFold>,
+    /// Stage 24 (decision 0090): what swiping a list row left and right does; synced like the
+    /// text size.
+    pub swipe_actions: SwipeActions,
 }
 
 impl Default for UiPreferences {
@@ -179,6 +218,7 @@ impl Default for UiPreferences {
             conversations: true,
             column_views: Vec::new(),
             sidebar_folds: Vec::new(),
+            swipe_actions: SwipeActions::default(),
         }
     }
 }

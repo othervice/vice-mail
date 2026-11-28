@@ -14,6 +14,7 @@ import {
   type PlatformShortcuts,
   type ShortcutOverride,
   type SidebarFold,
+  type SwipeActions,
   type UiPreferences,
 } from "../../services/ipc";
 import type { Shortcut, ShortcutPlatform } from "../actions/shortcuts";
@@ -43,6 +44,8 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   columnViews: [],
   // Stage 23 (decision 0085): every part of the sidebar as it shows at first.
   sidebarFolds: [],
+  // Stage 24 (decision 0090): left archives, right marks read or unread.
+  swipeActions: { left: "archive", right: "toggleRead" },
 };
 
 export type PlatformOverrides = Record<ShortcutPlatform, ShortcutOverrides>;
@@ -115,6 +118,8 @@ export interface UiPreferencesChange {
   columnViews?: readonly ColumnView[];
   /** Stage 23 (decision 0085): the sidebar's parts opened or closed, on this device. */
   sidebarFolds?: readonly SidebarFold[];
+  /** Stage 24 (decision 0090): what swiping a list row left and right does; synced. */
+  swipeActions?: SwipeActions;
 }
 
 let saves: Promise<unknown> = Promise.resolve();
@@ -147,6 +152,7 @@ export function saveUiPreferences(change: UiPreferencesChange): Promise<UiPrefer
       conversations: change.conversations ?? previous.conversations,
       columnViews: change.columnViews ? [...change.columnViews] : previous.columnViews,
       sidebarFolds: change.sidebarFolds ? [...change.sidebarFolds] : previous.sidebarFolds,
+      swipeActions: change.swipeActions ?? previous.swipeActions,
     };
     await queryClient?.cancelQueries({ queryKey: uiPreferencesQueryKey });
     queryClient?.setQueryData(uiPreferencesQueryKey, next);

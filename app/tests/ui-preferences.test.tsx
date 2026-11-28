@@ -14,7 +14,7 @@ beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
 });
 
-const NONE: UiPreferences = { shortcuts: { macos: [], windows: [] }, textSize: 100, recentCommands: [], aiPanel: "open", accentTheme: "blue", conversations: false, columnViews: [], sidebarFolds: [] };
+const NONE: UiPreferences = { shortcuts: { macos: [], windows: [] }, textSize: 100, recentCommands: [], aiPanel: "open", accentTheme: "blue", conversations: false, columnViews: [], sidebarFolds: [], swipeActions: { left: "archive", right: "toggleRead" } };
 
 function setup(options: { preferences?: UiPreferences; layout?: CoreWindowLayout; failures?: Record<string, Failure> } = {}) {
   const items = makeMessages(4);
@@ -75,6 +75,7 @@ describe("UI preferences in the core (stage 8, decision 0025)", () => {
         conversations: false,
         columnViews: [],
         sidebarFolds: [],
+        swipeActions: { left: "archive", right: "toggleRead" },
       },
       layout: { readingPane: "bottom", density: "compact", sidebarExpanded: true, sidebarWidth: 240, listWidth: 384, listHeight: 320, contactPanel: true },
     });
@@ -124,6 +125,7 @@ describe("UI preferences in the core (stage 8, decision 0025)", () => {
         conversations: false,
         columnViews: [],
         sidebarFolds: [],
+        swipeActions: { left: "archive", right: "toggleRead" },
       },
     });
   });
@@ -142,6 +144,7 @@ describe("UI preferences in the core (stage 8, decision 0025)", () => {
         conversations: false,
         columnViews: [],
         sidebarFolds: [],
+        swipeActions: { left: "archive", right: "toggleRead" },
       },
     });
     await waitFor(() => {
@@ -217,6 +220,7 @@ describe("moving the old local fallback to the core, once", () => {
       conversations: false,
       columnViews: [],
       sidebarFolds: [],
+      swipeActions: { left: "archive", right: "toggleRead" },
     });
     expect(core.ui.layout).toEqual({ readingPane: "bottom", density: "compact", sidebarExpanded: true, sidebarWidth: 240, listWidth: 384, listHeight: 320, contactPanel: false });
     expect(stored("paletteRecent")).toBeNull();

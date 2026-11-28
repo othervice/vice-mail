@@ -1317,6 +1317,11 @@ async fn shortcuts_and_text_size_reach_the_other_device_history_and_layouts_stay
             key: "more".into(),
             open: true,
         }],
+        // Stage 24 (decision 0090): the swipe actions are synced like the text size.
+        swipe_actions: mail_model::SwipeActions {
+            left: mail_model::SwipeAction::Delete,
+            right: mail_model::SwipeAction::ToggleFlag,
+        },
     };
     a.core
         .set_ui_preferences(prefs.clone())
@@ -1342,6 +1347,8 @@ async fn shortcuts_and_text_size_reach_the_other_device_history_and_layouts_stay
     assert_eq!(taken.accent_theme, mail_model::AccentTheme::Green);
     // Stage 17: the column's views go along too.
     assert_eq!(taken.column_views, prefs.column_views);
+    // Stage 24 (decision 0090): and the swipe actions (not the defaults, which would prove nothing).
+    assert_eq!(taken.swipe_actions, prefs.swipe_actions);
     assert!(
         taken.recent_commands.is_empty(),
         "the palette history stays on its device"

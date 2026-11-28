@@ -7,11 +7,12 @@ import { ErrorNotice } from "../../components/ErrorNotice";
 import { SETTING_ANCHOR_CLASS, settingAnchor } from "../../components/settingAnchor";
 import { SettingsSection } from "../../components/SettingsSection";
 import { Switch } from "../../components/Switch";
-import type { Account, DarkMails, MarkReadOnOpen, PrefetchPeriod, PrefetchSettings } from "../../services/ipc";
+import type { Account, DarkMails, MarkReadOnOpen, PrefetchPeriod, PrefetchSettings, SwipeAction } from "../../services/ipc";
 import { accountFill } from "../accounts/accountColor";
 import { useAccounts } from "../accounts/queries";
 import { useReadingPreferences, useSetReadingPreferences } from "../actions/queries";
 import { formatSize } from "../reading/format";
+import { SWIPE_ACTIONS, useSwipeStore } from "../messages/swipe/preference";
 import { useConversationStore } from "../threads/preference";
 import {
   usePrefetchSettings,
@@ -176,6 +177,42 @@ function ConversationsBlock() {
         }}
       />
       {saveError && <ErrorNotice context={t("threads.setting.saveFailed")} error={saveError} />}
+    </Block>
+  );
+}
+
+/**
+ * Stage 24 (decision 0090): what swiping a list row with two fingers left and right does, each
+ * one of the row's quick actions or nothing. A UI preference of the core, synced like the text
+ * size.
+ */
+function SwipeBlock() {
+  const { t } = useTranslation();
+  const actions = useSwipeStore((state) => state.actions);
+  const setActions = useSwipeStore((state) => state.setActions);
+  const saveError = useSwipeStore((state) => state.saveError);
+  const options: ChoiceOption<SwipeAction>[] = SWIPE_ACTIONS.map((value) => ({ value, label: t(`swipe.actions.${value}`) }));
+  return (
+    <Block divided title={t("swipe.setting.title")} description={t("swipe.setting.description")}>
+      <div className="flex flex-col gap-4" data-testid="setting-swipe">
+        <ChoiceGroup
+          label={t("swipe.setting.left")}
+          value={actions.left}
+          options={options}
+          onChange={(left) => {
+            setActions({ ...actions, left });
+          }}
+        />
+        <ChoiceGroup
+          label={t("swipe.setting.right")}
+          value={actions.right}
+          options={options}
+          onChange={(right) => {
+            setActions({ ...actions, right });
+          }}
+        />
+      </div>
+      {saveError && <ErrorNotice context={t("swipe.setting.saveFailed")} error={saveError} />}
     </Block>
   );
 }
@@ -345,6 +382,7 @@ export function ReadingSettings() {
     <SettingsSection title={t("settings.reading.title")}>
       <MarkReadBlock />
       <ConversationsBlock />
+      <SwipeBlock />
       <DarkMailsBlock />
       <TrackersBlock />
       <Block divided title={t("settings.reading.prefetch.title")} description={t("settings.reading.prefetch.description")}>

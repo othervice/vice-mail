@@ -7,6 +7,7 @@
 //! | `ui.accent_theme` | one of the six accent themes (stage 16, decision 0036) | synced |
 //! | `ui.conversations` | one row per conversation (default) or per message (decision 0039) | synced |
 //! | `ui.column_views` | the column's views in the user's order, shown or hidden (stage 17) | synced |
+//! | `ui.swipe_actions` | what swiping a list row left and right does (stage 24, decision 0090) | synced |
 //! | `ui.recent_commands` | palette entry keys, newest first | device |
 //! | `ui.ai_panel` | the AI panel unfolded or folded in (decision 0028) | device |
 //! | `ui.sidebar_folds` | the sidebar's parts opened or closed (stage 23, decision 0085) | device |
@@ -19,9 +20,9 @@
 
 use mail_model::{
     AccentTheme, AiPanelState, ColumnView, CoreError, CoreEvent, DEFAULT_TEXT_SIZE,
-    PlatformShortcuts, Shortcut, ShortcutOverride, ShortcutPlatform, SidebarFold, UiPreferences,
-    UiPreferencesError, WindowLayout, validate_column_views, validate_layout_slot,
-    validate_overrides, validate_recent_commands, validate_sidebar_folds,
+    PlatformShortcuts, Shortcut, ShortcutOverride, ShortcutPlatform, SidebarFold, SwipeAction,
+    SwipeActions, UiPreferences, UiPreferencesError, WindowLayout, validate_column_views,
+    validate_layout_slot, validate_overrides, validate_recent_commands, validate_sidebar_folds,
 };
 use mail_store::GLOBAL_SCOPE;
 use serde::{Deserialize, Serialize};
@@ -39,6 +40,8 @@ pub(crate) const ACCENT_THEME_KEY: &str = "ui.accent_theme";
 pub(crate) const CONVERSATIONS_KEY: &str = "ui.conversations";
 /// Stage 17: the column's views, synced like the text size.
 pub(crate) const COLUMN_VIEWS_KEY: &str = "ui.column_views";
+/// Stage 24 (decision 0090): the swipe actions of the list rows, synced like the text size.
+pub(crate) const SWIPE_ACTIONS_KEY: &str = "ui.swipe_actions";
 pub(crate) const RECENT_COMMANDS_KEY: &str = "ui.recent_commands";
 /// Device only (decision 0028): AI in the app is set up per device (0024), and the panel is
 /// part of the window's layout, which stays on the device too (0025).
@@ -198,6 +201,35 @@ fn decode_column_views(json: &str) -> Vec<ColumnView> {
     })
 }
 
+/// Each direction on its own: an action this version does not know (from a newer device) or a
+/// damaged value reads as that direction's default, the other direction keeps its choice.
+fn decode_swipe_actions(json: &str) -> SwipeActions {
+    let defaults = SwipeActions::default();
+    let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(json) else {
+        tracing::warn!(
+            key = SWIPE_ACTIONS_KEY,
+            "stored swipe actions unreadable, using the defaults"
+        );
+        return defaults;
+    };
+    let side = |name: &str, default: SwipeAction| {
+        map.get(name)
+            .and_then(|value| serde_json::from_value::<SwipeAction>(value.clone()).ok())
+            .unwrap_or_else(|| {
+                tracing::warn!(
+                    key = SWIPE_ACTIONS_KEY,
+                    side = name,
+                    "stored swipe action unknown, using the default"
+                );
+                default
+            })
+    };
+    SwipeActions {
+        left: side("left", defaults.left),
+        right: side("right", defaults.right),
+    }
+}
+
 fn decode_recent(json: &str) -> Vec<String> {
     match serde_json::from_str::<Vec<String>>(json) {
         Ok(list) if validate_recent_commands(&list).is_ok() => list,
@@ -330,6 +362,7 @@ impl<C: Connector> AppCore<C> {
                 ACCENT_THEME_KEY => prefs.accent_theme = decode_accent(value),
                 CONVERSATIONS_KEY => prefs.conversations = decode_conversations(value),
                 COLUMN_VIEWS_KEY => prefs.column_views = decode_column_views(value),
+                SWIPE_ACTIONS_KEY => prefs.swipe_actions = decode_swipe_actions(value),
                 RECENT_COMMANDS_KEY => prefs.recent_commands = decode_recent(value),
                 AI_PANEL_KEY => prefs.ai_panel = decode_ai_panel(value),
                 SIDEBAR_FOLDS_KEY => prefs.sidebar_folds = decode_sidebar_folds(value),
@@ -373,6 +406,10 @@ impl<C: Connector> AppCore<C> {
                 encode(&preferences.column_views)?,
             ),
             (
+                SWIPE_ACTIONS_KEY.to_owned(),
+                encode(&preferences.swipe_actions)?,
+            ),
+            (
                 RECENT_COMMANDS_KEY.to_owned(),
                 encode(&preferences.recent_commands)?,
             ),
@@ -394,6 +431,7 @@ impl<C: Connector> AppCore<C> {
             conversations = stored.conversations,
             column_views = stored.column_views.len(),
             sidebar_folds = stored.sidebar_folds.len(),
+            swipe = ?stored.swipe_actions,
             "UI preferences stored"
         );
         self.emit_event(CoreEvent::UiPreferencesChanged {

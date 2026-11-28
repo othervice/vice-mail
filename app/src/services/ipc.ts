@@ -1533,6 +1533,8 @@ import type { AiPanelState } from "../generated/bindings";
 import { MAX_COLUMN_VIEWS, type ColumnView } from "../generated/bindings";
 // Stage 23 (decision 0085): the sidebar's opened and closed parts, on this device.
 import { MAX_SIDEBAR_FOLDS, type SidebarFold } from "../generated/bindings";
+// Stage 24 (decision 0090): what swiping a list row left and right does, synced.
+import type { SwipeAction, SwipeActions } from "../generated/bindings";
 
 export {
   DEFAULT_LIST_HEIGHT,
@@ -1567,6 +1569,8 @@ export type {
   CoreWindowLayout,
   PlatformShortcuts,
   ShortcutOverride,
+  SwipeAction,
+  SwipeActions,
   UiPreferences,
 };
 

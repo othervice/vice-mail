@@ -25,6 +25,7 @@ import { useBlockedFocusStore } from "../src/features/blocked/focus";
 import { useConversationStore } from "../src/features/threads/preference";
 import { useColumnViewsStore } from "../src/features/layout/columnViews";
 import { useSidebarFoldStore } from "../src/features/layout/sidebarFolds";
+import { useSwipeStore } from "../src/features/messages/swipe/preference";
 // Stage 19: the redirect dialog of this window.
 import { useRedirectStore } from "../src/stores/redirect";
 
@@ -74,6 +75,8 @@ afterEach(() => {
   useColumnViewsStore.setState(useColumnViewsStore.getInitialState(), true);
   // Stage 23 (decision 0085): the sidebar's parts opened or closed, a UI preference of the core.
   useSidebarFoldStore.setState(useSidebarFoldStore.getInitialState(), true);
+  // Stage 24 (decision 0090): the swipe actions, a UI preference of the core.
+  useSwipeStore.setState(useSwipeStore.getInitialState(), true);
   delete document.documentElement.dataset["accent"];
   delete document.documentElement.dataset["density"];
   delete document.documentElement.dataset["textSize"];
