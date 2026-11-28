@@ -171,6 +171,11 @@ async fn every_registered_kind_is_captured_when_it_changes() {
             key: "more".into(),
             open: true,
         }],
+        // Stage 24 (decision 0090): synced like the text size.
+        swipe_actions: mail_model::SwipeActions {
+            left: mail_model::SwipeAction::Delete,
+            right: mail_model::SwipeAction::None,
+        },
     })
     .await
     .expect("ui preferences");

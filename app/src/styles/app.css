@@ -57,6 +57,7 @@
   --color-tertiary: var(--ui-text-tertiary);
   --color-on-accent: var(--ui-text-on-accent);
   --color-on-danger: var(--ui-text-on-danger);
+  --color-on-status: var(--ui-text-on-status);
 
   /* Accent and status */
   --color-accent: var(--ui-accent);
@@ -217,6 +218,16 @@
     overflow: clip;
   }
 
+  /*
+   * Stage 24 (decision 0090): sideways gestures that nothing scrolls never become the web view's
+   * own (back and forward on a trackpad, the bounce): the list swipes its rows, nothing else
+   * pages.
+   */
+  html,
+  body {
+    overscroll-behavior: none;
+  }
+
   body {
     margin: 0;
     overflow: hidden;
@@ -358,6 +369,40 @@
   --ui-danger: var(--list-danger);
   --ui-badge: var(--list-badge);
   --ui-surface-raised: var(--list-surface-raised);
+}
+
+/*
+ * Stage 24 (decision 0091): motion of the message list, from the tokens (none under "reduce
+ * motion", where they are 0 and the rule in the base layer turns every transition off).
+ * `data-list-glide` is on the list for a moment after the user removed or unfolded rows: the rows,
+ * positioned by the virtualizer's `transform`, glide to their new places instead of jumping.
+ */
+[data-list-glide] [data-index] {
+  transition: transform var(--ui-duration-base) var(--ui-ease-out);
+}
+
+/*
+ * Stage 24 (decision 0090): a row being swiped (`data-swiping`) or springing back
+ * (`data-swipe-settling`): its content moves over the reveal and carries the list's surface (a
+ * card's fill in a card), so the reveal shows only beside it; the row clips both.
+ */
+[data-swiping],
+[data-swipe-settling] {
+  overflow: hidden;
+}
+
+[data-swiping] > [data-swipe-content],
+[data-swipe-settling] > [data-swipe-content] {
+  background-color: var(--list-card-fill, var(--ui-surface-list));
+}
+
+[data-swipe-settling] > [data-swipe-content] {
+  transition: transform var(--ui-duration-base) var(--ui-ease-out);
+}
+
+/* The reveal's symbol and name fade in with the swipe's distance (0 to 1 at the mark). */
+.swipe-reveal-label {
+  opacity: min(1, calc(var(--swipe-progress, 1) * 1.4));
 }
 
 /* Stage 16: find in the open message (features/reading/find.ts). The app's own text (head,

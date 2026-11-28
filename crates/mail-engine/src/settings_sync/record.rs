@@ -415,6 +415,8 @@ pub const SYNCED_SETTINGS: &[&str] = &[
     // Stage 22 (decision 0077): the learning spam filter's switch and excluded accounts; what
     // it learned stays on the device.
     "spam.filter",
+    // Stage 24 (decision 0090): what swiping a list row left and right does, like the text size.
+    "ui.swipe_actions",
 ];
 
 /// Fields of an account record, each with its own version. Passwords and tokens live in the

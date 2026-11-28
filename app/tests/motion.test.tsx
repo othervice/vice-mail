@@ -15,10 +15,13 @@ import { appStylesheet, compiledCss } from "./support/styles";
  * of its own: docs/SPEC.md asks that the system setting is respected, and the UI preferences of
  * the core (`UiPreferences`) have no field for one.
  *
- * Review: the only transitions in the app are colour changes on hover and state (`transition-colors`,
- * the fast token); nothing moves, slides or spins, so there is nothing that moves without showing
- * where something goes. The test below keeps it that way: a new kind of motion has to be added
- * here on purpose.
+ * Until stage 24 the only transitions were colour changes on hover and state. Stage 24 (decision
+ * 0091) adds motion that shows where something goes, all of it from the same tokens and in few
+ * places: rows that leave slide out and the gap closes, rows that unfold push the rest (app.css,
+ * `features/messages/motion.ts`), a swiped row and its reveal (decision 0090), the sidebar's parts
+ * opening and closing, the composer card coming and going, counters changing. Script animations
+ * run only through `components/motion.ts`, which reads the tokens (0 under "reduce motion"). The
+ * tests below keep it that way: a new kind of motion has to be added here on purpose.
  */
 
 const sources = import.meta.glob<string>(["../src/**/*.{ts,tsx,css}", "!../src/generated/**"], {
@@ -27,8 +30,14 @@ const sources = import.meta.glob<string>(["../src/**/*.{ts,tsx,css}", "!../src/g
   eager: true,
 });
 
-/** Motion utilities the app may use. Colour fades only: they move nothing. */
-const ALLOWED_MOTION = new Set(["transition-colors"]);
+/**
+ * Motion utilities the app may use: colour fades, and (stage 24) the latched symbol of a swiped
+ * row growing a little (`transition-transform`). Both take the fast token.
+ */
+const ALLOWED_MOTION = new Set(["transition-colors", "transition-transform"]);
+
+/** Stage 24: the one module that runs script animations (`Element.animate`), from the tokens. */
+const SCRIPT_MOTION = "../src/components/motion.ts";
 
 const MOTION_CLASS = /(?<![\w:-])(?:[\w-]+:)*(transition(?:-[\w[\]()-]+)?|animate-[\w[\]()-]+|duration-[\w[\]()-]+|delay-[\w[\]()-]+|ease-[\w[\]()-]+)(?![\w-])/g;
 
@@ -50,14 +59,19 @@ describe("motion", () => {
     expect(appCss).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\*,\s*\*::before,\s*\*::after\s*\{[^}]*animation-duration: 0ms !important;[^}]*transition-duration: 0ms !important;/);
   });
 
-  it("uses only colour fades in the components, from the tokens, without a smooth scroll or script animation", async () => {
+  it("moves only through the tokens: allowed utilities, transitions on the tokens, script animations in one module, no smooth scroll", async () => {
     const found = new Map<string, Set<string>>();
     for (const [path, source] of Object.entries(sources)) {
       if (path.endsWith(".css")) {
-        expect(source, path).not.toMatch(/@keyframes|animation\s*:|transition\s*:/);
+        expect(source, path).not.toMatch(/@keyframes|animation\s*:/);
+        // Stage 24: transitions in the style sheet use a duration token and the soft ease-out.
+        for (const match of source.matchAll(/transition\s*:([^;]*);/g)) {
+          expect(match[1], path).toMatch(/^\s*transform var\(--ui-duration-(fast|base|slow)\) var\(--ui-ease-out\)\s*$/);
+        }
         continue;
       }
-      expect(source, path).not.toMatch(/behavior:\s*["']smooth["']|\.animate\(|scroll-smooth/);
+      expect(source, path).not.toMatch(/behavior:\s*["']smooth["']|scroll-smooth/);
+      if (path !== SCRIPT_MOTION) expect(source, path).not.toMatch(/\.animate\(/);
       for (const match of source.matchAll(MOTION_CLASS)) {
         const name = match[1] ?? "";
         if (!found.has(name)) found.set(name, new Set());
@@ -70,6 +84,7 @@ describe("motion", () => {
     expect(css).toContain("transition-duration: var(--tw-duration, var(--ui-duration-fast));");
     expect(css).toContain("transition-timing-function: var(--tw-ease, var(--ui-ease-out));");
     expect(css).toMatch(/transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke/);
+    expect(css).toMatch(/transition-property: transform, translate, scale, rotate/);
   });
 
   it("turns every transition on the page off when the system asks to reduce motion", async () => {

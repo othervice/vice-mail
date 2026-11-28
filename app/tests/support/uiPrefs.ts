@@ -19,6 +19,8 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   columnViews: [],
   // Stage 23 (decision 0085): every part of the sidebar as it shows at first.
   sidebarFolds: [],
+  // Stage 24 (decision 0090): left archives, right marks read or unread.
+  swipeActions: { left: "archive", right: "toggleRead" },
 };
 
 /**
@@ -121,6 +123,10 @@ function problemOf(preferences: UiPreferences): string | null {
     if (foldKeys.has(fold.key)) return `part of the sidebar "${fold.key}" appears twice`;
     foldKeys.add(fold.key);
   }
+  // Stage 24 (decision 0090): serde refuses an action it does not know (a missing field too).
+  const swipe = preferences.swipeActions as unknown as { left?: unknown; right?: unknown } | undefined;
+  const swipeActions = ["archive", "delete", "toggleRead", "toggleFlag", "none"];
+  if (!swipe || !swipeActions.includes(String(swipe.left)) || !swipeActions.includes(String(swipe.right))) return "swipeActions is not valid";
   const recent = preferences.recentCommands;
   if (recent.length > 5) return "at most 5 recent commands";
   if (new Set(recent).size !== recent.length) return "a recent command appears twice";

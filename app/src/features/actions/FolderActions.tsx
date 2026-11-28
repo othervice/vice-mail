@@ -21,6 +21,8 @@ interface FolderActionsOptions {
   conversations: boolean;
   /** Stage 21: the query of a list that mixes folders or accounts (reloaded after actions). */
   listKey?: QueryKey | undefined;
+  /** Stage 24 (decision 0091): the list leaves out snoozed mail, so snoozed rows leave it at once. */
+  snoozeLeaves?: boolean;
 }
 
 /**
@@ -30,8 +32,8 @@ interface FolderActionsOptions {
  * stage 21: a copy runs at once, the user chose it). Stage 22 (decision 0081): drag and drop goes
  * its own way (`useDropRows`): the drop is the answer, so it never asks.
  */
-export function useFolderActions({ account, mailbox, list, conversations, listKey }: FolderActionsOptions) {
-  const controller = useActionController({ account, mailbox, list, conversations, listKey });
+export function useFolderActions({ account, mailbox, list, conversations, listKey, snoozeLeaves = false }: FolderActionsOptions) {
+  const controller = useActionController({ account, mailbox, list, conversations, listKey, snoozeLeaves });
   const push = useNoticeStore((state) => state.push);
   const label = useFolderName();
   const otherFolders = useOtherAccountFolders(account.id);
@@ -162,7 +164,7 @@ export function FolderActionOverlays({ actions, mailboxes, loaded, focusList }: 
         <SnoozePicker
           count={controller.comfort.snoozeItems.length}
           onChoose={(choice) => {
-            void controller.comfort.snooze(choice);
+            void controller.snooze(choice);
           }}
           onClose={controller.comfort.closeSnooze}
           restoreFocus={focusList}

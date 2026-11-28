@@ -144,7 +144,10 @@ and entries of views a device does not know are kept; since stage 23, decision 0
 `more` is the line between the views of "All accounts" and those under "More", which older
 versions keep as a view they do not know), and since stage 22 (decision 0077)
 `spam.filter` (`{ enabled, excludedAccounts: [account UUID] }`, the learning spam filter's switch;
-what the filter learned stays on each device and is never synchronised). Device settings such
+what the filter learned stays on each device and is never synchronised), and since stage 24
+(decision 0090) `ui.swipe_actions` (`{ left, right }`, what swiping a list row does, each one of
+`archive`, `delete`, `toggleRead`, `toggleFlag`, `none`; a value a device does not know reads as
+that side's default, so a newer version may add actions). Device settings such
 as `prefetch.*` (what this machine keeps offline), `inbox.settings` (categories and bundles on
 this screen), `ui.recent_commands` (the palette's history), `ui.layout.<slot>` (window layouts),
 `ui.unread_first` (the views that group unread mail on top) and (stage 23, decision 0085)

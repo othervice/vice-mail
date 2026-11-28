@@ -3,6 +3,42 @@
 Ziele aus `docs/SPEC.md` (Leistungsziele). Gemessen in Stufe 7; danach bei jeder Stufe mit Listen- oder
 Suchänderung erneut.
 
+## Stufe 24 – 28.11.2026 (Wischen und weiche Bewegungen, Entscheidungen 0090, 0091)
+
+**Frage:** Halten Scrollen (60 Bilder pro Sekunde) und die sichtbare Reaktion auf Aktionen (unter
+100 ms), seit gehende Zeilen als Kopien hinausgleiten, die Zeilen darunter weich nachrücken und die
+Liste einen nicht passiven `wheel`-Listener hat?
+
+**Wie:** `perf.e2e.mjs` (`PERF=1 PERF_SEED=10000`), nur im **Debug-Build** des Testzugangs
+(`pnpm build:e2e`; ein Release-Build hätte alle Abhängigkeiten neu gebaut, dafür reichte der Platz
+nicht sicher), Last 1,5 bis 5 (andere Sitzungen bauten nebenher). Mit Bewegung:
+Stand `6351c82`, `PERF_RUNS=3` (je Aktion 3 Proben). Zum Vergleich ohne die Bewegungen: die
+Debug-Testbinärdatei des Hauptordners vom 26.11.2026 (vor Stufe 24, etwas älter als `1caa280`),
+`PERF_RUNS=1` (je Aktion 1 Probe). Median in ms bis die Änderung in der Zeile im DOM steht /
+gezeichnet ist:
+
+| Aktion (Tastenkürzel) | ohne (26.11.) | mit Bewegung |
+|---|---:|---:|
+| Archivieren `e` (Zeile geht, Kopie gleitet hinaus) | 34 / 36 | 26 / 45 (max 52) |
+| Markieren `s` | 90 / 92 | 87 / 88 |
+| Ungelesen / Gelesen | 97 / 101, 97 / 101 | 89 / 91, 92 / 95 |
+| Anpinnen `p` | 60 / 65 | 59 / 62 |
+| Rückgängig `z` | 109 / 111 | 86 / 90 |
+| Scrollen 80 px / 240 px je Bild | 59,9 / 59,9 fps | 59,9 / 59,8 fps |
+
+Archivieren braucht bis zum gezeichneten Bild rund 9 ms mehr (Kopie der Zeile, Beginn des
+Nachrückens), bleibt weit unter 100 ms; die übrigen Aktionen und das Scrollen liegen im Rauschen der
+Messung. Die Werte um 90–110 ms für Markieren, Gelesen und Rückgängig sind die des Debug-Builds
+(im Kern langsamer; im Release-Build 24.11.2026 höchstens 65 ms bei 10.000 Mails, siehe „Desktop-App,
+gemessen 24.11.2026“), mit und ohne Bewegung gleich. Ein erster Lauf mit Bewegung (`PERF_RUNS=1`)
+lag beim Archivieren bei 39 / 83 ms: Die Dauern wurden damals bei jeder Animation aus dem
+berechneten Stil gelesen, was gleich nach der Änderung am DOM einen Stil-Durchgang erzwang; seitdem
+liest `components/motion.ts` die Tokens einmal. Der Schritt „sorts and filters the inbox (stage 19)“
+des Messprogramms findet mit dem Stand von Stufe 24 die Schalter des Schnellfilters nicht
+(`quick-filter-unread`), mit der Binärdatei vom 26.11. schon; die Bewegungen berühren den
+Schnellfilter nicht, ob `1caa280` ohne Stufe 24 ebenso scheitert, ist ungeprüft. Release-Build
+ungeprüft.
+
 ## Stufe 23 – 26.11.2026 (Gesendet aller Konten, Entscheidung 0087)
 
 Neue Zeilen in `crates/mail-engine/src/search/bench.rs`: „Gesendet aller Konten (5 Konten, 100)“

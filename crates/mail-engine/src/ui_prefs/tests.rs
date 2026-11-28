@@ -75,6 +75,10 @@ fn sample() -> UiPreferences {
             key: "more".into(),
             open: true,
         }],
+        swipe_actions: mail_model::SwipeActions {
+            left: mail_model::SwipeAction::ToggleFlag,
+            right: mail_model::SwipeAction::Archive,
+        },
     }
 }
 
@@ -787,4 +791,91 @@ async fn a_message_window_needs_a_message_of_the_account() {
         .await
         .expect_err("no such message");
     assert_eq!(err.code(), ErrorCode::NotFound);
+}
+
+/// Stage 24 (decision 0090): the swipe actions are a UI preference, left archive and right read
+/// or unread until the user chooses; the choice is stored, announced, survives a restart and is
+/// synced like the text size. Each direction reads on its own: an action this version does not
+/// know (a newer device's) or a damaged value is that direction's default, the other keeps its
+/// choice.
+#[tokio::test]
+async fn swipe_actions_default_to_archive_and_read_are_stored_and_synced() {
+    use mail_model::{SwipeAction, SwipeActions};
+    let dir = TempDir::new().expect("dir");
+    let core = core(&dir).await;
+    assert_eq!(
+        core.get_ui_preferences().await.expect("read").swipe_actions,
+        SwipeActions {
+            left: SwipeAction::Archive,
+            right: SwipeAction::ToggleRead,
+        }
+    );
+    let mut events = core.subscribe();
+    let chosen = SwipeActions {
+        left: SwipeAction::Delete,
+        right: SwipeAction::None,
+    };
+    let saved = core
+        .set_ui_preferences(UiPreferences {
+            swipe_actions: chosen,
+            ..UiPreferences::default()
+        })
+        .await
+        .expect("store");
+    assert_eq!(saved.swipe_actions, chosen);
+    assert_eq!(
+        stored(&core, "ui.swipe_actions").await,
+        Some(json!({ "left": "delete", "right": "none" }))
+    );
+    let announced = loop {
+        match tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("event in time")
+            .expect("event")
+        {
+            CoreEvent::UiPreferencesChanged { preferences } => break preferences,
+            _ => continue,
+        }
+    };
+    assert_eq!(announced.swipe_actions, chosen);
+    drop(core);
+    let core = self::core(&dir).await;
+    assert_eq!(
+        core.get_ui_preferences().await.expect("read").swipe_actions,
+        chosen
+    );
+    // A newer device's action on the left, the right as chosen: only the left reads as default.
+    core.store_for_tests()
+        .put_settings(
+            GLOBAL_SCOPE,
+            vec![(
+                "ui.swipe_actions".to_owned(),
+                r#"{"left":"snooze","right":"toggleFlag"}"#.to_owned(),
+            )],
+        )
+        .await
+        .expect("seed");
+    assert_eq!(
+        core.get_ui_preferences().await.expect("read").swipe_actions,
+        SwipeActions {
+            left: SwipeAction::Archive,
+            right: SwipeAction::ToggleFlag,
+        }
+    );
+    for damaged in ["7", "\"archive\"", "null", "[]"] {
+        core.store_for_tests()
+            .put_settings(
+                GLOBAL_SCOPE,
+                vec![("ui.swipe_actions".to_owned(), damaged.to_owned())],
+            )
+            .await
+            .expect("seed");
+        assert_eq!(
+            core.get_ui_preferences().await.expect("read").swipe_actions,
+            SwipeActions::default(),
+            "{damaged}"
+        );
+    }
+    assert!(RecordKey::setting(SettingScope::Global, "ui.swipe_actions").is_ok());
+    assert!(crate::settings_sync::SYNCED_SETTINGS.contains(&"ui.swipe_actions"));
 }

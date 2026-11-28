@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { create } from "zustand";
+import { beforeSidebarFold } from "../../components/flip";
 import { MAX_SIDEBAR_FOLDS, toCoreError, type AccountId, type CoreError, type SidebarFold } from "../../services/ipc";
 import { saveUiPreferences } from "../keyboard/uiPreferences";
 
@@ -69,6 +70,8 @@ export const useSidebarFoldStore = create<SidebarFoldState>()((set, get) => ({
   accounts: null,
   saveError: null,
   setFold: (key, open) => {
+    // Stage 24 (decision 0091): the rows below glide, what opens fades in.
+    beforeSidebarFold();
     const next = withFold(get().stored, key, open, get().accounts);
     set({ stored: next, saveError: null });
     saveUiPreferences({ sidebarFolds: next }).catch((error: unknown) => {

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { beforeSidebarFold } from "../components/flip";
 import { clampSize, type SizeLimits } from "../components/ResizeHandle";
 import {
   DEFAULT_LIST_HEIGHT,
@@ -261,6 +262,8 @@ export const useUiStore = create<UiState>()((set) => ({
     set({ listHeight: clampSize(height, LIST_HEIGHT) });
   },
   toggleMailbox: (mailboxId) => {
+    // Stage 24 (decision 0091): a folder's subtree opens and closes smoothly.
+    beforeSidebarFold();
     set((state) => {
       const next = new Set(state.collapsedMailboxes);
       if (!next.delete(mailboxId)) next.add(mailboxId);

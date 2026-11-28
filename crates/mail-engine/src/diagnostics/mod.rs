@@ -505,6 +505,16 @@ impl<C: Connector> AppCore<C> {
                         format!("chosen, {hidden} hidden")
                     },
                 );
+                // Stage 24 (decision 0090): what swiping a row left and right does.
+                field(
+                    out,
+                    "swipe actions",
+                    &format!(
+                        "left {}, right {}",
+                        wire(&ui.swipe_actions.left),
+                        wire(&ui.swipe_actions.right)
+                    ),
+                );
                 field(out, "AI panel", &wire(&ui.ai_panel));
                 field(
                     out,

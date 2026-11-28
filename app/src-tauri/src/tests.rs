@@ -759,7 +759,9 @@ fn ui_preference_commands_store_validate_and_emit() {
             // Stage 17: no choice of the column's views, every view in the UI's order.
             "columnViews": [],
             // Stage 23 (decision 0085): every part of the sidebar as the UI shows it first.
-            "sidebarFolds": []
+            "sidebarFolds": [],
+            // Stage 24 (decision 0090): left archives, right marks read or unread.
+            "swipeActions": { "left": "archive", "right": "toggleRead" }
         })
     );
 
@@ -777,9 +779,15 @@ fn ui_preference_commands_store_validate_and_emit() {
         "accentTheme": "violet",
         "conversations": false,
         "columnViews": [{ "id": "flagged", "shown": true }, { "id": "later", "shown": false }],
-        "sidebarFolds": [{ "key": "more", "open": true }]
+        "sidebarFolds": [{ "key": "more", "open": true }],
+        "swipeActions": { "left": "toggleFlag", "right": "none" }
     });
     let stored = invoke(&h, "set_ui_preferences", json!({ "preferences": prefs })).expect("set");
+    // Stage 24 (decision 0090): the swipe actions as given.
+    assert_eq!(
+        stored["swipeActions"],
+        json!({ "left": "toggleFlag", "right": "none" })
+    );
     // Stage 23 (decision 0085): the sidebar's parts as given.
     assert_eq!(
         stored["sidebarFolds"],

@@ -56,6 +56,10 @@ export const SETTINGS_INDEX: readonly SettingsIndexEntry[] = [
   { section: "reading", title: "settings.reading.markRead.label" },
   { section: "reading", title: "threads.setting.title", description: "threads.setting.description" },
   { section: "reading", title: "threads.setting.label" },
+  // Stage 24 (decision 0090): what swiping a list row does.
+  { section: "reading", title: "swipe.setting.title", description: "swipe.setting.description" },
+  { section: "reading", title: "swipe.setting.left" },
+  { section: "reading", title: "swipe.setting.right" },
   { section: "reading", title: "settings.reading.darkMails.title", description: "settings.reading.darkMails.description" },
   { section: "reading", title: "settings.reading.darkMails.label" },
   { section: "reading", title: "settings.reading.trackers.title", description: "settings.reading.trackers.description" },

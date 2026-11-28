@@ -273,8 +273,9 @@ pub use ui::{
     MAX_SHORTCUTS_PER_COMMAND, MAX_SIDEBAR_FOLD_KEY_CHARS, MAX_SIDEBAR_FOLDS, MAX_SIDEBAR_WIDTH,
     MAX_TEXT_SIZE, MIN_LIST_HEIGHT, MIN_LIST_WIDTH, MIN_SIDEBAR_WIDTH, MIN_TEXT_SIZE,
     PlatformShortcuts, ReadingPanePosition, Shortcut, ShortcutOverride, ShortcutPlatform,
-    SidebarFold, UiPreferences, UiPreferencesError, WindowLayout, validate_column_views,
-    validate_layout_slot, validate_overrides, validate_recent_commands, validate_sidebar_folds,
+    SidebarFold, SwipeAction, SwipeActions, UiPreferences, UiPreferencesError, WindowLayout,
+    validate_column_views, validate_layout_slot, validate_overrides, validate_recent_commands,
+    validate_sidebar_folds,
 };
 pub use uid_map::{
     UidMapChanges, UidMapEntry, UidMapFuture, UidMapMailbox, UidMapSnapshot, UidMapStore,

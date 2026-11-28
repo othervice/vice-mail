@@ -2328,6 +2328,35 @@ export const en = {
       filtersOnly: "Add a word to search for: the server is only asked for text.",
     },
   },
+  // Stage 24 (decision 0090): swiping a list row with two fingers on the trackpad.
+  swipe: {
+    setting: {
+      title: "Swiping on the trackpad",
+      description:
+        "Swipe sideways over a row with two fingers to act on it, like with its buttons. Past the mark the action snaps in; let go before it and the row slides back. The mouse wheel stays as it is.",
+      left: "Swipe left",
+      right: "Swipe right",
+      saveFailed: "The swipe actions could not be saved",
+    },
+    actions: {
+      archive: "Archive",
+      delete: "Delete",
+      toggleRead: "Read or unread",
+      toggleFlag: "Flag",
+      none: "Nothing",
+    },
+    // Behind the swiped row, beside the action's symbol: short, the row's width is small.
+    reveal: {
+      archive: "Archive",
+      delete: "Delete",
+      deletePermanently: "Delete",
+      markRead: "Read",
+      markUnread: "Unread",
+      flag: "Flag",
+      unflag: "Unflag",
+      readOnly: "Read-only",
+    },
+  },
   threads: {
     toggle: "Conversations",
     toggleOn: "Show conversations",

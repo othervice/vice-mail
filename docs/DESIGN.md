@@ -267,6 +267,7 @@ Seit Stufe 24 (0089) sind Bündel, Benachrichtigungen und Newsletter ruhiger als
 | Konto | nur wo sich Konten mischen (vereinter Posteingang, Ansichten, Suche über Konten): seit Stufe 23 (0084) ein 3-px-Streifen in der Kontofarbe am rechten Rand der Zeile (6 px vom Rand, 8 px oben und unten), der keinem Text Platz nimmt und beim Überfahren bleibt. Der Kontoname ist sein Tooltip und steht im Namen der Zeile; die offene Mail nennt ihr Konto über dem Betreff, die Tabelle in ihrer Spalte. Vorher (Stufe 8 bis 22) Punkt und Name vor der Zeit |
 | Zeit | rechtsbündig, Tabellenziffern; heute Uhrzeit, dieses Jahr Tag und Monat („9. Okt.“), davor mit Jahr („6. Sept. 2025“) |
 | Schnellaktionen | beim Überfahren und bei Tastaturfokus als schwebende Leiste am Zeilenende: Löschen, Archivieren, Gelesen, Markieren, Anpinnen, Verschieben, Später. Seit Stufe 18 (Entscheidung 0052) an der Stelle von Markierungen, Konto und Zeit in der Zeile selbst, nicht darübergelegt: Der Text davor weicht (erst die Vorschau, dann das Wort der Pille „n Antworten“, dann der Betreff; in der schmalen Liste der Absender in der ersten Zeile), Auswahlkästchen und Pille liegen nie darunter. Ziele 24 px, die Leiste so hoch wie die kleinste Zeile erlaubt; in der schmalen Liste in der ersten Zeile (Absender und Zeit), 4 px darüber hinaus, nie in der Zeile mit der Pille. Seit Stufe 21 (Entscheidung 0065) auch im vereinten Posteingang und in Suchergebnissen, mit Konto und Ordner jeder Zeile (nur lesende Konten gesperrt mit Grund); das Konto wich dann wie die Zeit, seit Stufe 22 (Entscheidung 0072) bleibt es vor der Leiste stehen |
+| Wischen | seit Stufe 24 (0090) mit zwei Fingern auf dem Trackpad (macOS, Windows-Precision-Touchpad): die Zeile folgt, dahinter Symbol der Aktion; ab der Marke (ein Viertel der Zeile, 64 bis 128 px) rastet sie ein und füllt sich mit ihrer Farbe; losgelassen läuft die Aktion wie ihre Schnellaktion, vorher federt die Zeile zurück. Standard links Archivieren, rechts Gelesen/Ungelesen; einstellbar unter Einstellungen → Lesen (siehe „Wischen und weiche Bewegungen“) |
 
 Ist die Liste schmaler als 720 px, werden Zeilen mehrzeilig: Absender und Zeit oben, darunter der
 Betreff, darunter die Vorschau (nur komfortabel).
@@ -331,7 +332,7 @@ feste Farben oder Abstände.
 | Abstand | Raster aus 4 px: 4, 8, 12, 16, 20, 24, 32, 40, 48; andere Stufen erzeugen kein CSS und sind per Test verboten (Stufe 21, siehe „Abstände“) |
 | Rundung | 7 (Bedienelemente, Einträge der Seitenleiste), 0 (Zeilen der Liste), 8 (`tile`: Kacheln, Anhangskarten, Einträge der schmalen Leiste und schwebender Listen), 10 (Karten), 14 (schwebende Karten, Panels, Fenster in der App), 2 (`mark`: Quadrat der Kontofarbe), 4 (`chip`: Zähler in Zeilen); Pillen rund (Stufe 23) |
 | Schatten | nur Schwebendes: schwebend (Menüs, Schnellaktionen), Panel; `shadow-row` und `shadow-card` zeichnen seit Stufe 23 nichts (Karten und Knöpfe flach mit Haarlinie) |
-| Bewegung | 120, 180, 240 ms, weich auslaufend; bei „Bewegung reduzieren“ keine |
+| Bewegung | 120, 180, 240 ms, weich auslaufend; bei „Bewegung reduzieren“ keine. Seit Stufe 24 (0091): 120 Zähler und Farben, 180 Zeilen, Seitenleiste, Zurückfedern, Karte hinaus, 240 Karte herein |
 
 Startwerte (seit Entscheidung 0083, Stufe 23; vorher 0053): die Farben des freigegebenen
 Entwurfs, kühle Grautöne, hell Weiß und helles Blaugrau, dunkel bläuliche Grautöne (Fläche
@@ -1574,6 +1575,54 @@ solange die Mail offen ist. Einstellungen → Lesen → „Vertraute Absender“
 **Alle Kopfzeilen.** Hat die Prüfung Gründe gefunden, stehen sie (auch bei vertrauten Absendern)
 oben in „Alle Kopfzeilen“ unter „Ist der Absender echt?“ in 12 px, bei einem vertrauten Absender
 mit dem Satz, dass deshalb keine Warnung erscheint.
+
+## Wischen und weiche Bewegungen (Stufe 24, Entscheidungen 0090, 0091)
+
+Wunsch vom 28.11.2026: die App soll sich so gepflegt anfühlen wie Apple Mail, Spark, Canary und
+Mailbird. Bewegung zeigt, wohin etwas geht, und hält nie etwas auf: Was sie zeigt, ist schon
+geschehen (Auswahl, Fokus und Screenreader haben den neuen Stand sofort).
+
+**Wischen (0090).** Zwei Finger seitwärts über einer Zeile der Liste. Die Zeile gleitet mit (mit
+natürlichem Scrollen mit den Fingern; links und rechts heißen nach der Richtung der Zeile) und legt
+auf ihrer Rückseite einen Bereich frei: vor der Marke auf `band`, das Symbol der Aktion in ihrer
+Farbe, das mit der Strecke einblendet; ab der Marke (ein Viertel der Zeile, 64 bis 128 px) rastet
+die Aktion ein: Der Bereich füllt sich mit ihrer Farbe, Symbol und kurzer Name stehen in der Schrift
+dazu, das Symbol wird etwas größer. Der Name erscheint nur, wenn er ganz Platz hat.
+
+| Aktion | Farbe eingerastet | Name (kurz) |
+|---|---|---|
+| Archivieren | `success`, Schrift `text-on-status` | Archivieren |
+| Löschen (im Papierkorb endgültig, mit Frage) | `danger`, `text-on-danger` | Löschen |
+| Gelesen/Ungelesen | `accent-fill`, `text-on-accent` (wie der Ungelesen-Punkt) | Gelesen / Ungelesen |
+| Markieren | `warning`, `text-on-status` (wie die Fahne) | Markieren / Entmarkieren |
+| nur lesendes Konto | `badge`, Schloss in `text-secondary` | Nur lesend |
+
+Losgelassen nach der Marke läuft die Aktion genau wie ihre Schnellaktion (Rückgängig-Hinweis,
+Outbox, in gemischten Listen mit dem Konto der Zeile, Gesprächszeilen für ihr Gespräch, Kindzeilen
+für ihre Mail); geht die Zeile dadurch aus der Liste, gleitet sie weiter hinaus, sonst federt sie
+mit dem neuen Stand zurück (180 ms). Vor der Marke losgelassen federt sie zurück, nichts passiert.
+Nur lesende Konten: zurückfedern und der bekannte Hinweis. Bündel, Abschnitte und Zeilen ohne
+Schnellaktionen wischen nicht; eine Tabelle, die seitwärts rollt, rollt weiter. Senkrechtes Rollen
+und das Mausrad bleiben, wie sie sind.
+
+**Einstellung.** Einstellungen → Lesen, unter „Konversationen“: Block „Wischen auf dem Trackpad“
+mit „Nach links wischen“ und „Nach rechts wischen“, je Archivieren, Löschen, Gelesen oder
+ungelesen, Markieren, Nichts (Segmentauswahl wie die übrigen). Wird zwischen Geräten abgeglichen.
+
+**Weiche Bewegungen (0091).**
+
+- **Liste:** Zeilen, die wegen einer Aktion in diesem Fenster gehen (Archivieren, Löschen,
+  Verschieben, Spam, Zurückstellen im Posteingang, Wischen, Ziehen auf einen Ordner), gleiten 48 px
+  nach links und blenden aus, die Zeilen darunter rücken weich nach (180 ms). Klappt ein Gespräch
+  oder Bündel auf oder zu, rücken die Zeilen darunter weich, neue Zeilen blenden ein. Was der
+  Abgleich ändert und was „Rückgängig“ zurückbringt, erscheint ohne Bewegung.
+- **Seitenleiste:** Abschnitte, „Mehr“, Konten, „Weitere Ordner“ und Unterordner klappen weich:
+  Was erscheint, blendet aus 4 px über seinem Platz ein, was darunter steht, rückt nach.
+- **Karte für neue Mails:** gleitet von etwas unten herein (240 ms), sinkt beim Schließen und
+  blendet aus; verkleinert schrumpft sie zur Leiste unten rechts, die von unten hereinschiebt.
+- **Zähler:** eine neue Zahl blendet aus einem kleinen Versatz ein (120 ms).
+- **Bewegung reduzieren** (System): keine dieser Bewegungen; das Wischen folgt den Fingern weiter
+  und springt beim Loslassen.
 
 ## Regeln für Interaktion
 

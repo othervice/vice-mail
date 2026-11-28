@@ -276,7 +276,8 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const list = useRef<MessageListHandle>(null);
   // Stage 21: the controller with moving and copying, shared with the context menu.
-  const actions = useFolderActions({ account, mailbox, list, conversations });
+  // Stage 24 (decision 0091): the inbox leaves out snoozed mail, so snoozed rows leave it at once.
+  const actions = useFolderActions({ account, mailbox, list, conversations, snoozeLeaves: kind === "inbox" || mailbox.role === "inbox" });
   const { controller } = actions;
   // Stage 22 (decision 0081): rows dragged onto any folder in the column or the rail.
   const drops = useDropRows({ list, conversations });
@@ -442,6 +443,11 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
           onDragEnd={drops.onDragEnd}
           table={listView.table}
           onRowMenu={setMenu}
+          // Stage 24 (decision 0090): a swipe acts like the row's quick action of that name.
+          swipeTarget={(item, child) => ({
+            ctx: child ? ctxForMessage(item) : ctxFor([item]),
+            host: child ? controller.hostFor(new Set([item.id])) : controller.host,
+          })}
         />
       </div>
       {/* Stage 18: the border between list and pane can be dragged. */}
