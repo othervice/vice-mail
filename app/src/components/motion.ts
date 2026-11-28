@@ -17,22 +17,44 @@ export function reducedMotion(): boolean {
   return typeof window.matchMedia === "function" && window.matchMedia(REDUCE).matches;
 }
 
+/**
+ * Token values once read. Reading a computed style makes the engine bring its styles up to date
+ * first, which costs a frame's time right after an action changed the DOM; the tokens do not
+ * change while the app runs (only "reduce motion" does, asked on every call). Only what a style
+ * sheet says is kept: before it is there, and where there is none (the unit tests), it is asked
+ * again.
+ */
+const tokens = new Map<string, string>();
+
 function token(name: string): string {
+  const known = tokens.get(name);
+  if (known !== undefined) return known;
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
 /** Milliseconds of a duration token now: 0 under "reduce motion" and without a stylesheet. */
 export function motionMs(speed: MotionSpeed): number {
   if (reducedMotion()) return 0;
-  const raw = token(`--ui-duration-${speed}`);
+  const name = `--ui-duration-${speed}`;
+  const raw = token(name);
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value) || value <= 0) return 0;
-  return raw.endsWith("ms") ? value : raw.endsWith("s") ? value * 1000 : 0;
+  const ms = raw.endsWith("ms") ? value : raw.endsWith("s") ? value * 1000 : 0;
+  // A duration of 0 (the style sheet under "reduce motion") is asked again next time.
+  if (ms > 0) tokens.set(name, raw);
+  return ms;
 }
 
 /** The soft curve of the tokens (`--ui-ease-out`), as the Web Animations API takes it (no `var()` there). */
 export function motionEase(): string {
-  return token("--ui-ease-out") || "linear";
+  const ease = token("--ui-ease-out");
+  if (ease !== "") tokens.set("--ui-ease-out", ease);
+  return ease || "linear";
+}
+
+/** For tests: forget the tokens read (each test sets its own). */
+export function resetMotionForTests(): void {
+  tokens.clear();
 }
 
 /**

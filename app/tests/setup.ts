@@ -26,6 +26,7 @@ import { useConversationStore } from "../src/features/threads/preference";
 import { useColumnViewsStore } from "../src/features/layout/columnViews";
 import { useSidebarFoldStore } from "../src/features/layout/sidebarFolds";
 import { useSwipeStore } from "../src/features/messages/swipe/preference";
+import { resetMotionForTests } from "../src/components/motion";
 // Stage 19: the redirect dialog of this window.
 import { useRedirectStore } from "../src/stores/redirect";
 
@@ -77,6 +78,8 @@ afterEach(() => {
   useSidebarFoldStore.setState(useSidebarFoldStore.getInitialState(), true);
   // Stage 24 (decision 0090): the swipe actions, a UI preference of the core.
   useSwipeStore.setState(useSwipeStore.getInitialState(), true);
+  // Stage 24 (decision 0091): the motion tokens a test set are not the next one's.
+  resetMotionForTests();
   delete document.documentElement.dataset["accent"];
   delete document.documentElement.dataset["density"];
   delete document.documentElement.dataset["textSize"];

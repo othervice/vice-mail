@@ -689,6 +689,10 @@ mod tests {
                 key: "more".into(),
                 open: true,
             }],
+            swipe_actions: SwipeActions {
+                left: SwipeAction::Delete,
+                right: SwipeAction::None,
+            },
         };
         let wire = json!({
             "shortcuts": {
@@ -701,9 +705,25 @@ mod tests {
             "accentTheme": "rose",
             "conversations": false,
             "columnViews": [{ "id": "flagged", "shown": true }, { "id": "later", "shown": false }],
-            "sidebarFolds": [{ "key": "more", "open": true }]
+            "sidebarFolds": [{ "key": "more", "open": true }],
+            "swipeActions": { "left": "delete", "right": "none" }
         });
         assert_eq!(serde_json::to_value(&prefs).expect("json"), wire);
+        // Stage 24 (decision 0090): the other actions' names on the wire.
+        for (action, name) in [
+            (SwipeAction::Archive, "archive"),
+            (SwipeAction::ToggleRead, "toggleRead"),
+            (SwipeAction::ToggleFlag, "toggleFlag"),
+        ] {
+            assert_eq!(serde_json::to_value(action).expect("json"), json!(name));
+        }
+        assert_eq!(
+            SwipeActions::default(),
+            SwipeActions {
+                left: SwipeAction::Archive,
+                right: SwipeAction::ToggleRead
+            }
+        );
         assert_eq!(
             serde_json::from_value::<UiPreferences>(wire).expect("parse"),
             prefs
@@ -859,7 +879,8 @@ mod tests {
                 "accentTheme": "orange",
                 "conversations": true,
                 "columnViews": [],
-                "sidebarFolds": []
+                "sidebarFolds": [],
+                "swipeActions": { "left": "archive", "right": "toggleRead" }
             })
         };
         for (text, state) in [

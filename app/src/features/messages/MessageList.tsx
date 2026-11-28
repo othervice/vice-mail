@@ -882,6 +882,7 @@ export function MessageList({
   const leaveWithMotion = (goes: readonly boolean[]) => {
     const layer = leavingLayer.current;
     const container = layer?.parentElement;
+    leftKeys.current = new Set();
     if (!layer || !container || motionMs("base") === 0) return;
     let any = false;
     for (const element of container.querySelectorAll<HTMLElement>(":scope > [data-index]")) {
@@ -1286,8 +1287,8 @@ export function MessageList({
       // The window's shortcuts (Space selects) do not see it: the key belongs to this row.
       event.preventDefault();
       event.stopPropagation();
-      // Stage 24: a bundle that unfolds or folds moves the rows below smoothly.
-      if (activeAction.expanded !== undefined) glide(true);
+      // Stage 24: rows below a bundle that unfolds or folds (or "Show all") move smoothly.
+      glide(true);
       activeAction.action.activate();
       return;
     }
@@ -1602,8 +1603,8 @@ export function MessageList({
                               pointerPress.current = false;
                               setState((current) => ({ ...current, action: row.key }));
                               scrollRef.current?.focus({ preventScroll: true });
-                              // Stage 24: a bundle that unfolds or folds moves the rows below smoothly.
-                              if (row.expanded !== undefined) glide(true);
+                              // Stage 24: rows below a bundle that unfolds or folds (or "Show all") move smoothly.
+                              glide(true);
                               action.activate();
                             },
                           }

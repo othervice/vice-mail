@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { motionMs } from "../src/components/motion";
+import { motionMs, resetMotionForTests } from "../src/components/motion";
 import { useCountMotion } from "../src/components/useCountMotion";
 import { useComposerStore } from "../src/stores/composer";
 import { makeDraft } from "./support/compose";
@@ -57,7 +57,10 @@ describe("the durations", () => {
     reduce = true;
     expect(motionMs("base")).toBe(0);
     reduce = false;
+    // Read once and kept while the app runs; without a style sheet nothing is kept.
     document.documentElement.style.removeProperty("--ui-duration-base");
+    expect(motionMs("base")).toBe(180);
+    resetMotionForTests();
     expect(motionMs("base")).toBe(0);
   });
 });
