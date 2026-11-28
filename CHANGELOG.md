@@ -7,6 +7,33 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- The reading pane warns calmly when a sender is probably not who they claim to be: a brand or
+  another address in the name, a contact's name from an unknown address, a look-alike domain
+  (paypa1.com, letters from other alphabets), or a failed sender check (DMARC) reported by your
+  own mail server. Each warning says what looks odd; nothing is looked up on the network.
+- "Trust sender" hides that warning for the address (synced between your devices); Settings →
+  Reading lists trusted senders, and "All headers" shows the reasons.
+- Swipe a message row with two fingers on a Mac trackpad or a Windows precision touchpad: left
+  archives, right marks read or unread. The action shows behind the row and snaps in at a mark;
+  let go before it and nothing happens. Choose each direction (archive, delete, read/unread,
+  flag, nothing) in Settings → Reading; the choice syncs between devices. Read-only accounts
+  explain why nothing happens.
+
+### Changed
+
+- Notifications and newsletters look different from mail from people in the inbox and in All
+  inboxes: a bell or newspaper icon before the sender and a quieter style (the sender in grey,
+  nothing bold); unread ones keep their dot. Mail from people and from important senders stays as
+  strong as before, and bundle rows use the same icon and style. Screen readers name the category.
+  Nothing changes when "Sort the inbox" is off.
+- Smoother motion: archived, deleted, moved, snoozed and dragged messages slide out and the gap
+  closes; conversations, bundles and the sidebar's sections and folders open and close smoothly;
+  the new-mail card glides in, out and down to its bar; counters change without a jump. "Reduce
+  motion" in the system turns all of it off.
+- Snoozing a message in an inbox takes it out of the list at once and moves to the next message.
+
 ## [0.1.4] - 2026-11-27
 
 ### Changed

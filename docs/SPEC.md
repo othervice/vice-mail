@@ -42,6 +42,8 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 - Gruppierung nach Konversation, abschaltbar.
 - Kategorien ohne KI: Personen, Benachrichtigungen, Newsletter, dazu ein Block „Priorität“ für
   wichtige Absender. Gebündelte Zeilen für Benachrichtigungen und Newsletter. Abschaltbar.
+  In Posteingängen stehen Benachrichtigungen und Newsletter mit Symbol (Glocke, Zeitung) und
+  ruhiger da als Mails von Personen (Stufe 24, 0089).
 - Ansichten: Ungelesen, Markiert, Angepinnt, Später (Snooze), Aufgaben, Zum Lesen, Entwürfe, Gesendet,
   Archiv, Papierkorb, Spam, Ordner und Labels, gespeicherte Suchen.
 - Schalter „Nur ungelesene“, Ungelesene oben gruppieren; Lieblingsordner und Ordnerfarben (Stufe 16).
@@ -50,6 +52,10 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 - Thread-Ansicht, HTML sicher dargestellt, reiner Text als Rückfall.
 - Externe Bilder und Tracking-Pixel blockiert; Freigabe einmalig oder dauerhaft pro Absender.
 - Linkziel vor dem Öffnen sichtbar; Warnung, wenn Linktext und Ziel nicht zusammenpassen.
+- Warnung, wenn der Absender vermutlich nicht echt ist: Marke oder fremde Adresse im Namen, Name
+  eines Kontakts von unbekannter Adresse, nachgeahmte Domain, fehlgeschlagene Absenderprüfung
+  (DMARC) laut eigenem Mailserver; ohne Netzabfrage. „Absender vertrauen“ je Adresse, abgeglichen
+  (Stufe 24, 0092).
 - Anhänge anzeigen, speichern, öffnen; nie automatisch ausführen.
 - Kalendereinladungen lesbar anzeigen und an den System-Kalender übergeben.
 - „Abmelden“ bei Mails mit List-Unsubscribe-Kopfzeile.
@@ -59,6 +65,8 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 ### Aktionen
 - Gelesen/ungelesen, markieren, archivieren, löschen, verschieben, Spam, Schlagwörter.
 - Mehrfachauswahl, Rückgängig für die letzte Aktion.
+- Wischen mit zwei Fingern über eine Zeile (Trackpad, Precision-Touchpad): links archivieren,
+  rechts gelesen/ungelesen, beide Richtungen einstellbar (Stufe 24, 0090).
 - Anpinnen, Snooze, „Als Aufgabe markieren“ (Markierung mit eigener Ansicht „Aufgaben“ und Erledigt-Schalter),
   „Zum Lesen“ (Stufe 16).
 - Mails zwischen Konten verschieben und kopieren; Absender blockieren (Stufe 16).
@@ -97,6 +105,8 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 - Die Einstellungen sind durchsuchbar: Titel und Beschreibung jeder Option in der eingestellten
   Sprache, Sprung zur Option (Cmd/Ctrl+F in den Einstellungen; Stufe 22, 0073).
 - Heller und dunkler Modus, folgt dem System; mehrere Farbthemen (Stufe 16).
+- Weiche Bewegungen (Zeilen gleiten hinaus, Ordner klappen weich, die Karte für neue Mails gleitet
+  herein); aus mit „Bewegung reduzieren“ im System (Stufe 24, 0091).
 - Sprachen: Englisch und Deutsch; Spanisch vorbereitet.
 
 ### System
