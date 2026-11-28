@@ -168,6 +168,29 @@ Mailansichten und wo Seitenleiste, Liste (in ihrer Breite), Lesebereich (360 px)
 offenes KI-Panel Platz haben. Solange die neue Mail als Karte über dem Lesebereich liegt, tritt sie
 mit ihrem Knopf zur Seite (Nachtrag zu 0086).
 
+## Benachrichtigungen und Newsletter in der Liste (Stufe 24, Entscheidung 0089)
+
+Im Posteingang eines Kontos und in „Alle Posteingänge“ (jede Liste davon: sortiert, „Nur
+ungelesene“, „Ungelesene zuerst“, andere Sortierung, Schnellfilter; Zeilen und Tabelle), solange
+„Posteingang sortieren“ an ist:
+
+- **Symbol:** Benachrichtigungen haben eine Glocke, Newsletter eine Zeitung vor dem Absender, in
+  seiner Spalte, 8 px Abstand, 16 px, Strich 1,75, `text-tertiary`; Tooltip „Benachrichtigung“
+  bzw. „Newsletter“.
+- **Ruhig:** Absender `text-secondary`, normal, auch ungelesen; Betreff nie fett, ungelesen
+  `text-primary`, gelesen `text-secondary`; Vorschau wie immer. Ungelesen zeigt der Punkt; der
+  Betreff in der Primärfarbe trägt es weiter, wo das Kästchen den Punkt ersetzt.
+- **Kräftig bleiben** Mails von Personen, noch nicht eingeordnete Mails und Mails wichtiger
+  Absender (gleich welcher Kategorie, ohne Symbol).
+- **Bündelzeile:** dasselbe Symbol, Name `text-secondary` normal; ungelesen zeigen Punkt, Zähler
+  („3 · 2 neu“) und die Chips der Absender mit Ungelesenem (`text-primary`).
+- **Gespräche** nehmen die Kategorie ihrer Zeilenmail (der neuesten im Posteingang), wie die
+  Bündel.
+- **Name der Zeile:** „Ungelesen, Benachrichtigung, Google Kalender, …“; das Symbol ist nie das
+  einzige Zeichen.
+- Gefüllte Auswahl, Kontostreifen, Dichte und Farbthemen wie bei jeder Zeile. Ist die Einordnung
+  aus, sieht jede Zeile aus wie bisher.
+
 ## Aufbau
 
 Seit Stufe 23 (Schritt 3, Entscheidung 0084):
@@ -229,15 +252,17 @@ Lesebereich und Kontaktspalte“).
 **Liste.** Abschnitt „Priorität“ auf getönter Fläche, höchstens drei Zeilen und „Alle anzeigen (n)“.
 Danach Abschnitte nach Datum: Heute, Gestern, Diese Woche, dann nach Monat. Bündel sind eine Zeile
 mit Symbol, Name, Zähler und Chips der häufigsten Absender; ein Klick klappt sie an Ort und Stelle auf.
+Seit Stufe 24 (0089) sind Bündel, Benachrichtigungen und Newsletter ruhiger als Mails von Personen
+(siehe „Benachrichtigungen und Newsletter in der Liste“).
 
 **Zeile.** Höhe 44 px (komfortabel) oder 34 px (kompakt). In schmaler Liste 76 px mit drei Zeilen
 (komfortabel) oder 52 px mit zwei Zeilen ohne Vorschau (kompakt).
 
 | Element | Verhalten |
 |---|---|
-| Markenspalte | schmal und fest am Zeilenanfang nach dem Vorlauf (`--ui-row-lead`, 16 px), so breit wie das Auswahlkästchen (`--ui-row-mark`, 16 px), auf der Linie von Titel und Abschnitten: ungelesen der Punkt (8 px, `accent`, mittig; schmale Liste: mittig zur ersten Zeile), beim Überfahren und bei Mehrfachauswahl (dann in jeder Zeile) an seiner Stelle das Kästchen (16 px). Ungelesen ist außerdem halbfett, nie nur der Punkt. Eine gelesene Zeile lässt die Spalte leer; 8 px danach beginnt der Absender. Kein Avatar (Stufe 22, Entscheidung 0072; vorher 32-px-Avatar mit Initialen, Stufe 21: Kästchen an seiner Stelle) |
-| Absender | feste Spalte, halbfett wenn ungelesen, sonst mittel; in schmaler Liste so breit wie die Namen |
-| Betreff | Haupttext (mittel, wenn ungelesen), danach bei Konversationen „n Antworten“ mit Pfeil als Pille (Stufe 17) und Anhang-Symbol |
+| Markenspalte | schmal und fest am Zeilenanfang nach dem Vorlauf (`--ui-row-lead`, 16 px), so breit wie das Auswahlkästchen (`--ui-row-mark`, 16 px), auf der Linie von Titel und Abschnitten: ungelesen der Punkt (8 px, `accent`, mittig; schmale Liste: mittig zur ersten Zeile), beim Überfahren und bei Mehrfachauswahl (dann in jeder Zeile) an seiner Stelle das Kästchen (16 px). Ungelesen ist außerdem halbfett, nie nur der Punkt (Benachrichtigungen und Newsletter seit Stufe 24: Betreff in der Primärfarbe statt fett, 0089). Eine gelesene Zeile lässt die Spalte leer; 8 px danach beginnt der Absender. Kein Avatar (Stufe 22, Entscheidung 0072; vorher 32-px-Avatar mit Initialen, Stufe 21: Kästchen an seiner Stelle) |
+| Absender | feste Spalte, halbfett wenn ungelesen, sonst mittel; in schmaler Liste so breit wie die Namen. Benachrichtigungen und Newsletter (Stufe 24, 0089): Glocke bzw. Zeitung davor, Absender gedämpft und normal |
+| Betreff | Haupttext (mittel, wenn ungelesen; bei Benachrichtigungen und Newslettern nie fett, gelesen gedämpft, 0089), danach bei Konversationen „n Antworten“ mit Pfeil als Pille (Stufe 17) und Anhang-Symbol |
 | Vorschau | gedämpft, abgeschnitten |
 | Konto | nur wo sich Konten mischen (vereinter Posteingang, Ansichten, Suche über Konten): seit Stufe 23 (0084) ein 3-px-Streifen in der Kontofarbe am rechten Rand der Zeile (6 px vom Rand, 8 px oben und unten), der keinem Text Platz nimmt und beim Überfahren bleibt. Der Kontoname ist sein Tooltip und steht im Namen der Zeile; die offene Mail nennt ihr Konto über dem Betreff, die Tabelle in ihrer Spalte. Vorher (Stufe 8 bis 22) Punkt und Name vor der Zeit |
 | Zeit | rechtsbündig, Tabellenziffern; heute Uhrzeit, dieses Jahr Tag und Monat („9. Okt.“), davor mit Jahr („6. Sept. 2025“) |

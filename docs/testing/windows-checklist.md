@@ -642,7 +642,33 @@ Zwei oder drei Konten einrichten; Windows 11 mit Transparenzeffekten (Mica) und 
 
 ## 25. Benachrichtigungen und Newsletter in der Liste (Stufe 24, 0089)
 
-_Folgt mit Stufe 24._
+Das echte Konto, nur lesend; im Posteingang sollten Benachrichtigungen (z. B. Kalender, Versand,
+GitHub) und Newsletter liegen.
+
+**25.1 Zeilen, Bündel, Auswahl, Skalierung**
+- **Tun:** Einstellungen → Posteingang: „Benachrichtigungen bündeln“ und „Newsletter bündeln“
+  aus. Den Posteingang ansehen (bei mehreren Konten auch „Alle Posteingänge“): hell und dunkel,
+  ein anderes Farbthema, Dichte Komfortabel und Kompakt, Lesebereich rechts und unten, im
+  Ansichtsmenü „Tabelle“. Eine Benachrichtigung anklicken, sodass sie blau gefüllt ausgewählt ist.
+  Mit Skalierung 100 % und 150 % wiederholen. Zum Schluss beide Schalter wieder an und die
+  Bündelzeilen ansehen; „Posteingang sortieren“ kurz aus- und wieder einschalten.
+- **Erwartet:** Vor dem Absender jeder Benachrichtigung eine Glocke, vor jedem Newsletter eine
+  Zeitung, scharf und so groß wie die anderen Symbole der Zeile. Diese Zeilen sind ruhiger:
+  Absender grau und nicht fett, Betreff nicht fett; ungelesene erkennt man am blauen Punkt. Mails
+  von Personen stehen fett wie bisher. In der gefüllten Auswahl ist alles weiß und gut lesbar. Die
+  Bündelzeilen haben dasselbe Symbol und einen grauen, nicht fetten Namen. Ist „Posteingang
+  sortieren“ aus, sieht jede Zeile aus wie vor 0.1.5.
+- **Ergebnis:**
+
+**25.2 Kontrastdesign und Sprachausgabe**
+- **Tun:** Einstellungen → Barrierefreiheit → Kontrastdesigns → „Nachthimmel“ anwenden, den
+  Posteingang ansehen, das Design wieder ausschalten. Dann die Sprachausgabe einschalten
+  (Strg+Windows+Eingabe), in die Liste gehen und mit ↓ über eine Benachrichtigung, einen
+  Newsletter und eine Mail einer Person gehen.
+- **Erwartet:** Im Kontrastdesign sind Symbole und Text der Zeilen sichtbar. Die Sprachausgabe
+  sagt bei der Benachrichtigung „… Benachrichtigung, <Absender>, <Betreff> …“ (ungelesen vorher
+  „Ungelesen“), beim Newsletter „Newsletter, …“, bei der Mail einer Person keine Kategorie.
+- **Ergebnis:**
 
 ## 26. Wischen und Bewegungen (Stufe 24, 0090, 0091)
 
