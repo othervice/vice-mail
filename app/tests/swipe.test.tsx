@@ -1,8 +1,9 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AXIS, createSwipeTracker, FULL, markOf, QUIET_MS, SLOP, type SwipeFrame, type SwipeHandlers, type SwipeRow, type SwipeStart } from "../src/features/messages/swipe/gesture";
 import { useSwipeStore } from "../src/features/messages/swipe/preference";
 import type { MailAction, MessageListItem, SwipeActions } from "../src/services/ipc";
+import { useLayoutStore } from "../src/stores/layout";
 import { makeAccount, makeMailbox, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
 import { optionName } from "./support/names";
 import { toolbarAction } from "./support/reading";
@@ -401,6 +402,65 @@ describe("motion of leaving rows", () => {
     expect(copy).not.toBeNull();
     const slide = animations.find((entry) => entry.element.parentElement === copy);
     expect(slide?.keyframes).toEqual([{ transform: "translate3d(0px, 0, 0)" }, { transform: "translate3d(-48px, 0, 0)" }]);
+  });
+
+  describe("the rows' glide ends on time", () => {
+    /** What `endGlide` finished: the rows' transitions as the engine lists them (jsdom has none). */
+    const finished: string[] = [];
+    beforeEach(() => {
+      finished.length = 0;
+      // Each row with its glide (a transition of `transform`), a fade (Web Animations API) and a
+      // colour transition, still running: a page the engine takes for hidden gets no frames.
+      Element.prototype.getAnimations = function (this: Element) {
+        const index = this.getAttribute("data-index");
+        if (index === null) return [];
+        const entry = (name: string, transitionProperty?: string) =>
+          ({ ...(transitionProperty && { transitionProperty }), finish: () => finished.push(`${name} ${index}`) }) as unknown as Animation;
+        return [entry("glide", "transform"), entry("fade"), entry("colour", "background-color")];
+      };
+    });
+    afterEach(() => {
+      delete (Element.prototype as Partial<Element>).getAnimations;
+      document.documentElement.style.removeProperty("--ui-row-height");
+      act(() => {
+        useLayoutStore.getState().setLayout({ density: "comfortable" });
+      });
+    });
+
+    async function archiveFirst() {
+      const { user } = setup();
+      await user.click(await rowOf("Message 1"));
+      await user.keyboard("e");
+      const listbox = screen.getByRole("listbox", { name: /^Messages in/ });
+      expect(listbox.dataset["listGlide"]).toBe("");
+      expect(finished).toEqual([]);
+      return listbox;
+    }
+
+    it("after its time the rows still on their way are at their places, without frames too", async () => {
+      const listbox = await archiveFirst();
+      // base (180 ms) + 60 ms.
+      await waitFor(
+        () => {
+          expect(listbox.dataset["listGlide"]).toBeUndefined();
+        },
+        { timeout: 1000 },
+      );
+      expect(finished.length).toBeGreaterThan(0);
+      expect(finished.every((name) => name.startsWith("glide "))).toBe(true);
+    });
+
+    it("new row heights end it at once: the rows jump to their places as before", async () => {
+      const listbox = await archiveFirst();
+      // Compact rows (the token as tokens.css has it under `data-density="compact"`).
+      document.documentElement.style.setProperty("--ui-row-height", "2.125rem");
+      act(() => {
+        useLayoutStore.getState().setLayout({ density: "compact" });
+      });
+      expect(listbox.dataset["listGlide"]).toBeUndefined();
+      expect(finished.length).toBeGreaterThan(0);
+      expect(finished.every((name) => name.startsWith("glide "))).toBe(true);
+    });
   });
 
   it("a row snoozed in the inbox leaves at once and slides out; the next message takes the cursor", async () => {

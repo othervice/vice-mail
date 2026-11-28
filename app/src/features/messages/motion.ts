@@ -43,6 +43,25 @@ export function slideOutCopy(row: HTMLElement, layer: HTMLElement, slide: SlideO
 /** How far a row slides that leaves without a swipe: a short way to the left, as archive swipes. */
 export const LEAVE_DISTANCE = -48;
 
+/**
+ * Ends the glide of `list` (`data-list-glide`): the marker goes, and rows still on their way to
+ * their places are there at once. A glide that has begun goes on after the rule of app.css went,
+ * and a page the engine takes for hidden (a covered window, a locked screen) gets no frames:
+ * without this its rows would stay where they started, and be hit there, until the window shows
+ * again. So the glide ends on time like every other motion (decision 0091). Nothing to do without
+ * the marker.
+ */
+export function endGlide(list: HTMLElement): void {
+  if (list.dataset["listGlide"] === undefined) return;
+  delete list.dataset["listGlide"];
+  for (const row of list.querySelectorAll("[data-index]")) {
+    if (typeof row.getAnimations !== "function") continue;
+    for (const animation of row.getAnimations()) {
+      if ((animation as Partial<CSSTransition>).transitionProperty === "transform") animation.finish();
+    }
+  }
+}
+
 /** Fades in rows that appear below a conversation or bundle the user unfolds. */
 export function fadeIn(row: Element): void {
   animate(row, [{ opacity: 0 }, { opacity: 1 }], "base");

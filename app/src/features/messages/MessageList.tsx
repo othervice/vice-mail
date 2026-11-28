@@ -42,7 +42,7 @@ import { ListLayoutContext, ListTreeContext } from "./listLayout";
 import { buildRows, dayBounds, firstDayOfWeek, formatFullDate, formatMonthSection, type DayBounds, type ListRow, type Section } from "./rows";
 import { useToday } from "./useToday";
 import { motionMs } from "../../components/motion";
-import { fadeIn, LEAVE_DISTANCE, slideOutCopy } from "./motion";
+import { endGlide, fadeIn, LEAVE_DISTANCE, slideOutCopy } from "./motion";
 import type { SwipeSide } from "./swipe/gesture";
 import { plansOf as swipePlansOf, runPlan, type SwipeTarget } from "./swipe/plan";
 import { useSwipeStore } from "./swipe/preference";
@@ -795,12 +795,22 @@ export function MessageList({
     };
   }, [scrollElement, metrics.twoLineBelow]);
 
+  /** Stage 24 (decision 0091): the rows' glide ends now, every row at its place. */
+  const endListGlide = () => {
+    if (glideState.current) clearTimeout(glideState.current.timer);
+    glideState.current = null;
+    if (scrollRef.current) endGlide(scrollRef.current);
+  };
+
   // Row heights changed (two-line layout, e.g. the reading pane opened): recompute all
   // positions and keep the cursor row in view.
   const keepCursorInView = useEffectEvent(() => {
     if (cursorRow !== undefined) virtualizer.scrollToIndex(cursorRow, { align: "auto" });
   });
   useLayoutEffect(() => {
+    // Stage 24: new heights (density, text size, one or several lines) move the rows; they jump
+    // as before, also right after the user unfolded or removed rows: only that glides.
+    endListGlide();
     virtualizer.measure();
     keepCursorInView();
   }, [virtualizer, rowSize, metrics.childRow]);
@@ -829,7 +839,7 @@ export function MessageList({
     const wanted = start + kept.offset;
     if (Math.abs(element.scrollTop - wanted) < 1) return;
     // Stage 24: rows that left above the view moved the rest by scrolling, not by gliding.
-    delete element.dataset["listGlide"];
+    endListGlide();
     element.scrollTop = wanted;
   }, [rows, estimateSize, metrics.padding]);
 
@@ -850,10 +860,8 @@ export function MessageList({
       for (const row of element.querySelectorAll("[data-index]")) known.add(row);
     }
     element.dataset["listGlide"] = "";
-    const timer = setTimeout(() => {
-      delete element.dataset["listGlide"];
-      glideState.current = null;
-    }, duration + 60);
+    // It ends on time also where the engine gives no frames (`endGlide`).
+    const timer = setTimeout(endListGlide, duration + 60);
     glideState.current = { timer, known };
   };
   useEffect(

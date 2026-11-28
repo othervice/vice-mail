@@ -66,7 +66,12 @@ neuen Platz statt zu springen. Mit der virtualisierten Liste (Ziel 500.000 Mails
 Kopiert werden nur gezeichnete Zeilen (sichtbar plus Vorrat, ein paar Dutzend), die Positionen
 bleiben die des Virtualisierers, nichts wird gemessen. Gehen Zeilen über dem sichtbaren Teil, hält
 die Liste ihren ersten sichtbaren Eintrag fest wie bisher und gleitet nicht (sonst liefen die Zeilen
-erst weg und dann zurück).
+erst weg und dann zurück). Neue Zeilenhöhen (Dichte, Textgröße, ein- oder mehrzeilig) beenden das
+Gleiten sofort, die Zeilen springen wie bisher. Auch das Gleiten endet nach seiner Zeit, wenn die
+Engine keine Bilder liefert (siehe 3): Mit `data-list-glide` geht, stellt `endGlide` Zeilen, die
+noch unterwegs sind, an ihren Platz; ein CSS-Übergang liefe über seine Regel hinaus weiter, und die
+Zeilen blieben (auch für Klicks) dort, wo sie anfingen (Nachtrag nach dem Zusammenführen von Stufe
+24, gefunden von `columns.e2e.mjs`).
 
 **5. Abgleich bleibt ruhig.** Was der Abgleich ändert (neue Mail, anderswo gelesen oder
 verschoben), erscheint und geht ohne Bewegung; ebenso eine Zeile, die „Rückgängig“ zurückbringt.
