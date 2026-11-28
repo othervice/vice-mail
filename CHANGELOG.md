@@ -7,6 +7,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-11-28
+
 ### Added
 
 - The reading pane warns calmly when a sender is probably not who they claim to be: a brand or
@@ -439,7 +441,8 @@ were never published. How each part was built and tested is recorded per stage i
 - Not planned for version 1: PGP and S/MIME, calendar and contact sync, POP3, encryption of the
   local database (use FileVault or BitLocker).
 
-[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.5...HEAD
+[0.1.5]: https://github.com/othervice/vice-mail/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/othervice/vice-mail/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/othervice/vice-mail/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/othervice/vice-mail/compare/v0.1.1...v0.1.2
