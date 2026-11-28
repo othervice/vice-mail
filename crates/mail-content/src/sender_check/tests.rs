@@ -812,6 +812,8 @@ fn checking_is_fast_with_many_correspondents() {
     let took = start.elapsed();
     assert_eq!(kinds(&check), ["nameOfContact"]);
     eprintln!("sender check, 5,000 correspondents: {took:?}");
-    // A debug build; release builds are several times faster.
-    assert!(took.as_millis() < 100, "took {took:?}");
+    // A debug build, also on slow CI runners (137 ms once on Windows); release builds are several
+    // times faster. Generous, like `search::bench::small_data_meets_generous_thresholds`: only a
+    // real regression (a scan per correspondent pair, quadratic work) fails it.
+    assert!(took.as_millis() < 500, "took {took:?}");
 }
