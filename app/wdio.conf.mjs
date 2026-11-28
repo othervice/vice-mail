@@ -142,6 +142,9 @@ export const config = {
     // offers to the junk folder and read letters to the inbox, moves one offer to Junk and back,
     // and removes the account and what the filter learned again.
     "./tests/e2e/spam-filter.e2e.mjs",
+    // Stage 24, item 6 (decision 0092): the warning that a sender may not be genuine, trusting and
+    // taking trust back. Sets up and removes alice itself and appends three messages to her inbox.
+    "./tests/e2e/stage24-sender.e2e.mjs",
     "./tests/e2e/layouts.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
