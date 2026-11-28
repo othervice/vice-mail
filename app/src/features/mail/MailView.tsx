@@ -274,7 +274,8 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const list = useRef<MessageListHandle>(null);
   // Stage 21: the controller with moving and copying, shared with the context menu.
-  const actions = useFolderActions({ account, mailbox, list, conversations });
+  // Stage 24 (decision 0091): the inbox leaves out snoozed mail, so snoozed rows leave it at once.
+  const actions = useFolderActions({ account, mailbox, list, conversations, snoozeLeaves: kind === "inbox" || mailbox.role === "inbox" });
   const { controller } = actions;
   // Stage 22 (decision 0081): rows dragged onto any folder in the column or the rail.
   const drops = useDropRows({ list, conversations });

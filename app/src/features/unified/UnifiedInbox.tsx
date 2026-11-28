@@ -86,6 +86,8 @@ function UnifiedPanes({ view, accounts, name, platform }: PanesProps) {
       onSelection={setSelection}
       errorContext={t("unified.loadFailed")}
       table={listView.table}
+      // Stage 24 (decision 0091): unified inboxes leave out snoozed mail, like each inbox.
+      snoozeLeaves
       top={
         <>
           {/* Stage 16 (decision 0036): mail of blocked senders the unified inbox leaves out. */}
@@ -118,6 +120,8 @@ interface MixedPanesProps {
   /** Above the list (notes, the quick filter's bar). */
   top?: ReactNode;
   table?: ListTableConfig | undefined;
+  /** Stage 24 (decision 0091): the list leaves out snoozed mail (the unified inboxes). */
+  snoozeLeaves?: boolean;
   "data-testid": string;
 }
 
@@ -140,6 +144,7 @@ export function MixedPanes({
   errorContext,
   top,
   table,
+  snoozeLeaves = false,
   ...rest
 }: MixedPanesProps) {
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
@@ -156,7 +161,7 @@ export function MixedPanes({
   const query = source.query;
   // Stage 21 (decision 0065): quick actions and the context menu with each row's own account.
   const loaded = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
-  const mixed = useMixedActions({ accounts, list, conversations, items: loaded, listKey, platform });
+  const mixed = useMixedActions({ accounts, list, conversations, items: loaded, listKey, platform, snoozeLeaves });
   // Stage 22 (decision 0081): rows of several accounts dragged onto any folder.
   const drops = useDropRows({ list, conversations, listKey });
   const hiddenIds = useMemo(() => unionIds(mixed.hiddenIds, drops.hiddenIds), [mixed.hiddenIds, drops.hiddenIds]);

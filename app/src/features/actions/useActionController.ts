@@ -90,6 +90,12 @@ interface ControllerOptions {
    * inbox, search results), reloaded with the folder's own before rows that left it show again.
    */
   listKey?: QueryKey | undefined;
+  /**
+   * Stage 24 (decision 0091): the list leaves out snoozed mail (inboxes and unified inboxes):
+   * snoozed rows leave it at once, like archived ones (the next mail takes the cursor, the rows
+   * slide out), instead of when the list reloads.
+   */
+  snoozeLeaves?: boolean;
 }
 
 function chunks<T>(items: readonly T[], size: number): T[][] {
@@ -131,7 +137,7 @@ function waitForRole(queryClient: QueryClient, account: Account, role: MailboxRo
  * once and the cursor moved to the next mail, the undo notice, and the answers to the core's
  * questions (which folder, delete for good?).
  */
-export function useActionController({ account, mailbox, list, conversations = false, listKey }: ControllerOptions) {
+export function useActionController({ account, mailbox, list, conversations = false, listKey, snoozeLeaves = false }: ControllerOptions) {
   const queryClient = useQueryClient();
   const push = useNoticeStore((state) => state.push);
   const remember = useNoticeStore((state) => state.remember);
@@ -140,6 +146,8 @@ export function useActionController({ account, mailbox, list, conversations = fa
   const [overlay, setOverlay] = useState<ActionOverlay | null>(null);
   const [missing, setMissing] = useState<MissingMailbox | null>(null);
   const waiting = useRef<AbortController | null>(null);
+  /** Stage 24: the exactness the snooze menu was opened with (its choice snoozes those rows). */
+  const [snoozeExact, setSnoozeExact] = useState<Exactness>(false);
   /** Decision 0039: what an action on conversation rows touches, as the core decides. */
   const expand = async (items: readonly MessageListItem[], intent: ConversationIntent): Promise<readonly MessageListItem[]> =>
     conversationIpc.targets(
@@ -312,6 +320,35 @@ export function useActionController({ account, mailbox, list, conversations = fa
    * The actions for list rows (`exact` false), for the one message of the reading pane (true), or
    * for a selection with child rows (stage 17: those act alone).
    */
+  /**
+   * Stage 24 (decision 0091): the rows a snooze takes out of a list that leaves snoozed mail out:
+   * rows, and the reading pane's message where rows are messages (a conversation keeps its row
+   * when one of its messages is snoozed alone, as do child rows).
+   */
+  const leavingBySnooze = (items: readonly MessageListItem[], exact: Exactness): MessageId[] => {
+    if (!snoozeLeaves || (exact === true && conversations)) return [];
+    const children = exact instanceof Set ? exact : NO_IDS;
+    return items.filter((item) => !children.has(item.id)).map((item) => item.id);
+  };
+  /** Runs a snooze; its rows leave the list at once and stay hidden until it reloaded. */
+  const snoozeLeaving = async (ids: readonly MessageId[], run: () => Promise<boolean>): Promise<boolean> => {
+    if (ids.length > 0) {
+      list.current?.advancePast(ids);
+      hide(ids, true);
+      list.current?.focus();
+    }
+    const done = await run();
+    if (ids.length > 0) {
+      // A failed snooze brings them back with the reload, like a failed action.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: messagesQueryKey(account.id, mailbox.id) }),
+        ...(listKey ? [queryClient.invalidateQueries({ queryKey: listKey })] : []),
+      ]);
+      hide(ids, false);
+    }
+    return done;
+  };
+
   const makeHost = (exact: Exactness): ActionHost => ({
     apply: (action, items) => {
       void apply(action, items, exact === false ? {} : { exact });
@@ -339,6 +376,10 @@ export function useActionController({ account, mailbox, list, conversations = fa
       list.current?.selectAll();
     },
     ...comfort.hostWith(expandFor(exact)),
+    openSnooze: (items) => {
+      setSnoozeExact(exact);
+      comfort.hostWith(expandFor(exact)).openSnooze(items);
+    },
   });
   const host = makeHost(false);
   // Without conversations both act on what they are given.
@@ -347,8 +388,10 @@ export function useActionController({ account, mailbox, list, conversations = fa
   const hostFor = (childIds: ReadonlySet<MessageId>): ActionHost => (conversations && childIds.size > 0 ? makeHost(childIds) : host);
   /** Stage 21: snoozes rows (`exact` as for `apply`) without the snooze menu (context menu presets). */
   const snoozeNow = (items: readonly MessageListItem[], choice: SnoozeChoice, exact: Exactness = false) => {
-    void comfort.snoozeNow(items, choice, expandFor(exact));
+    void snoozeLeaving(leavingBySnooze(items, exact), () => comfort.snoozeNow(items, choice, expandFor(exact)));
   };
+  /** The snooze menu's choice for the rows it was opened for (stage 24: they leave at once). */
+  const snooze = (choice: SnoozeChoice) => snoozeLeaving(leavingBySnooze(comfort.snoozeItems ?? [], snoozeExact), () => comfort.snooze(choice));
   /** Stage 21: a reminder without the reminder menu (always the messages themselves, stage 20). */
   const followUpNow = (items: readonly MessageListItem[], choice: FollowUpChoice) => {
     void comfort.followUpNow(items, choice);
@@ -404,6 +447,7 @@ export function useActionController({ account, mailbox, list, conversations = fa
     messageHost,
     hostFor,
     snoozeNow,
+    snooze,
     followUpNow,
     /** Whether the rows are conversations (actions on them act on the conversation). */
     conversations,

@@ -5,6 +5,7 @@ import { useSwipeStore } from "../src/features/messages/swipe/preference";
 import type { MailAction, MessageListItem, SwipeActions } from "../src/services/ipc";
 import { makeAccount, makeMailbox, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
 import { optionName } from "./support/names";
+import { toolbarAction } from "./support/reading";
 import { renderApp } from "./support/render";
 import { DEFAULT_UI_PREFERENCES } from "./support/uiPrefs";
 
@@ -400,6 +401,28 @@ describe("motion of leaving rows", () => {
     expect(copy).not.toBeNull();
     const slide = animations.find((entry) => entry.element.parentElement === copy);
     expect(slide?.keyframes).toEqual([{ transform: "translate3d(0px, 0, 0)" }, { transform: "translate3d(-48px, 0, 0)" }]);
+  });
+
+  it("a row snoozed in the inbox leaves at once and slides out; the next message takes the cursor", async () => {
+    const { core, user, items } = setup();
+    const row = await rowOf("Message 1");
+    await user.click(row);
+    await user.click(await toolbarAction(user, screen.getByRole("toolbar", { name: "Message actions" }), "Snooze"));
+    const picker = await screen.findByTestId("snooze-picker");
+    await user.click(within(picker).getByTestId("snooze-tomorrow"));
+    expect(screen.getByTestId("list-leaving").childElementCount).toBe(1);
+    const listbox = screen.getByRole("listbox", { name: /^Messages in/ });
+    const options = () => within(listbox).getAllByRole("option").map(optionName);
+    expect(options().some((name) => name.includes(", Message 1,"))).toBe(false);
+    expect(within(listbox).getAllByRole("option").filter((o) => o.getAttribute("aria-selected") === "true").map(optionName)).toEqual([
+      expect.stringContaining(", Message 2,"),
+    ]);
+    await waitFor(() => {
+      expect(core.callsOf("snooze_messages")).toEqual([{ messageIds: [items[0]?.id], choice: { kind: "tomorrow" } }]);
+    });
+    // The reloaded inbox leaves it out too.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(options().some((name) => name.includes(", Message 1,"))).toBe(false);
   });
 
   it("nothing slides or glides under reduced motion", async () => {
