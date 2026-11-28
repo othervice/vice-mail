@@ -41,6 +41,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 21 | [Rückmeldungen zu 0.1.1](stages/21-rueckmeldungen-0-1-1.md) | fertig (0.1.2), Punkt 1 wartet auf den Menschen | Rückmeldungen aus dem Test von 0.1.1; ergibt 0.1.2 |
 | 22 | [Rückmeldungen zu 0.1.2](stages/22-rueckmeldungen-0-1-2.md) | fertig (0.1.3) | Konten verschieben und umbenennen, keine Bilder/Initialen, ein Schlüsselbund-Eintrag, Kontakte in der Suche, Spamfilter, Suche im Wort, Einstellungen durchsuchen, Windows-11-Optik, Passwörter übernehmen; ergibt 0.1.3 |
 | 23 | [Rückmeldungen zu 0.1.3 und neues Erscheinungsbild](stages/23-rueckmeldungen-0-1-3.md) | fertig (0.1.4) | Ziehen und Ablegen auf Mac und Windows, Konten wie bei Thunderbird umsortieren, neues Erscheinungsbild nach Mailbird/Canary |
+| 24 | [Rückmeldungen zu 0.1.4](stages/24-rueckmeldungen-0-1-4.md) | sammelt | Benachrichtigungen in der Liste unterscheiden, Hinweis „In Personen · Warum hier?“ |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
