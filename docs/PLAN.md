@@ -44,6 +44,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 24 | [Rückmeldungen zu 0.1.4](stages/24-rueckmeldungen-0-1-4.md) | fertig (0.1.5) | Benachrichtigungen in der Liste unterscheiden, Wischen auf dem Trackpad, weiche Bewegungen, Echtheit des Absenders; ergibt 0.1.5 |
 | 25 | Kalender und Kontakte (Auftrag folgt, 0088) | offen | Termine und Adressbuch mit dem Server abgleichen (CalDAV, CardDAV) |
 | 26 | Verschlüsseln und Signieren (Auftrag folgt, 0088) | offen | S/MIME und/oder PGP |
+| 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | sammelt | Sortierung des Posteingangs verwirrt |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
