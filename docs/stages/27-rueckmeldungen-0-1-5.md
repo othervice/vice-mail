@@ -25,7 +25,23 @@ Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
 - Vorschlag an den Menschen: Sortierung ab Werk aus (bei bestehenden Installationen einmal
   ausschalten); wenn aus, auch kein Hinweis im Lesebereich und Meldungen für jede neue Mail (die
   Kategorie-Schalter unter Benachrichtigungen nur bei eingeschalteter Sortierung). Die Funktion
-  bleibt als Option. Alternative: ganz aus dem Code entfernen. Wartet auf Entscheidung.
+  bleibt als Option. Alternative: ganz aus dem Code entfernen.
+- Entschieden (30.11.): Der Mensch hat „Posteingang sortieren“ selbst ausgeschaltet: „jetzt passt
+  eigentlich alles“. Die Funktion bleibt, Standard und Meldungen bleiben wie sie sind. Umsetzen
+  nur die Ungereimtheit: Ist die Sortierung aus, entfällt der Hinweis „In … · Warum hier?“ im
+  Lesebereich.
+
+### 2 — Kontaktspalte mit einem X schließen
+
+- Gewünscht (30.11.): „den ganz rechten teil im client wo der kontak steht also zb Contact Novazone
+  contact@novazone.com, dasn man den mit einem x schließen kann. mach das für den nächsten realse
+  mit rein“.
+- Stand: Die Kontaktspalte (Stufe 23, 0084) lässt sich bisher nur über den Knopf ganz rechts in
+  der Werkzeugleiste ein- und ausblenden („Kontaktspalte ausblenden“); der Zustand wird im
+  Fensterlayout gemerkt.
+- Umsetzen: ein X oben rechts in der Kontaktspalte (Beschriftung „Kontaktspalte ausblenden“,
+  Tastatur und Bildschirmleser), es schaltet denselben gemerkten Zustand wie der Knopf in der
+  Werkzeugleiste; danach liegt der Fokus auf diesem Knopf. Bestätigt.
 
 ## Ergebnis
 
