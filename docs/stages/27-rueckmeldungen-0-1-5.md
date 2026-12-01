@@ -54,6 +54,16 @@ Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
   Entwürfe (mit Rückgängig, auch auf dem Server), oder es erscheint ein verständlicher Hinweis,
   warum nicht. Prüfen auch: Kontextmenü, Taste Entf, Wischen, Mehrfachauswahl, „Alle Posteingänge“.
 
+### 4 — Popup für neue Mails: Klick auf die ganze Karte öffnet die Mail
+
+- Gewünscht (01.12.): „wenn unten rechts der popup für eien neue mail kommt will ich auf den
+  kompletten popup klicken können und die mail soll sich öffnen, auf die liste“.
+- Stand: Die Karte im Popup (Stufe 18, 0051) öffnet die Mail nur über den Knopf „Lesen“.
+- Umsetzen: Ein Klick irgendwo auf die Karte wirkt wie „Lesen“ (Hauptfenster nach vorn, Mail
+  offen). „Löschen“, „Rückgängig“ und Schließen behalten ihre eigene Wirkung und öffnen nichts.
+  Zeiger als Hand über der Karte, Tastatur (Enter auf der Karte) und Bildschirmleser wie bisher
+  über „Lesen“ erreichbar.
+
 ## Ergebnis
 
 Noch offen; die Liste wird gesammelt.
