@@ -43,6 +43,17 @@ Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
   Tastatur und Bildschirmleser), es schaltet denselben gemerkten Zustand wie der Knopf in der
   Werkzeugleiste; danach liegt der Fokus auf diesem Knopf. Bestätigt.
 
+### 3 — Entwurf im aufgeklappten Gespräch lässt sich nicht löschen
+
+- Gemeldet (01.12.): „ich kann auch in den postfächern wenn ich ein gespräch ausklappe und es gibt
+  einen entwurf, diesen entwurf nicht löschen. ich drücke den mülleimer aber es passiert einfach
+  nichts. das muss auch auf die liste“.
+- Ein Gespräch in einem Postfach aufklappen (Stufe 17, 0049), die Zeile des eigenen Entwurfs
+  (liegt im Ordner Entwürfe) hat in der Hover-Leiste einen Mülleimer; Klick: keine Wirkung, kein
+  Hinweis. Ursache noch nicht untersucht. Erwartet: Der Entwurf wird gelöscht wie im Ordner
+  Entwürfe (mit Rückgängig, auch auf dem Server), oder es erscheint ein verständlicher Hinweis,
+  warum nicht. Prüfen auch: Kontextmenü, Taste Entf, Wischen, Mehrfachauswahl, „Alle Posteingänge“.
+
 ## Ergebnis
 
 Noch offen; die Liste wird gesammelt.
