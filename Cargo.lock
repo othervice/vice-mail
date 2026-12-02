@@ -3472,7 +3472,7 @@ dependencies = [
 
 [[package]]
 name = "mail-ai"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "getrandom 0.4.3",
  "mail-content",
@@ -3490,7 +3490,7 @@ dependencies = [
 
 [[package]]
 name = "mail-app"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "mail-engine",
  "mail-model",
@@ -3533,7 +3533,7 @@ dependencies = [
 
 [[package]]
 name = "mail-content"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "ammonia",
  "cssparser 0.38.0",
@@ -3553,7 +3553,7 @@ dependencies = [
 
 [[package]]
 name = "mail-engine"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "age",
  "apple-native-keyring-store",
@@ -3590,7 +3590,7 @@ dependencies = [
 
 [[package]]
 name = "mail-imap"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "async-imap",
  "lettre",
@@ -3608,7 +3608,7 @@ dependencies = [
 
 [[package]]
 name = "mail-jmap"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "mail-content",
  "mail-imap",
@@ -3626,7 +3626,7 @@ dependencies = [
 
 [[package]]
 name = "mail-mcp"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "getrandom 0.4.3",
  "hmac 0.13.0",
@@ -3647,7 +3647,7 @@ dependencies = [
 
 [[package]]
 name = "mail-model"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "serde",
  "serde_json",
@@ -3672,7 +3672,7 @@ dependencies = [
 
 [[package]]
 name = "mail-store"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "mail-model",
  "rusqlite",
@@ -7476,7 +7476,7 @@ dependencies = [
 
 [[package]]
 name = "webview2-guard"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "tracing",
  "webview2-com",

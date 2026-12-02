@@ -7,6 +7,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-02
+
+### Changed
+
+- With "Sort the inbox" off, the reading pane no longer shows the "In … · Why here?" hint, in the
+  main window and in message windows.
+- Clicking anywhere on a card in the new-mail popup opens the message, like "Read"; Delete, Undo
+  and Close keep their own action.
+- A deleted message (in the trash or in spam) no longer stays in its conversation: it disappears
+  from the unfolded conversation and from the reply count, except in the trash or spam folder
+  itself. Undo brings it back.
+
+### Added
+
+- The contact panel can be closed with an X at its top right ("Hide contact panel"); the choice
+  is remembered like the toolbar button's.
+
+### Fixed
+
+- In All inboxes and in search results, deleting (or any other action on) a message of an
+  unfolded conversation that lies in another folder, such as your own draft, did nothing. It now
+  works as in that folder, with undo.
+- A deleted draft is no longer offered again when the app starts. If it is open in the composer,
+  the composer says it was deleted; writing on saves it as a new draft.
+
 ## [0.1.5] - 2026-11-28
 
 ### Added
@@ -441,7 +466,8 @@ were never published. How each part was built and tested is recorded per stage i
 - Not planned for version 1: PGP and S/MIME, calendar and contact sync, POP3, encryption of the
   local database (use FileVault or BitLocker).
 
-[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/othervice/vice-mail/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/othervice/vice-mail/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/othervice/vice-mail/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/othervice/vice-mail/compare/v0.1.2...v0.1.3
