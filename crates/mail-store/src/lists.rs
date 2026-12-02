@@ -368,8 +368,9 @@ pub(crate) const THREAD_MESSAGES: &str =
 
 /// Stage 27 (decision 0095): the messages of a thread shown with mailbox `?3` (the condition of
 /// [`crate::conversations::THREAD_COUNTS`]) and the message `?4` it was opened by, newest first.
+/// `+?1`, `+?2`: the planner does not look at the values, see `THREAD_COUNTS`.
 pub(crate) const THREAD_SHOWN: &str = "
-    SELECT m.id FROM message m WHERE m.thread_id = ?1
+    SELECT m.id FROM message m WHERE m.thread_id = +?1
       AND (m.id = ?4
            OR EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
                       WHERE v.message_id = m.id
@@ -377,12 +378,12 @@ pub(crate) const THREAD_SHOWN: &str = "
                              OR NOT EXISTS (SELECT 1 FROM mailbox b
                                             WHERE b.id = v.mailbox_id
                                               AND b.role IN ('trash', 'junk')))))
-    ORDER BY m.id DESC LIMIT ?2";
+    ORDER BY m.id DESC LIMIT +?2";
 
 /// How many messages of a thread [`THREAD_SHOWN`] holds without its limit (`?2` the mailbox,
-/// `?3` the message it was opened by).
+/// `?3` the message it was opened by). Run for every search hit; `+?1` as in `THREAD_SHOWN`.
 pub(crate) const THREAD_SHOWN_COUNT: &str = "
-    SELECT count(*) FROM message m WHERE m.thread_id = ?1
+    SELECT count(*) FROM message m WHERE m.thread_id = +?1
       AND (m.id = ?3
            OR EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
                       WHERE v.message_id = m.id

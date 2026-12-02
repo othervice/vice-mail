@@ -1428,10 +1428,51 @@ fn check_plans(conn: &Connection, stage: &str) {
     );
 }
 
+/// The statements a conversation row, an unfolded conversation and a search hit run are
+/// prepared once and run with new values each time (addendum of decision 0095): SQLite prepares
+/// a statement again on its next step when a parameter whose value its plan looked at is bound
+/// anew (`LIMIT ?`, with `sqlite_stat4` also `thread_id = ?`), which cost more than the rest of
+/// a row. The first run does not count: after `ANALYZE` on the writer, a reader prepares its
+/// first statement once more for the changed schema.
+fn check_prepared_once(conn: &Connection, stage: &str) {
+    let mut problems = Vec::new();
+    for (name, sql) in [
+        ("THREAD_COUNTS", conversations::THREAD_COUNTS),
+        ("THREAD_RECENT", conversations::THREAD_RECENT),
+        ("THREAD_ROOT_SUBJECT", conversations::THREAD_ROOT_SUBJECT),
+        ("THREAD_SHOWN", crate::lists::THREAD_SHOWN),
+        ("THREAD_SHOWN_COUNT", crate::lists::THREAD_SHOWN_COUNT),
+    ] {
+        let mut stmt = conn
+            .prepare(sql)
+            .unwrap_or_else(|err| panic!("prepare {name}: {err}"));
+        let n = i64::try_from(stmt.parameter_count()).expect("parameters");
+        for round in 1..=4i64 {
+            // Thread, limit, mailbox and message: other values each round.
+            let values: Vec<i64> = (1..=n).map(|k| round * 100 + k).collect();
+            stmt.query(rusqlite::params_from_iter(values))
+                .and_then(|mut rows| {
+                    while rows.next()?.is_some() {}
+                    Ok(())
+                })
+                .unwrap_or_else(|err| panic!("run {name}: {err}"));
+            if round == 1 {
+                stmt.reset_status(rusqlite::StatementStatus::RePrepare);
+            }
+        }
+        let again = stmt.get_status(rusqlite::StatementStatus::RePrepare);
+        if again != 0 {
+            problems.push(format!("{name}: prepared again {again} times in 3 runs"));
+        }
+    }
+    assert!(problems.is_empty(), "{stage}: {}", problems.join("\n"));
+}
+
 async fn check_all(store: &Store, stage: &'static str) {
     store
         .read(move |conn| {
             check_plans(conn, stage);
+            check_prepared_once(conn, stage);
             Ok(())
         })
         .await
@@ -1439,6 +1480,7 @@ async fn check_all(store: &Store, stage: &'static str) {
     store
         .write(move |tx| {
             check_plans(tx, stage);
+            check_prepared_once(tx, stage);
             Ok(())
         })
         .await

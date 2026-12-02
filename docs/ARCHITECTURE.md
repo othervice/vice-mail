@@ -318,6 +318,13 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   records the size from before the catch-up, and the planner reads the whole table to find no
   row. Background jobs that find work at startup only begin after the
   startup, so that they do not occupy the write thread before the startup's writes.
+- From the addendum of `docs/decisions/0095-geloeschtes-verlaesst-das-gespraech.md`: statements
+  that run once per list row bind values the planner must not look at with a unary plus
+  (`thread_id = +?1`, `LIMIT +?2`). SQLite prepares a statement again on its next step once a
+  parameter whose value its plan used is bound anew (`LIMIT ?` always, `col = ?` with
+  `sqlite_stat4` when the planner weighs alternatives), and rusqlite clears the bindings of
+  cached statements, so that happened for every row. The plan stays the one the plan tests see;
+  `conversation_tests::check_prepared_once` guards the thread statements.
 
 ## Mail engine rules
 

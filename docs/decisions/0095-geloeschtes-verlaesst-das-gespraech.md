@@ -83,3 +83,57 @@ Gespräch zeigte den alten Text.
 Die Bedingung aus den vier Abfragen nehmen (`THREAD_COUNTS`, `THREAD_RECENT`, `THREAD_SHOWN`,
 `THREAD_SHOWN_COUNT`) und `HIT_THREAD` wieder `thread.message_count` lesen lassen; für die
 Entwürfe die Markierung in `Recorder::record` weglassen (die Spalte darf bleiben).
+
+## Nachtrag 02.12.2026: Kosten der Bedingung
+
+- **Anlass:** `search::bench::small_data_meets_generous_thresholds` (Debug-Build, 3.000 Mails,
+  läuft in jedem `cargo test`) fiel nach dieser Entscheidung bei „threads“ (`list_threads`,
+  100 Zeilen): 273 und 223 ms bei 200 ms Grenze, beide unter paralleler Testlast
+  (`scripts/check.sh`, Lauf der Servertests). Die Grenze bleibt.
+- **Ursache (gemessen):** nicht die zusätzlichen Indexzugriffe, sondern das erneute Vorbereiten
+  der Anweisungen für jede Zeile. SQLite merkt sich Parameter, deren Wert der Planer angesehen
+  hat (`LIMIT ?` immer; mit `sqlite_stat4`, das `PRAGMA optimize` schreibt, auch `thread_id = ?`,
+  sobald er Alternativen abwägt), und bereitet die Anweisung beim nächsten Schritt neu vor, wenn
+  so ein Parameter neu gebunden wird. rusqlite löscht die Bindungen einer zwischengespeicherten
+  Anweisung, also traf das jede Zeile. `THREAD_COUNTS` traf es erst mit dieser Entscheidung:
+  SQLite macht aus dem `EXISTS` einen Join und schätzt dafür `thread_id = ?1` über stat4.
+  `THREAD_RECENT` (`LIMIT ?2`), `THREAD_ROOT_SUBJECT` und `THREAD_SHOWN` traf es schon vorher,
+  nur war der Text kürzer. Debug-Build, Datenbank der kleinen Messung, die 100 Zeilen des
+  größten Posteingangs (154 Mails in ihren Threads), Median aus 30 Läufen: `THREAD_COUNTS` vor
+  0095 0,54 ms, mit 0095 3,55 ms, mit 0095 ohne Neuvorbereiten 0,62 ms; `THREAD_RECENT` 2,28 /
+  3,79 / 0,76 ms; `THREAD_ROOT_SUBJECT` 0,90 / 0,36 ms (vorher / jetzt).
+- **Änderung:** Thread-Id und Limit stehen als `+?1` und `LIMIT +?2` in `THREAD_COUNTS`,
+  `THREAD_RECENT`, `THREAD_ROOT_SUBJECT`, `THREAD_SHOWN` und `THREAD_SHOWN_COUNT`. Das unäre Plus
+  lässt den Planer den Wert nicht ansehen; die Anweisung bleibt vorbereitet, ihr Plan ist der, den
+  die Plantests sehen (dort ohne Werte vorbereitet), und derselbe wie vorher. Die Bedingung und ihr
+  Verhalten bleiben unverändert. `conversation_tests::every_conversation_query_uses_its_index`
+  prüft zusätzlich (`check_prepared_once`), dass die fünf Anweisungen mit neuen Werten nicht neu
+  vorbereitet werden, auf frischer Datenbank, nach `ANALYZE` und nach dem Wiederöffnen; mit dem
+  alten Text schlägt sie fehl.
+- **Gemessen** („Thread-Liste größter Posteingang (100)“, Median in ms; unter Last schwanken die
+  Werte stark, die Desktop-Tests liefen zeitweise nebenher):
+
+  | Messung | vor 0095 | mit 0095 | jetzt |
+  |---|---:|---:|---:|
+  | Debug, 3.000 Mails, allein (3 Läufe) | 5,7–5,8 (einmal 9,1) | 11,6–11,8 | 2,7–2,9 |
+  | Debug, neben `cargo test -p mail-store` (6 Läufe) | 10,2–12,0 | 22,3–24,3 | 3,1–6,6 |
+  | Debug, ganze Engine-Tests neben `cargo test -p mail-store` (2 Läufe) | 61 / 22 | 107 / 148 | 6,2 / 8,0 |
+  | Release, 100.000 Mails | 4,32 | 5,67 | 0,71 |
+
+  Release, 100.000 Mails, weitere Zeilen (vor 0095 / mit 0095 / jetzt): Keyset ab Mitte 3,24 /
+  5,62 / 0,78; vereinter Posteingang 4,19 / 6,28 / 1,48; Gesendet aller Konten 4,65 / 6,75 /
+  1,63; Newsletter (langer Listen-Thread) 4,68 / 8,42 / 1,86; sortierter Posteingang als
+  Konversationen 3,84 / 5,71 / 1,14; vereinter Posteingang als Konversationen 5,20 / 7,30 / 3,72;
+  nur ungelesene 2,38 / 4,31 / 0,83; ungelesene oben 2,35 / 3,66 / 0,81.
+- **Verworfen (gemessen auf derselben Datenbank, für `THREAD_COUNTS`):** Papierkorb und Spam des
+  Kontos einmal je Seite holen und binden statt `NOT EXISTS (… mailbox …)`: 3,12 statt 3,55 ms,
+  solange neu vorbereitet wird; ohne Neuvorbereiten gleich schnell wie die Abfrage der Ordnerrolle
+  (0,61 statt 0,62 ms), der Zugriff auf `mailbox` kostet kaum etwas. Eine Unterabfrage auf
+  `mailbox_role` (`NOT IN (SELECT …)`): 4,47 ms; Ort und Ungelesen in einem Durchgang je Mail
+  (`GROUP BY`): 3,50 ms (beide mit Neuvorbereiten). Nicht gemessen: ein schneller Weg für Threads
+  ohne Mail in Papierkorb oder Spam; schon die Prüfung darauf kostet je Mail einen Indexzugriff.
+- **Offen:** Die Stabilitätsgarantie des Planers (`SQLITE_DBCONFIG_ENABLE_QPSG`) auf allen
+  Verbindungen stellte das Neuvorbereiten überall ab und machte die Pläne im Betrieb gleich denen
+  der Plantests; sie betrifft aber jede Abfrage des Stores und bleibt eine eigene Entscheidung.
+  Weitere Anweisungen mit `LIMIT ?`, die je Zeile laufen (etwa `lists::THREAD_MESSAGES` in
+  `conversations::targets`), trifft dasselbe; nicht gemessen.

@@ -206,12 +206,21 @@ pub(crate) const SUMMARY_MESSAGES: i64 = 200;
 /// plan tests; a test keeps the four equal). `INDEXED BY`: with no unread location at all,
 /// `PRAGMA optimize` leaves the planner thinking that scanning an empty partial index is cheaper
 /// (decision 0029).
+///
+/// `+?1` (and `LIMIT +?2` in [`THREAD_RECENT`]): the unary plus keeps the planner from looking
+/// at the bound value. SQLite marks a parameter whose value it used for the plan (`LIMIT ?`;
+/// with `sqlite_stat4`, which `PRAGMA optimize` writes, also `thread_id = ?` once the `EXISTS`
+/// above makes the statement a join) and prepares the statement again on its next step after
+/// that parameter is bound; rusqlite clears the bindings of a cached statement, so that happened
+/// for every row and was nearly all the cost of the condition (addendum of decision 0095). The
+/// plan stays the one the plan tests see (prepared without values);
+/// `conversation_tests::check_prepared_once` checks that a row's statements are prepared once.
 pub(crate) const THREAD_COUNTS: &str = "
     SELECT count(*),
            coalesce(sum(EXISTS (SELECT 1 FROM message_location u INDEXED BY loc_message
                                 WHERE u.message_id = m.id AND u.seen = 0)), 0),
            max(m.id)
-    FROM message m WHERE m.thread_id = ?1
+    FROM message m WHERE m.thread_id = +?1
       AND EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
                  WHERE v.message_id = m.id
                    AND (v.mailbox_id IS ?2
@@ -219,24 +228,24 @@ pub(crate) const THREAD_COUNTS: &str = "
                                        WHERE b.id = v.mailbox_id AND b.role IN ('trash', 'junk'))))";
 
 /// The newest [`SUMMARY_MESSAGES`] messages of a thread as shown in mailbox `?3`, newest first:
-/// sender, attachments, flagged anywhere.
+/// sender, attachments, flagged anywhere. `+?1`, `+?2`: see [`THREAD_COUNTS`].
 pub(crate) const THREAD_RECENT: &str = "
     SELECT m.from_name, m.from_addr, m.has_attachments,
            EXISTS (SELECT 1 FROM message_location f INDEXED BY loc_message
                    WHERE f.message_id = m.id AND f.flagged = 1)
-    FROM message m WHERE m.thread_id = ?1
+    FROM message m WHERE m.thread_id = +?1
       AND EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
                  WHERE v.message_id = m.id
                    AND (v.mailbox_id IS ?3
                         OR NOT EXISTS (SELECT 1 FROM mailbox b
                                        WHERE b.id = v.mailbox_id AND b.role IN ('trash', 'junk'))))
-    ORDER BY m.id DESC LIMIT ?2";
+    ORDER BY m.id DESC LIMIT +?2";
 
 /// Stage 17 (decision 0049): the subject of a thread's oldest message, which its row shows
 /// without reply and forward prefixes. One probe of `message_thread` (it holds the rowid, which
-/// is the id).
+/// is the id). `+?1`: see [`THREAD_COUNTS`].
 pub(crate) const THREAD_ROOT_SUBJECT: &str = "
-    SELECT subject FROM message INDEXED BY message_thread WHERE thread_id = ?1
+    SELECT subject FROM message INDEXED BY message_thread WHERE thread_id = +?1
     ORDER BY id LIMIT 1";
 
 /// The subject a conversation row shows (stage 17): its thread's oldest message's, else the
