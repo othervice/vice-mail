@@ -71,6 +71,9 @@ pub(crate) const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0032_account_order.sql")),
     // Stage 24: trusted senders (synced) for the sender check (decision 0092).
     M::up(include_str!("../migrations/0033_trusted_sender.sql")),
+    // Stage 27: a draft deleted as a message keeps its row, marked, until the delete is final
+    // (decision 0095).
+    M::up(include_str!("../migrations/0034_deleted_drafts.sql")),
 ];
 
 /// All migrations this build knows.

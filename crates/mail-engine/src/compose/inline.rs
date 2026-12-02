@@ -66,6 +66,8 @@ impl<C: Connector> Compose<C> {
                 "at most {MAX_ATTACHMENTS} attachments and images"
             )));
         }
+        // Stage 27 (decision 0095): an image added to a deleted draft writes on as a new draft.
+        self.revive_if_deleted(&id).await?;
         let identities = self.inner.store.compose_identities(draft.account).await?;
         let domain = draft
             .identity

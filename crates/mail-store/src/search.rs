@@ -22,10 +22,12 @@
 //! The SQL text depends on the filters (lists of ids are written as integer literals: they
 //! come from the database, never from input); values the user typed are always parameters.
 
+use std::collections::HashMap;
+
 use mail_model::search::{RowidRange, TextClause, TextMatch};
 use mail_model::{AccountId, ListCursor, MailboxId, MessageId};
 use rusqlite::types::Value;
-use rusqlite::{Connection, params_from_iter};
+use rusqlite::{Connection, params, params_from_iter};
 
 use crate::StoreError;
 use crate::accounts;
@@ -78,10 +80,9 @@ pub struct StoredHit {
     pub conversation_subject: String,
 }
 
-/// Thread and message count of a hit (decision 0039).
-pub(crate) const HIT_THREAD: &str = "
-    SELECT m.thread_id, (SELECT t.message_count FROM thread t WHERE t.id = m.thread_id)
-    FROM message m WHERE m.id = ?1";
+/// The thread of a hit (decision 0039); its size is the conversation as shown with the hit's
+/// mailbox (`lists::THREAD_SHOWN_COUNT`, stage 27, decision 0095).
+pub(crate) const HIT_THREAD: &str = "SELECT m.thread_id FROM message m WHERE m.id = ?1";
 
 /// A page of [`StoredHit`], newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -553,6 +554,8 @@ pub(crate) fn search(
     ids.truncate(limit);
     let prefer: Vec<MailboxId> = f.mailbox_sets.first().cloned().unwrap_or_default();
     let mut hits = Vec::with_capacity(ids.len());
+    // Several hits of one conversation in one folder count it once.
+    let mut sizes: HashMap<(i64, MailboxId), i64> = HashMap::new();
     for id in &ids {
         if let Some(Entry {
             item,
@@ -560,9 +563,22 @@ pub(crate) fn search(
             body_complete,
         }) = entry(conn, MessageId(*id), &prefer)?
         {
-            let (thread_id, count): (Option<i64>, Option<i64>) =
-                conn.prepare_cached(HIT_THREAD)?
-                    .query_row([*id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let thread_id: Option<i64> = conn
+                .prepare_cached(HIT_THREAD)?
+                .query_row([*id], |r| r.get(0))?;
+            let count = match thread_id {
+                Some(thread) => match sizes.get(&(thread, item.mailbox_id)) {
+                    Some(count) => *count,
+                    None => {
+                        let count: i64 = conn
+                            .prepare_cached(crate::lists::THREAD_SHOWN_COUNT)?
+                            .query_row(params![thread, item.mailbox_id.0, *id], |r| r.get(0))?;
+                        sizes.insert((thread, item.mailbox_id), count);
+                        count
+                    }
+                },
+                None => 1,
+            };
             let conversation_subject =
                 crate::conversations::conversation_subject(conn, thread_id, &item.subject)?;
             hits.push(StoredHit {
@@ -570,7 +586,7 @@ pub(crate) fn search(
                 mailbox_ids,
                 body_complete,
                 thread_id,
-                thread_message_count: u32::try_from(count.unwrap_or(1).max(1)).unwrap_or(u32::MAX),
+                thread_message_count: u32::try_from(count.max(1)).unwrap_or(u32::MAX),
                 conversation_subject,
             });
         }

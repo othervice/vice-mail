@@ -975,7 +975,7 @@ der zweiten Zeile).
 Zeile, auf der Linie (ungelesen der Punkt, beim Überfahren und bei Mehrfachauswahl das Kästchen;
 seit Stufe 22 ohne Mini-Avatar), der Absender, wo die Absender der Gesprächszeile beginnen (13 px, halbfett wenn ungelesen, sonst normal; in jeder Breite so breit
 wie der Name, höchstens ein Drittel), liegt die Mail in einem anderen Ordner als die Zeile, dessen
-Name als Pille (`badge`, 12 px, „Gesendet“, „Posteingang“, „Papierkorb“), dann der Anfang des
+Name als Pille (`badge`, 12 px, „Gesendet“, „Entwürfe“, „Posteingang“), dann der Anfang des
 Textes (13 px; `text-secondary` wenn ungelesen, sonst `text-tertiary`; ohne Vorschau der Betreff);
 Absender, Pille und Text mit 8 px Abstand, der Text nimmt den Rest bis zu Symbolen und Zeit und wird
 erst gekürzt, wenn er nicht mehr passt (Feinschliff 24.11.2026; vorher stand der Absender in der
@@ -983,6 +983,15 @@ breiten Liste in der festen Spalte und kürzte den Text früh). Dann Büroklamme
 ausstehende Änderung und die Zeit (12 px, Tabellenziffern, ungelesen mittel in Primärfarbe).
 Fläche, Auswahl (`selected`), Überfahren (`hover`), Fokusring und Schnellaktionen wie bei jeder
 Zeile, auch in den Karten von Priorität und Bündeln.
+
+**Gelöschtes (Stufe 27, Entscheidung 0095).** Eine Mail, die nur noch im Papierkorb oder im Spam
+liegt, gehört nur dort zum Gespräch; in jeder anderen Ansicht verlässt sie es samt Zahl der Pille,
+Ungelesen und Absendern (wie bei Gmail und Thunderbird). Wird eine Kindzeile gelöscht, verschwindet
+sie also, die Zahl sinkt, und bleibt nur eine Mail, wird das Gespräch zur einzelnen Zeile;
+„Rückgängig“ bringt sie zurück. Ist der gelöschte Entwurf gerade im Composer offen, steht dort oben
+ein ruhiger Hinweis (`Notice` „info“): „Dieser Entwurf wurde gelöscht. Er wird nicht mehr als
+Entwurf aufbewahrt. Schreibst du weiter, wird er als neuer Entwurf gesichert.“ Der Composer bleibt
+offen und bearbeitbar.
 
 **Linie.** 1 px gepunktet in `border-strong` (Punkte wirken leiser als die Farbe), mittig unter der
 Markenspalte (`--ui-tree-line-start`, seit Stufe 22; vorher unter dem Avatar). In der aufgeklappten

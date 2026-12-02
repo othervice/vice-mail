@@ -14,6 +14,19 @@ import { useOtherAccountFolders } from "../organize/transfer";
 /** A folder of the mixed list: the account and folder its rows lie in. */
 const scopeKey = (item: Pick<MessageListItem, "accountId" | "mailboxId">) => `${item.accountId}:${String(item.mailboxId)}`;
 
+/** A folder that gets an action controller of its own. */
+interface Scope {
+  id: string;
+  accountId: string;
+  mailboxId: number;
+}
+
+const scopeOf = (item: Pick<MessageListItem, "accountId" | "mailboxId">): Scope => ({
+  id: scopeKey(item),
+  accountId: item.accountId,
+  mailboxId: item.mailboxId,
+});
+
 interface ScopeControllerProps {
   id: string;
   account: Account;
@@ -80,14 +93,20 @@ interface MixedActionsOptions {
  * controller of its own view, so a row acts with its own account and folder: the same actions,
  * read-only reasons, undo and outbox states as in that folder. Folders stay once seen while the
  * list lives (their pickers and questions outlast their last row).
+ *
+ * Stage 27: a child row of an unfolded conversation (decision 0049) may lie in a folder none of the
+ * rows lies in (the user's draft in Drafts, an answer in Sent). Its folder gets a controller when
+ * an action asks for it; the action runs once that controller is there, never not at all.
  */
 export function useMixedActions({ accounts, list, conversations, items, listKey, platform, snoozeLeaves = false }: MixedActionsOptions) {
   // Filled by the folders' controllers after they render; read when an action runs, never to
   // render (so a mutable map that stays the same object, not state).
   const [registry] = useState(() => new Map<string, FolderActions>());
+  // Stage 27: actions asked for a folder before its controller registered, run when it does.
+  const [waiting] = useState(() => new Map<string, ((actions: FolderActions) => void)[]>());
   const [hiddenBy, setHiddenBy] = useState<ReadonlyMap<string, ReadonlySet<MessageId>>>(new Map());
   const [menu, setMenu] = useState<RowMenuRequest | null>(null);
-  const [scopes, setScopes] = useState<readonly { id: string; accountId: string; mailboxId: number }[]>([]);
+  const [scopes, setScopes] = useState<readonly Scope[]>([]);
   // Every account's folders (no account has the empty id).
   const folders = useOtherAccountFolders("");
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts]);
@@ -95,19 +114,26 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
   const mailboxOf = (item: Pick<MessageListItem, "accountId" | "mailboxId">) => mailboxesOf(item.accountId).find((m) => m.id === item.mailboxId);
 
   const seen = new Set(scopes.map((scope) => scope.id));
-  const added = new Map<string, { id: string; accountId: string; mailboxId: number }>();
+  const added = new Map<string, Scope>();
   for (const item of items) {
     const id = scopeKey(item);
-    if (!seen.has(id) && !added.has(id)) added.set(id, { id, accountId: item.accountId, mailboxId: item.mailboxId });
+    if (!seen.has(id) && !added.has(id)) added.set(id, scopeOf(item));
   }
   if (added.size > 0) setScopes([...scopes, ...added.values()]);
 
   const register = useMemo(
     () => (id: string, actions: FolderActions | null) => {
-      if (actions) registry.set(id, actions);
-      else registry.delete(id);
+      if (!actions) {
+        registry.delete(id);
+        return;
+      }
+      registry.set(id, actions);
+      const queued = waiting.get(id);
+      if (!queued) return;
+      waiting.delete(id);
+      for (const act of queued) act(actions);
     },
-    [registry],
+    [registry, waiting],
   );
   const onHidden = useMemo(
     () => (id: string, ids: ReadonlySet<MessageId>) => {
@@ -122,15 +148,23 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
   );
   const hiddenIds = useMemo(() => new Set([...hiddenBy.values()].flatMap((ids) => [...ids])), [hiddenBy]);
 
-  /** Runs `act` with the folder's actions as they are now (at the click, not at the render). */
-  const withActions = (id: string, act: (actions: FolderActions) => void) => {
-    const actions = registry.get(id);
-    if (actions) act(actions);
+  /**
+   * Runs `act` with the folder's actions as they are now (at the click, not at the render). A
+   * folder without a controller yet (stage 27: a child row's) gets one, and `act` waits for it.
+   */
+  const withActions = (scope: Scope, act: (actions: FolderActions) => void) => {
+    const actions = registry.get(scope.id);
+    if (actions) {
+      act(actions);
+      return;
+    }
+    waiting.set(scope.id, [...(waiting.get(scope.id) ?? []), act]);
+    setScopes((current) => (current.some((known) => known.id === scope.id) ? current : [...current, scope]));
   };
   /** The host of a folder's controller for `childIds`, looked up when an action runs. */
-  const hostOf = (id: string, childIds: ReadonlySet<MessageId>): ActionHost => {
+  const hostOf = (scope: Scope, childIds: ReadonlySet<MessageId>): ActionHost => {
     const host = (act: (host: ActionHost) => void) => {
-      withActions(id, (actions) => {
+      withActions(scope, (actions) => {
         act(actions.controller.hostFor(childIds));
       });
     };
@@ -220,32 +254,34 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
   const renderQuickActions = (item: MessageListItem, _selected: boolean, child: boolean): ReactNode => {
     const ctx = ctxOf([item]);
     if (!ctx) return null;
-    return <QuickActions ids={QUICK_ACTIONS} ctx={ctx} host={hostOf(scopeKey(item), child ? new Set([item.id]) : new Set())} platform={platform} />;
+    return <QuickActions ids={QUICK_ACTIONS} ctx={ctx} host={hostOf(scopeOf(item), child ? new Set([item.id]) : new Set())} platform={platform} />;
   };
 
   /** Stage 24 (decision 0090): what a swipe over a row acts with, like its quick actions. */
   const swipeTarget = (item: MessageListItem, child: boolean): SwipeTarget | null => {
     const ctx = ctxOf([item]);
-    return ctx ? { ctx, host: hostOf(scopeKey(item), child ? new Set([item.id]) : new Set()) } : null;
+    return ctx ? { ctx, host: hostOf(scopeOf(item), child ? new Set([item.id]) : new Set()) } : null;
   };
 
   /** The menu's scopes: the request's messages by account and folder. */
   const menuScopes = (request: RowMenuRequest): MenuScope[] => {
     const groups = new Map<string, MessageListItem[]>();
     for (const item of request.items) groups.set(scopeKey(item), [...(groups.get(scopeKey(item)) ?? []), item]);
-    return [...groups.entries()].flatMap(([id, rows]) => {
+    return [...groups.values()].flatMap((rows) => {
+      const first = rows[0];
       const ctx = ctxOf(rows);
-      if (!ctx) return [];
+      if (!first || !ctx) return [];
+      const folder = scopeOf(first);
       const childIds = new Set(rows.filter((row) => request.childIds.has(row.id)).map((row) => row.id));
       const scope = (act: (scope: MenuScope) => void) => {
-        withActions(id, (actions) => {
+        withActions(folder, (actions) => {
           act(folderMenuScope(actions, ctx, childIds));
         });
       };
       return [
         {
           ctx,
-          host: hostOf(id, childIds),
+          host: hostOf(folder, childIds),
           moveTo: (target) => {
             scope((s) => {
               s.moveTo(target);

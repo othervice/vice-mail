@@ -193,24 +193,44 @@ pub(crate) fn list(
 /// otherwise cost a row lookup per message (18 ms for 7,620 messages, decision 0039).
 pub(crate) const SUMMARY_MESSAGES: i64 = 200;
 
-/// Size, unread messages (unread in at least one mailbox) and newest message of a thread: the
-/// thread's ids from `message_thread` and one probe of `loc_message` each (as in decision 0017).
-/// `INDEXED BY`: with no unread location at all, `PRAGMA optimize` leaves the planner thinking
-/// that scanning an empty partial index is cheaper (decision 0029).
+/// Size, unread messages (unread in at least one mailbox) and newest message of a thread as
+/// shown in mailbox `?2`: the thread's ids from `message_thread` and probes of `loc_message` each
+/// (as in decision 0017).
+///
+/// Stage 27 (decision 0095): a message belongs to its conversation as shown in a mailbox when it
+/// lies in that mailbox or anywhere outside Trash and Junk. Deleted mail and spam leave the
+/// conversation everywhere but in their own folder (like Gmail and Thunderbird); a message
+/// without any location (a move on its way) is not shown either. One probe of `loc_message` per
+/// message and of the mailbox's key per location. The same condition stands in
+/// [`THREAD_RECENT`], `lists::THREAD_SHOWN` and `lists::THREAD_SHOWN_COUNT` (constants for their
+/// plan tests; a test keeps the four equal). `INDEXED BY`: with no unread location at all,
+/// `PRAGMA optimize` leaves the planner thinking that scanning an empty partial index is cheaper
+/// (decision 0029).
 pub(crate) const THREAD_COUNTS: &str = "
     SELECT count(*),
            coalesce(sum(EXISTS (SELECT 1 FROM message_location u INDEXED BY loc_message
                                 WHERE u.message_id = m.id AND u.seen = 0)), 0),
            max(m.id)
-    FROM message m WHERE m.thread_id = ?1";
+    FROM message m WHERE m.thread_id = ?1
+      AND EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
+                 WHERE v.message_id = m.id
+                   AND (v.mailbox_id IS ?2
+                        OR NOT EXISTS (SELECT 1 FROM mailbox b
+                                       WHERE b.id = v.mailbox_id AND b.role IN ('trash', 'junk'))))";
 
-/// The newest [`SUMMARY_MESSAGES`] messages of a thread, newest first: sender, attachments,
-/// flagged anywhere.
+/// The newest [`SUMMARY_MESSAGES`] messages of a thread as shown in mailbox `?3`, newest first:
+/// sender, attachments, flagged anywhere.
 pub(crate) const THREAD_RECENT: &str = "
     SELECT m.from_name, m.from_addr, m.has_attachments,
            EXISTS (SELECT 1 FROM message_location f INDEXED BY loc_message
                    WHERE f.message_id = m.id AND f.flagged = 1)
-    FROM message m WHERE m.thread_id = ?1 ORDER BY m.id DESC LIMIT ?2";
+    FROM message m WHERE m.thread_id = ?1
+      AND EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
+                 WHERE v.message_id = m.id
+                   AND (v.mailbox_id IS ?3
+                        OR NOT EXISTS (SELECT 1 FROM mailbox b
+                                       WHERE b.id = v.mailbox_id AND b.role IN ('trash', 'junk'))))
+    ORDER BY m.id DESC LIMIT ?2";
 
 /// Stage 17 (decision 0049): the subject of a thread's oldest message, which its row shows
 /// without reply and forward prefixes. One probe of `message_thread` (it holds the rowid, which
@@ -247,8 +267,10 @@ pub(crate) const MESSAGE_SUMMARY: &str = "
 
 /// `message` as the row of its conversation `thread`: count and unread messages (unread in at
 /// least one mailbox) over every message of the thread in every mailbox of the account; senders
-/// (oldest first), attachments and flags over its newest [`SUMMARY_MESSAGES`]. The cost grows
-/// with the thread's size (decision 0017: counted when read, not kept).
+/// (oldest first), attachments and flags over its newest [`SUMMARY_MESSAGES`]. Stage 27
+/// (decision 0095): only the messages shown with the row's mailbox ([`THREAD_COUNTS`]), the same
+/// the row unfolds (`lists::thread_view`). The cost grows with the thread's size (decision 0017:
+/// counted when read, not kept).
 pub(crate) fn summarize(
     conn: &Connection,
     message: MessageListItem,
@@ -270,12 +292,15 @@ pub(crate) fn summarize(
     };
     let (count, unread, last, mut recent) = match thread {
         Some(thread) => {
+            let here = message.mailbox_id.0;
             let (count, unread, last): (i64, i64, Option<i64>) = conn
                 .prepare_cached(THREAD_COUNTS)?
-                .query_row([thread], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                .query_row(params![thread, here], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+                })?;
             let recent = conn
                 .prepare_cached(THREAD_RECENT)?
-                .query_map(params![thread, SUMMARY_MESSAGES], recent)?
+                .query_map(params![thread, SUMMARY_MESSAGES, here], recent)?
                 .collect::<Result<Vec<_>, _>>()?;
             (count, unread, last.unwrap_or(message.id.0), recent)
         }

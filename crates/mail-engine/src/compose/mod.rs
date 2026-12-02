@@ -397,6 +397,17 @@ impl<C: Connector> Compose<C> {
     /// Sweeps leftover files, schedules drafts that never reached the server (a crash, an
     /// offline quit) and starts the contact directory's job.
     pub(crate) async fn start(&self) {
+        // Stage 27 (decision 0095): drafts deleted as messages whose delete is final go now
+        // (the undo of the last run is gone); the sweep below removes their files.
+        match self.inner.store.drop_deleted_drafts().await {
+            Ok(dropped) => {
+                for (account, id) in dropped {
+                    tracing::info!(%account, "deleted draft dropped");
+                    self.drafts_changed(account, Vec::new(), vec![id]);
+                }
+            }
+            Err(err) => tracing::warn!(error = %err, "deleted drafts not dropped"),
+        }
         {
             let lock = self.inner.outbox.files_lock();
             let _held = lock.lock().await;
@@ -573,6 +584,7 @@ impl<C: Connector> Compose<C> {
             request_read_receipt: draft.request_receipt,
             follow_up_at: draft.follow_up_at,
             original_kept: draft.kept_original.is_some(),
+            deleted: draft.deleted.is_some(),
             created_at: draft.created_at,
             updated_at: draft.updated_at,
         })
@@ -1399,9 +1411,33 @@ impl<C: Connector> Compose<C> {
 
     // -- editing ---------------------------------------------------------------------------
 
+    /// Stage 27 (decision 0095): writing on a draft that was deleted as a message makes it a new
+    /// draft: a Message-ID of its own (the deleted copy keeps the old one, so the sync never
+    /// merges the two), no copy on the server yet, listed again.
+    async fn revive_if_deleted(&self, id: &DraftId) -> Result<(), CoreError> {
+        let draft = self.stored(id).await?;
+        if draft.deleted.is_none() {
+            return Ok(());
+        }
+        let store = &self.inner.store;
+        let identities = store.identities(draft.account).await?;
+        let sender = match draft.identity {
+            Some(identity) => identities.iter().find(|i| i.id == identity),
+            None => identities.first(),
+        }
+        .map(|i| i.email.clone())
+        .ok_or_else(|| CoreError::Draft(DraftError::NoIdentity("none".into())))?;
+        let message_id = mail_content::new_message_id(&sender, random_bytes());
+        if store.revive_draft(id.clone(), message_id).await? {
+            tracing::info!(account = %draft.account, "deleted draft written on as a new draft");
+        }
+        Ok(())
+    }
+
     /// Saves the composer's fields locally (one transaction) and restarts the server timer.
     pub(crate) async fn save(&self, id: DraftId, update: DraftUpdate) -> Result<Draft, CoreError> {
         let content = content_of(&update)?;
+        self.revive_if_deleted(&id).await?;
         let draft = self.inner.store.save_draft(id.clone(), content).await?;
         self.schedule(id.clone(), self.inner.config.draft_save_delay);
         self.drafts_changed(draft.account, vec![id], Vec::new());
@@ -1447,6 +1483,10 @@ impl<C: Connector> Compose<C> {
             return Err(CoreError::InvalidArgument(format!(
                 "at most {MAX_ATTACHMENTS} attachments"
             )));
+        }
+        // Stage 27 (decision 0095): a file added to a deleted draft writes on as a new draft.
+        if !paths.is_empty() {
+            self.revive_if_deleted(&id).await?;
         }
         let mut list = draft.attachments.clone();
         let mut used: u64 = list.iter().map(|a| a.size).sum();
@@ -1580,6 +1620,7 @@ impl<C: Connector> Compose<C> {
             .filter(|a| a.id != attachment)
             .cloned()
             .collect();
+        self.revive_if_deleted(&id).await?;
         let draft = self
             .inner
             .store
@@ -1635,6 +1676,10 @@ impl<C: Connector> Compose<C> {
         if !account.writes_enabled {
             return Err(CoreError::Action(ActionError::ReadOnly(account.id)));
         }
+        // Stage 27 (decision 0095): a deleted draft sent anyway goes out as a new message (with
+        // the old Message-ID its Sent copy would merge with the deleted copy).
+        self.revive_if_deleted(&id).await?;
+        let draft = self.stored(&id).await?;
         let identities = store.compose_identities(draft.account).await?;
         let sender = build::sender_of(&draft, &identities).ok_or_else(|| {
             CoreError::Draft(DraftError::NoIdentity("choose a sender address".into()))

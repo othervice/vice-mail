@@ -1413,4 +1413,133 @@ Disposition: manual-action/MDN-sent-manually; displayed\r\n\r\n--b1--\r\n"
         bed.settled().await;
         assert!(bed.on_server(uid), "the original is never removed");
     }
+
+    /// Stage 27 (decision 0095): a draft whose copy is deleted from a list of messages leaves the
+    /// list of drafts (the restore offer at the next start); writing on makes it a new draft
+    /// with a Message-ID of its own; a draft left deleted is dropped at the next start once its
+    /// delete is final.
+    #[tokio::test]
+    async fn a_draft_deleted_as_a_message_is_written_on_anew_or_dropped_at_the_next_start() {
+        async fn listed(bed: &Bed) -> Vec<mail_model::DraftId> {
+            bed.core
+                .list_drafts(Some(bed.account))
+                .await
+                .expect("drafts")
+                .into_iter()
+                .map(|d| d.id)
+                .collect()
+        }
+        let server = drafts_server();
+        server.with(|s| {
+            s.mailboxes.insert(
+                "Trash".into(),
+                FakeMailbox {
+                    uid_validity: 901,
+                    uid_next: 1,
+                    modseq: 1,
+                    attributes: vec!["\\Trash".into()],
+                    messages: BTreeMap::new(),
+                    changes: 0,
+                },
+            );
+        });
+        put_draft(
+            &server,
+            7101,
+            foreign_draft("Keep writing", Some("7101@fake.test")),
+        );
+        put_draft(
+            &server,
+            7102,
+            foreign_draft("Gone for good", Some("7102@fake.test")),
+        );
+        let bed = Bed::on(server).await;
+        let kept_copy = bed.synced("Keep writing").await;
+        let gone_copy = bed.synced("Gone for good").await;
+        let kept = bed
+            .core
+            .open_draft_from_message(kept_copy)
+            .await
+            .expect("open");
+        let gone = bed
+            .core
+            .open_draft_from_message(gone_copy)
+            .await
+            .expect("open");
+        assert!(!kept.deleted && !gone.deleted);
+        assert_eq!(listed(&bed).await.len(), 2);
+
+        // Both copies are deleted from the Drafts folder's list (any list does the same).
+        let drafts = bed.drafts_folder().await;
+        bed.core
+            .apply_action(
+                mail_model::MailAction::Delete,
+                [kept_copy, gone_copy]
+                    .into_iter()
+                    .map(|message_id| mail_model::MessageRef {
+                        mailbox_id: drafts,
+                        message_id,
+                    })
+                    .collect(),
+                uuid::Uuid::new_v4().to_string(),
+            )
+            .await
+            .expect("delete");
+        assert!(
+            bed.core
+                .get_draft(kept.id.clone())
+                .await
+                .expect("draft")
+                .deleted
+        );
+        assert!(
+            listed(&bed).await.is_empty(),
+            "nothing to offer at the next start"
+        );
+
+        // Writing on: a new draft, listed again, with a Message-ID of its own.
+        let written = bed
+            .core
+            .save_draft(
+                kept.id.clone(),
+                DraftUpdate {
+                    identity_id: kept.identity_id,
+                    to: kept.to.clone(),
+                    cc: kept.cc.clone(),
+                    bcc: kept.bcc.clone(),
+                    subject: "Keep writing, anew".into(),
+                    format: kept.format,
+                    body_html: kept.body_html.clone(),
+                    body_text: kept.body_text.clone(),
+                    include_quote: kept.include_quote,
+                    quote_position: kept.quote_position,
+                    include_signature: kept.include_signature,
+                    signature_id: None,
+                },
+            )
+            .await
+            .expect("save");
+        assert!(!written.deleted);
+        assert_eq!(written.server, DraftServerState::Pending);
+        let stored = bed
+            .core
+            .store_for_tests()
+            .draft(kept.id.clone())
+            .await
+            .expect("draft")
+            .expect("row");
+        assert_ne!(stored.message_id_header, "7101@fake.test");
+        assert_eq!(listed(&bed).await, std::slice::from_ref(&kept.id));
+
+        // The moves reach the server; the next start drops the draft left deleted.
+        bed.settled().await;
+        let bed = bed.restart().await;
+        assert!(matches!(
+            bed.core.get_draft(gone.id.clone()).await,
+            Err(mail_model::CoreError::Draft(
+                mail_model::DraftError::NotFound(_)
+            ))
+        ));
+        assert_eq!(listed(&bed).await, std::slice::from_ref(&kept.id));
+    }
 }

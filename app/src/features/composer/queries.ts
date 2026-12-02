@@ -9,6 +9,7 @@ import {
   type ComposeIdentity,
   type ComposeSettings,
   type CoreEvent,
+  type DraftId,
   type OutgoingMail,
   type SentCopyMode,
 } from "../../services/ipc";
@@ -20,6 +21,8 @@ export const composeSettingsQueryKey = ["composeSettings"] as const;
 export const sendSettingsQueryKey = (accountId: AccountId) => ["sendSettings", accountId] as const;
 export const outgoingQueryKey = (accountId: AccountId) => ["outgoing", accountId] as const;
 export const draftsQueryKey = ["drafts"] as const;
+/** Stage 27 (decision 0095): whether an open draft was deleted as a message meanwhile. */
+export const draftDeletedQueryKey = (draftId: DraftId) => ["draftDeleted", draftId] as const;
 
 /** Sends per account the outbox view shows (newest first). */
 export const OUTGOING_PAGE_SIZE = 200;
@@ -99,6 +102,21 @@ export function useOutgoing(accounts: readonly Account[]) {
   });
 }
 
+/**
+ * Stage 27 (decision 0095): whether the open draft's copy was deleted from a list of messages
+ * (it then is no longer listed and not saved to the server; writing on makes it a new draft).
+ * Starts with what the composer opened; `draftsChanged` asks the core again.
+ */
+export function useDraftDeleted(draftId: DraftId, initial: boolean): boolean {
+  const query = useQuery({
+    queryKey: draftDeletedQueryKey(draftId),
+    queryFn: () => composeIpc.getDraft(draftId).then((draft) => draft.deleted),
+    initialData: initial,
+    staleTime: Infinity,
+  });
+  return query.data;
+}
+
 /** Local drafts of every account, newest first; `draftsChanged` refreshes them. */
 export function useDrafts() {
   return useQuery({ queryKey: draftsQueryKey, queryFn: () => composeIpc.listDrafts(null) });
@@ -172,6 +190,8 @@ export function handleComposeEvent(queryClient: QueryClient, event: CoreEvent): 
   switch (event.type) {
     case "draftsChanged":
       refreshQuery(queryClient, draftsQueryKey);
+      // Stage 27: deleted as a message, or written on again.
+      for (const id of event.changed) void queryClient.invalidateQueries({ queryKey: draftDeletedQueryKey(id) });
       // Deleted or sent elsewhere (another window): the open composer has nothing left to edit.
       if (store.openDraftId && event.removed.includes(store.openDraftId)) store.close();
       break;

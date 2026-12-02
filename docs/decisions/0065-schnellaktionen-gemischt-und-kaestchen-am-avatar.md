@@ -87,3 +87,13 @@ Seit Stufe 22 (Entscheidung 0072) gibt es keinen Avatar mehr. Punkt und Kästche
 schmalen Markenspalte am Zeilenanfang (16 px nach dem Vorlauf, wie in der Tabelle; beim Überfahren
 das Kästchen an der Stelle des Punkts). Was hier der Ring trug (Punkt 2), trägt jetzt das
 Kontoetikett, das beim Überfahren vor den Schnellaktionen stehen bleibt.
+
+## Nachtrag 02.12.2026 (Stufe 27, Rückmeldung 3)
+
+Punkt 1 kannte nur die Ordner der Zeilen. Eine Kindzeile eines aufgeklappten Gesprächs (0049) liegt
+oft in einem anderen Ordner (der eigene Entwurf in „Entwürfe“, die eigene Antwort in „Gesendet“);
+für ihn gab es keinen Controller, und Mülleimer, Kontextmenü, Wischen und ihr Teil einer Auswahl
+taten in „Alle Posteingänge“ und in Suchergebnissen still nichts. Jetzt bekommt ein solcher Ordner
+seinen Controller, sobald eine Aktion ihn braucht, und die Aktion läuft, sobald er da ist; danach
+bleibt er wie die anderen, solange die Liste lebt. Keine Aktion geht mehr ohne Wirkung oder Hinweis
+verloren. Tests: Vitest `draft-in-conversation.test.tsx`, Desktop `stage27-draft.e2e.mjs`.

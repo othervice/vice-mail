@@ -346,6 +346,50 @@ describe("composer: writing and drafts", () => {
     expect(screen.queryByTestId("composer-original-kept")).toBeNull();
   });
 
+  // Stage 27 (decision 0095): the open draft's copy is deleted from a list of messages.
+  it("says calmly when its draft was deleted from a list, and writing on saves it as a new draft", async () => {
+    const draft = makeDraft({ accountId: ADA.id, subject: "Antwort", bodyText: "Hallo" });
+    const { core, user } = setup({ compose: { drafts: [draft] } });
+    await screen.findByRole("button", { name: "New message" });
+    act(() => {
+      useComposerStore.getState().open({ kind: "draft", draftId: draft.id, draft });
+    });
+    await screen.findByLabelText("Subject");
+    expect(screen.queryByTestId("composer-deleted")).toBeNull();
+    // Deleted meanwhile (the core marks it and says so).
+    core.compose.setDraft(draft.id, { deleted: true });
+    await emitCore({ type: "draftsChanged", accountId: ADA.id, changed: [draft.id], removed: [] });
+    const notice = await screen.findByTestId("composer-deleted");
+    expect(notice.textContent).toContain("This draft was deleted");
+    expect(notice.textContent).toContain("If you keep writing, it is saved as a new draft.");
+    // The composer stays open and editable.
+    const subject = screen.getByLabelText<HTMLInputElement>("Subject");
+    expect(subject.disabled).toBe(false);
+    await user.type(subject, " neu");
+    await user.tab();
+    await waitFor(() => {
+      expect(saves(core).at(-1)?.subject).toBe("Antwort neu");
+    });
+    await emitCore({ type: "draftsChanged", accountId: ADA.id, changed: [draft.id], removed: [] });
+    await waitFor(() => {
+      expect(screen.queryByTestId("composer-deleted")).toBeNull();
+    });
+  });
+
+  it("opens a deleted draft with the notice; the restore offer at the start leaves it out", async () => {
+    const deleted = makeDraft({ accountId: ADA.id, subject: "Gelöscht", deleted: true, updatedAt: 1_700_000_100_000 });
+    const left = makeDraft({ accountId: ADA.id, subject: "Angebot" });
+    setup({ compose: { drafts: [deleted, left], fromMessage: { 41: deleted } } });
+    const offer = await screen.findByTestId("draft-restore");
+    expect(offer.textContent).toContain("1 unsent draft is waiting.");
+    expect(offer.textContent).toContain("Angebot");
+    expect(offer.textContent).not.toContain("Gelöscht");
+    act(() => {
+      useComposerStore.getState().open({ kind: "message", messageId: 41 });
+    });
+    expect((await screen.findByTestId("composer-deleted")).textContent).toContain("This draft was deleted");
+  });
+
   it("rich text: the editor gets the draft's HTML and switching to plain text keeps the words", async () => {
     const rich = makeDraft({ accountId: ADA.id, format: "html", bodyHtml: "<p>Hallo <strong>Grace</strong></p><ul><li>eins</li></ul>" });
     const { user } = setup({ compose: { drafts: [rich] } });

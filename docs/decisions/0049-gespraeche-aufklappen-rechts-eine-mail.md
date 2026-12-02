@@ -143,3 +143,10 @@ Ein Durchgang über die README-Bilder (`docs/images/inbox-light.png`) fand fünf
   `conversation_tests::a_conversation_row_shows_its_oldest_subject_without_prefixes` (Posteingang,
   Ordner, Gesendet, Suche, Abfrageplan), Vitest `conversations.test.tsx` („the subject of a
   conversation row“) und `conversation-tree.test.tsx` („the look“).
+
+## Nachtrag 02.12.2026 (Stufe 27, Entscheidung 0095)
+
+Punkt 2 und „Verworfen: Kinder ohne Papierkorb und Spam“ gelten nicht mehr: Eine Mail, die nur
+noch im Papierkorb oder im Spam liegt, gehört nur dort zum Gespräch. Zahl und Kinder laufen nicht
+auseinander, weil der Kern beide mit derselben Bedingung zählt. Eine gelöschte Kindzeile
+verschwindet also aus dem Gespräch, statt mit „Papierkorb“ stehen zu bleiben.

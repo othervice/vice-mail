@@ -852,6 +852,20 @@ impl<'a> Recorder<'a> {
                     .execute(params![mailbox.0, message.0])
                     .map_err(StoreError::sqlite("remove location"))?;
                 self.touched(mailbox);
+                // Stage 27 (decision 0095): a message deleted (into Trash or Junk, or for good)
+                // takes the draft being written with its Message-ID along.
+                if let (Some(message_id), Some(batch)) =
+                    (source.message_id_header.as_deref(), self.change.batch)
+                    && deletes(self.conn, &payload)?
+                {
+                    crate::compose::mark_deleted(
+                        self.conn,
+                        self.account_row,
+                        message_id,
+                        batch,
+                        &mut self.change,
+                    )?;
+                }
                 Ok(())
             }
             // Stage 21: the folder's messages change at once, like a flag operation's location.
@@ -949,6 +963,28 @@ impl<'a> Recorder<'a> {
         }
         Ok(())
     }
+}
+
+/// The role of a mailbox (`NULL` for the user's own).
+pub(crate) const MAILBOX_ROLE: &str = "SELECT role FROM mailbox WHERE id = ?1";
+
+/// Whether an operation deletes its message: deleted for good, or moved into Trash or Junk.
+fn deletes(conn: &Connection, payload: &OperationPayload) -> Result<bool, StoreError> {
+    Ok(match payload {
+        OperationPayload::Expunge { .. } => true,
+        OperationPayload::Move { target, .. } => {
+            let role: Option<String> = conn
+                .prepare_cached(MAILBOX_ROLE)?
+                .query_row([target.mailbox_id.0], |r| r.get(0))
+                .optional()?
+                .flatten();
+            matches!(
+                MailboxRole::from_db(role.as_deref()),
+                MailboxRole::Trash | MailboxRole::Junk
+            )
+        }
+        _ => false,
+    })
 }
 
 pub(crate) fn account_writes(
@@ -1230,6 +1266,14 @@ pub(crate) fn finish(
                 if let Some(mailbox) = revert(conn, &op)? {
                     touched.insert(mailbox);
                 }
+                // Stage 27 (decision 0095): the copy is back where it was; so is its draft.
+                if let OperationPayload::Move { source, .. } | OperationPayload::Expunge { source } =
+                    &op.payload
+                    && let Some(message_id) = source.message_id_header.as_deref()
+                {
+                    let extra = extra.get_or_insert_with(|| OutboxChange::new(op.account));
+                    crate::compose::restore_deleted(conn, op.batch, Some(message_id), extra)?;
+                }
                 (OperationState::Failed, Some(error.clone()), None, None)
             }
             OperationResult::Conflict { reason, flags } => {
@@ -1447,6 +1491,8 @@ pub(crate) fn undo(
             Step::Inverse(payload) => recorder.record(payload)?,
         }
     }
+    // Stage 27 (decision 0095): drafts the batch deleted are back.
+    crate::compose::restore_deleted(conn, batch, None, &mut recorder.change)?;
     Ok(recorder.change)
 }
 

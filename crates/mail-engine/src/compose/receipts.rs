@@ -45,6 +45,8 @@ impl<C: Connector> Compose<C> {
         if let Some(at) = options.follow_up_at {
             crate::comfort::time::check_ahead(at, self.now())?;
         }
+        // Stage 27 (decision 0095): changing a deleted draft writes on as a new draft.
+        self.revive_if_deleted(&id).await?;
         let draft = self
             .inner
             .store

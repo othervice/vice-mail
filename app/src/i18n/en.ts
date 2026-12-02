@@ -294,6 +294,11 @@ export const en = {
       confirm: "Discard",
       cancel: "Keep editing",
     },
+    // Stage 27 (decision 0095): the open draft's copy was deleted from a list of messages.
+    deleted: {
+      title: "This draft was deleted",
+      body: "It is no longer kept as a draft. If you keep writing, it is saved as a new draft.",
+    },
     // Audit 24.11.2026: a draft of another program that stays in the Drafts folder as it was.
     originalKept: {
       title: "The original draft stays unchanged",
