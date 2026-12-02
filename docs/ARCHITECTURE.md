@@ -738,6 +738,9 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   `dismiss_popup`, `open_inbox_from_popup`, `fit_new_mail_popup`) before it runs; its capability
   `new-mail-popup` grants only `core:event:allow-listen`/`allow-unlisten`; the core's events are
   not emitted to it (`events::hears_core_events`), it only receives `new-mail-popup-changed`.
+  Since stage 27 (0093) a click anywhere on a card's surface calls `read_from_popup` like its
+  "Read" button; clicks that start in a control of the card (Delete, Undo, Close) stay that
+  control's, and a deleted card opens nothing. No new command.
 - The main window comes and goes (stage 21, 0069): with "keep running" (default) closing it
   destroys the window and its web view and the app keeps running; Tauri's exit request when the
   last window is gone (`ExitRequested` without a code) is held back, an exit with a code
@@ -1206,7 +1209,8 @@ used commands of the palette; every change goes as `uiPreferencesChanged` to all
 Shortcuts and text size are synced by the settings sync (one key per platform), the history
 of the palette stays on the device. The layout (reading pane on the right, at the bottom or instead of the list,
 density, sidebar, the sidebar's width and, since stage 18, the list's width beside the reading pane and
-its height above it; since stage 23 (0084) whether the contact panel shows) is stored by
+its height above it; since stage 23 (0084) whether the contact panel shows, switched by the toolbar's
+toggle or, since stage 27 (0093), the panel's own close button) is stored by
 `setWindowLayout` per window kind on the device. The core checks shape
 and limits; which commands exist and which shortcuts are assignable is decided by the UI.
 Until the UI has been switched over, these values are still kept in the marked fallback store
@@ -1229,6 +1233,7 @@ Until the UI has been switched over, these values are still kept in the marked f
 | Decision | Reason | Way back |
 |---|---|---|
 | Notifications and newsletters look quieter than people's mail in every list of an account's inbox and of the unified inbox, rows and table, while categories are on (0089): the category's icon (bell, newspaper) before the sender, sender muted and regular, subject never bold, unread on the dot; people's mail, unsorted mail and important senders stay strong; the bundle row alike; the row's name says the category. The UI adds it to the rows' decoration from `MessageListItem.category` and `getInboxSettings`; a conversation row takes its row message's category, the one the core bundles it by | the user could not tell a single notification from a person's mail; the stage 9 categories only bundled. No new data or command | `useRowCategories` off in `MailView` and `UnifiedInbox`: the rows draw as before |
+| No category chip ("In … · Why here?") in the reading pane while "Sort the inbox" is off or not known yet; the contact panel closes with its own X; a click on the new-mail popup card's surface reads it (0093) | with sorting off nothing else shows a category; the panel's close sits where the eye is; the popup card is one target for the mouse while keyboard and screen readers keep "Read" (no control inside another, the card stays an `article`) | render `CategoryPanel` unconditionally; drop `CloseButton` from the panel; drop the card's `onClick` |
 | Two-finger swipes over list rows from `wheel` events, without a phase API (0090): the first event decides the axis, a quiet moment (140 ms) ends the gesture, the momentum after a release is swallowed; each direction is one of the row's quick actions with the hover bar's context and host; `ui.swipe_actions` synced | both web views deliver trackpad gestures as wheel events only; the engines let a page cancel a gesture only from its first event; the same action path keeps the outbox, undo and read-only rules | remove `swipeTarget` from the views; the setting stays harmless |
 | Motion from the duration tokens only, through `components/motion.ts` (Web Animations API) or token transitions in app.css; leaving rows are copies, the DOM changes at once; off under "reduce motion" (0091) | nothing waits for an animation (selection, keyboard, screen readers see the new state at once), the virtualised list keeps its fixed positions, one place to keep motion consistent and testable (`motion.test.tsx`) | drop `leaveWithMotion`, `glide`, `flip.ts`, `cardMotion.ts` and `useCountMotion`: everything works as before, without motion |
 | "All accounts" covers every visible account in all its views (0087): the unified scope (`unifiedInbox`: all accounts or a group) applies to Later, Flagged, Sent and the other views of that section, shown as one mixed list like the unified inbox; the core lists Sent of all accounts (`listUnifiedSent`, `listUnifiedSentThreads`, `UNION ALL` over each account's Sent folder) | the section's name promised it; each account's Sent and an account chosen in the rail still show that account | the views follow the selected account again (`coversScope` returns false for all but the inbox) |

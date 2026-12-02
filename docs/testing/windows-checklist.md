@@ -754,7 +754,37 @@ Ein Konto mit Schreibzugriff und ein nur lesendes; ein Laptop mit Precision-Touc
 
 ## 28. Kontaktspalte, Popup-Karte, Entwürfe im Gespräch (Stufe 27)
 
-_Folgt mit Stufe 27._
+Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue Mails zeigen als“:
+„Popup von Vice Mail“ (Standard).
+
+**28.1 Klick auf die ganze Popup-Karte (0093)**
+- **Tun:** In einem anderen Programm (z. B. Editor) arbeiten und dir eine Mail schicken. Wenn das
+  Popup unten rechts erscheint, mit der Maus über die Karte fahren: über Betreff und Text, dann
+  über „Lesen“, „Löschen“ und das ×. Einmal auf den Text der Karte klicken (nicht auf einen
+  Knopf). Mit einer zweiten Mail: „Löschen“, dann auf die Zeile „Gelöscht · …“ klicken (nicht auf
+  „Rückgängig“), danach „Rückgängig“ und × ausprobieren. Hell und dunkel, Skalierung 100 % und
+  150 %.
+- **Erwartet:** Beim Erscheinen behält der Editor den Fokus (Tippen geht weiter dorthin). Über der
+  Fläche der Karte die Hand und ein leichter grauer Ton; über einem Knopf der normale Pfeil, der
+  Ton weicht dem Knopf. Schon der erste Klick auf den Text holt Vice Mail nach vorn und zeigt die
+  Mail; das Popup schließt sich. „Löschen“, „Rückgängig“ und × tun nur ihr Eigenes und öffnen
+  keine Mail. Ein Klick auf die gelöschte Zeile tut nichts (keine Hand, kein Ton).
+- **Ergebnis:**
+
+**28.2 X in der Kontaktspalte, Maus, Tastatur, Narrator (0093)**
+- **Tun:** Eine Mail öffnen, sodass rechts die Kontaktspalte steht (sonst über den Knopf ganz
+  rechts in der Werkzeugleiste einblenden). Mit der Maus über das X oben rechts in der Spalte
+  fahren und es anklicken. Spalte wieder einblenden, mit Tab bis zum X gehen und Enter drücken;
+  dabei die Sprachausgabe (Narrator, Strg+Win+Eingabe) an. Vice Mail beenden und neu starten.
+  Hell und dunkel, Skalierung 100 % und 150 %.
+- **Erwartet:** Das X sitzt rechts auf Höhe des Namens, ruhig grau, beim Überfahren grau
+  hinterlegt mit Tooltip „Kontaktspalte ausblenden“; scharf, nicht verschoben bei 150 %. Klick
+  und Enter blenden die Spalte aus, der Knopf in der Werkzeugleiste zeigt sie als ausgeblendet.
+  Nach Enter (und nach dem Mausklick) liegt der Fokus auf dem Knopf „Kontaktspalte“ in der
+  Werkzeugleiste, sein Tooltip „Kontaktspalte einblenden“ erscheint; Narrator sagt beim X
+  „Kontaktspalte ausblenden, Schaltfläche“ und danach den Knopf in der Werkzeugleiste. Nach dem
+  Neustart bleibt die Spalte ausgeblendet.
+- **Ergebnis:**
 
 ## Notizen und „Wartet auf“
 
