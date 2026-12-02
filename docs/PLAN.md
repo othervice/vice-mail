@@ -44,7 +44,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 24 | [Rückmeldungen zu 0.1.4](stages/24-rueckmeldungen-0-1-4.md) | fertig (0.1.5) | Benachrichtigungen in der Liste unterscheiden, Wischen auf dem Trackpad, weiche Bewegungen, Echtheit des Absenders; ergibt 0.1.5 |
 | 25 | Kalender und Kontakte (Auftrag folgt, 0088) | offen | Termine und Adressbuch mit dem Server abgleichen (CalDAV, CardDAV) |
 | 26 | Verschlüsseln und Signieren (Auftrag folgt, 0088) | offen | S/MIME und/oder PGP |
-| 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | in Arbeit | Hinweis „Warum hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X schließen, Entwurf im Gespräch löschen, Popup-Karte ganz anklickbar |
+| 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | fertig (0.1.6) | Hinweis „Warum hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X schließen, Entwurf im Gespräch löschen, Popup-Karte ganz anklickbar |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
@@ -113,6 +113,18 @@ Gilt, wenn der Auftrag lautet, die Stufen nacheinander ohne Begleitung abzuarbei
 - Jede Stufe endet mit grünem `scripts/check.sh` und einem Push.
 
 ## Letzter Lauf
+
+**Lauf vom 02.12.2026 (Version 0.1.6).** Rückmeldungen zu 0.1.5 (Stufe 27): Hinweis „Warum
+hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X, Popup-Karte ganz anklickbar,
+Entwurf im aufgeklappten Gespräch löschen (Ursache in „Alle Posteingänge“; dazu verlassen
+gelöschte Mails ihr Gespräch, 0095). Zwei Subagenten, danach einer für die Geschwindigkeit der
+Gesprächsabfragen (jetzt schneller als vor 0095). Gesamtprüfung: `check.sh` grün (1.726 Rust,
+6.628 Vitest), Server-Tests 1.838, Desktop 51/51, GitHub-CI grün. 0.1.6 als GitHub-Release
+„Latest“ und im Gitea.
+
+**Wartet auf den Menschen (neu):** Update auf 0.1.6; Prüfliste 28 auf Windows.
+
+### Lauf vom 28.11.2026 (0.1.5)
 
 **Lauf vom 28.11.2026 (Version 0.1.5).** Rückmeldungen zu 0.1.4 und gewählte Ideen (Stufe 24):
 Benachrichtigungen und Newsletter in der Liste mit Symbol und ruhiger, Wischen auf dem Trackpad,

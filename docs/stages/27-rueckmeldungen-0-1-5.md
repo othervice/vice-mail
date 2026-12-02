@@ -6,7 +6,7 @@
 wird erst, wenn der Mensch sagt, dass die Liste vollständig ist. (Die Nummern 25 und 26 sind für
 Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
 
-**Stand:** Liste vollständig (02.12.2026: „los“). In Arbeit.
+**Stand:** Fertig am 02.12.2026, veröffentlicht als 0.1.6.
 
 ## Rückmeldungen
 
@@ -66,4 +66,47 @@ Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
 
 ## Ergebnis
 
-Noch offen; die Liste wird gesammelt.
+Erledigt am 02.12.2026, ergibt 0.1.6. Entscheidungen 0093 (Hinweis, Kontaktspalte, Popup-Karte)
+und 0095 (gelöschte Mails und Spam verlassen ihr Gespräch; ändert 0049), Nachtrag zu 0065
+(Aktionen in gemischten Listen auch für Ordner ohne eigene Zeilen). Migration 0034 (gelöschte
+lokale Entwürfe markiert).
+
+- **1:** Bei ausgeschalteter Sortierung kein „In … · Warum hier?“ mehr, im Hauptfenster und in
+  Mail-Fenstern; solange die Einstellung lädt, erscheint nichts.
+- **2:** X oben rechts in der Kontaktspalte, schaltet denselben gemerkten Zustand wie der Knopf der
+  Werkzeugleiste; der Fokus geht dorthin, wenn er in der Spalte war.
+- **3:** Ursache: In „Alle Posteingänge“ (und in Suchergebnissen) hatte ein Ordner ohne eigene
+  Zeilen, etwa „Entwürfe“ mit dem eigenen Entwurf eines aufgeklappten Gesprächs, keinen
+  Aktions-Controller; die Aktion fiel still weg. Behoben für Mülleimer, Kontextmenü, Wischen und
+  Mehrfachauswahl. Dazu (0095): Mails, die nur im Papierkorb oder Spam liegen, gehören außerhalb
+  dieser Ordner nicht mehr zum Gespräch (Zähler im Kern, „Rückgängig“ holt sie zurück); ein
+  gelöschter Entwurf wird beim nächsten Start nicht mehr angeboten, ein offener Editor sagt, dass
+  er gelöscht ist.
+- **4:** Klick auf die freie Fläche der Popup-Karte wirkt wie „Lesen“; Knöpfe behalten ihre
+  Wirkung, eine gelöschte Karte öffnet nichts.
+- Beim Prüfen gefunden und behoben: Die Gesprächsabfragen wurden von SQLite für jede Zeile neu
+  vorbereitet (Grenzwerte und `thread_id` als beachtete Parameter); jetzt einmal vorbereitet,
+  Thread-Liste bei 100.000 Mails im Release-Build 0,71 ms statt 4,32 ms vor 0095 (Nachtrag 0095,
+  Wächtertest). Neue Advisories: RUSTSEC-2026-0620 (curve25519-dalek, nur nightly mit AVX-512,
+  trifft uns nicht, Ausnahme in `deny.toml`) und GHSA-ghv9-86vm-4v8m (cross-spawn in den
+  Entwicklungswerkzeugen, auf 7.1.2 gehoben). Ein neuer Vitest-Fall war für langsame CI-Rechner zu
+  knapp und hat mehr Zeit.
+
+**Geprüft:**
+- `scripts/check.sh` grün auf `0033c2e` (1.726 Rust-Tests, 6.628 Vitest, Clippy für macOS und
+  Windows, Lizenzen, Advisories); GitHub-CI auf `0033c2e` grün auf macOS und Windows.
+- Server-Tests gegen den lokalen Testserver: 1.838 grün (auf `0a1de8b`).
+- Desktop: Gesamtlauf auf `ff22299` 51/51 Spec-Dateien grün; nach der Abfrage-Änderung die
+  Gesprächs-Specs (Suche, Gespräche, Aktionen, Kontextmenü, beide Stufe-27-Specs) 8/8 grün mit neu
+  gebauter Test-App.
+- Release 0.1.6 aus `0033c2e`: Update-Signaturen geprüft, NSIS-Prüfsumme stimmt, App aus dem
+  Disk-Image startet als 0.1.6; GitHub-Release „Latest“ ohne Anmeldung geprüft (Manifest 0.1.6,
+  Prüfsummen, Signaturen), Gitea-Release als Sicherung.
+
+**Ungeprüft:**
+- Alles auf Windows (Prüfliste 28.1, 28.2: Klick auf die Popup-Karte unter `WS_EX_NOACTIVATE`,
+  das X mit Maus, Tastatur und Narrator).
+- Der erste Klick auf die Popup-Karte auf einem echten Mac (aktiviert die App wie „Lesen“; der Test
+  klickt direkt in die Seite).
+
+**Wartet auf:** Test von 0.1.6 auf Mac und Windows.
