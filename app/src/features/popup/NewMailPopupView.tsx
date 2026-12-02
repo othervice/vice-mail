@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useId, useMemo } from "react";
+import { useId, useMemo, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { cx } from "../../components/cx";
@@ -103,6 +103,20 @@ interface CardProps {
   onClose: (card: NewMailCard) => void;
 }
 
+/** The card's own controls: a click on one of them (enabled or not) is never "Read" as well. */
+const CARD_CONTROLS = "button, a[href], input, select, textarea, [role='button']";
+
+/**
+ * Stage 27 (decision 0093): whether a click on the card is a click on its free surface (text,
+ * time, padding) rather than on one of its controls. The control is looked for between the
+ * target and the card, so a control added later counts without a handler of its own.
+ */
+function isCardSurfaceClick(event: MouseEvent<HTMLElement>): boolean {
+  if (event.defaultPrevented || !(event.target instanceof Element)) return false;
+  const control = event.target.closest(CARD_CONTROLS);
+  return control === null || !event.currentTarget.contains(control);
+}
+
 /** The sender's name, else the address, else "Unknown sender"; "New message" when hidden. */
 export function cardTitle(card: NewMailCard, t: (key: "popup.newMessage" | "popup.noSender") => string): string {
   const content = card.content;
@@ -142,11 +156,19 @@ function Card({ card, state, time, fullTime, onRead, onDelete, onUndo, onClose }
   }
 
   return (
+    // Stage 27 (decision 0093): a click anywhere on the card's surface does what "Read" does (not
+    // while Read is busy); its controls keep their own effect only. A pointer convenience: the
+    // card stays an article, not a control, and keyboard and screen readers keep "Read" (no
+    // control inside another). Hand and a light tint on the surface; over a control both give way
+    // to the control's own arrow and hover.
     <article
       aria-labelledby={titleId}
       data-testid="popup-card"
       data-message-id={card.messageId}
-      className="flex px-4 pt-3 pb-3"
+      onClick={(event) => {
+        if (!busy && isCardSurfaceClick(event)) onRead(card);
+      }}
+      className="flex cursor-pointer px-4 pt-3 pb-3 transition-colors [&_button]:cursor-default [&:hover:not(:has(button:hover))]:bg-hover"
     >
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2">

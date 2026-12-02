@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
@@ -216,6 +216,105 @@ describe("the new-mail popup", () => {
       expect(cards()).toHaveLength(1);
     });
     expect(f.calls.find((c) => c.cmd === "read_from_popup")?.args).toEqual({ messageId: 1 });
+  });
+
+  // Stage 27 (decision 0093): the whole card opens the mail; its controls keep their own effect.
+  describe("a click on the card", () => {
+    const reads = (f: Fake) => f.calls.filter((c) => c.cmd === "read_from_popup").map((c) => c.args);
+
+    it("anywhere on its surface does what Read does: text, time, sender, padding", async () => {
+      const f = fake({ cards: [card(1), card(2), card(3), card(4)] });
+      const user = userEvent.setup();
+      renderPopup();
+      await waitFor(() => {
+        expect(cards()).toHaveLength(4);
+      });
+      const byId = (id: number) => {
+        const found = cards().find((c) => c.getAttribute("data-message-id") === String(id));
+        if (!found) throw new Error(`no card ${String(id)}`);
+        return found;
+      };
+      await user.click(within(byId(1)).getByTestId("popup-snippet"));
+      await user.click(within(byId(2)).getByTestId("popup-subject"));
+      await user.click(byId(3).querySelector("time") as HTMLElement);
+      // The card itself (its padding) and the sender's name.
+      await user.click(byId(4));
+      await waitFor(() => {
+        expect(reads(f)).toEqual([{ messageId: 1 }, { messageId: 2 }, { messageId: 3 }, { messageId: 4 }]);
+      });
+      await waitFor(() => {
+        expect(cards()).toHaveLength(0);
+      });
+    });
+
+    it("on Delete, Undo or Close does only that, never Read", async () => {
+      const f = fake({ cards: [card(1), card(2)] });
+      const user = userEvent.setup();
+      renderPopup();
+      const [first] = await screen.findAllByTestId("popup-card");
+      if (!first) throw new Error("no card");
+      await user.click(within(first).getByRole("button", { name: "Delete" }));
+      await screen.findByTestId("popup-deleted");
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => {
+        expect(screen.queryByTestId("popup-deleted")).toBeNull();
+      });
+      // The symbol inside the close button is part of the button.
+      const close = within(screen.getAllByTestId("popup-card")[0] as HTMLElement).getByRole("button", { name: "Close" });
+      await user.click(close.querySelector("svg") ?? close);
+      await waitFor(() => {
+        expect(cards()).toHaveLength(1);
+      });
+      expect(f.calls.map((c) => c.cmd).filter((cmd) => cmd !== "fit_new_mail_popup" && cmd !== "get_new_mail_popup")).toEqual([
+        "delete_from_popup",
+        "undo_popup_delete",
+        "dismiss_popup",
+      ]);
+      expect(reads(f)).toEqual([]);
+    });
+
+    it("on a disabled Delete (read-only account) does nothing", async () => {
+      const f = fake({ cards: [card(1, { writesEnabled: false })] });
+      renderPopup();
+      const remove = await screen.findByRole<HTMLButtonElement>("button", { name: "Delete" });
+      expect(remove.disabled).toBe(true);
+      // Engines do not dispatch a click on a disabled button; one that reached the card would
+      // still start in a control and be ignored.
+      fireEvent.click(remove);
+      // The reason below it is text of the card: it reads.
+      fireEvent.click(screen.getByTestId("popup-read-only"));
+      await waitFor(() => {
+        expect(reads(f)).toEqual([{ messageId: 1 }]);
+      });
+      expect(f.calls.some((c) => c.cmd === "delete_from_popup")).toBe(false);
+    });
+
+    it("on a deleted card opens nothing: only its Undo and Close act", async () => {
+      const f = fake({ cards: [card(1, { deleted: true })] });
+      const user = userEvent.setup();
+      renderPopup();
+      const deleted = await screen.findByTestId("popup-deleted");
+      await user.click(deleted);
+      await user.click(screen.getByTestId("popup-card"));
+      expect(reads(f)).toEqual([]);
+      expect(screen.getByTestId("popup-card").className).not.toContain("cursor-pointer");
+    });
+
+    it("with hidden content reads too, and the card stays an article with Read as the keyboard's way", async () => {
+      const f = fake({ cards: [card(1, { content: null })] });
+      const user = userEvent.setup();
+      renderPopup();
+      const only = await screen.findByTestId("popup-card");
+      // A pointer convenience: no role, no tab stop, no control inside another.
+      expect(screen.getByRole("article", { name: "New message" })).toBe(only);
+      expect(only.hasAttribute("tabindex")).toBe(false);
+      expect(only.querySelector("button button, button a, a button")).toBeNull();
+      expect(only.className).toContain("cursor-pointer");
+      await user.click(within(only).getByTestId("popup-sender"));
+      await waitFor(() => {
+        expect(reads(f)).toEqual([{ messageId: 1 }]);
+      });
+    });
   });
 
   it("Delete shows Deleted with Undo; the card goes after a few seconds", async () => {

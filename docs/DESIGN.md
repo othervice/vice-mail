@@ -1159,6 +1159,12 @@ Tastaturfokus, kein Aktivieren der App beim Erscheinen; der erste Klick trifft d
 - Verborgene Inhalte: „Neue Nachricht“, keine Zeile mit Betreff oder
   Ausschnitt, nur „Lesen“; bei mehreren Konten das Konto.
 - Ein Fehler steht unter den Knöpfen in `danger` („Hat nicht geklappt: …“, `role="alert"`).
+- **Ganze Karte** (Stufe 27, 0093): Ein Klick irgendwo auf die Fläche der Karte (Absender, Zeit,
+  Betreff, Ausschnitt, Konto, Rand) wirkt wie „Lesen“; „Löschen“, Schließen und jedes andere
+  Bedienelement der Karte behalten nur ihre eigene Wirkung, auch gesperrt. Über der Fläche die
+  Hand und ein leichter Ton (`hover`); über einem Knopf weichen beide dessen Pfeil und Hover.
+  Gelöscht (Zeile mit „Rückgängig“) öffnet ein Klick nichts, ohne Hand und Ton. Die Karte bleibt
+  ein `article` ohne Rolle und Tab-Stopp; Tastatur und Bildschirmleser nehmen „Lesen“.
 
 **Mehr als drei.** Unter den Karten eine Zeile „N weitere im Posteingang“ (13 px, Akzent), die
 das Popup schließt und den Posteingang zeigt.
