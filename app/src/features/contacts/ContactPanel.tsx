@@ -186,9 +186,14 @@ function CloseButton({ align }: { align: "name" | "text" }) {
       small
       label={t("contactPanel.hide")}
       onClick={close}
-      // 28 px around a 16 px symbol: centred on the first line (24 px name, 16 px note), its
-      // symbol flush with the panel's right edge of content.
-      className={cx("-me-1.5 shrink-0", align === "name" ? "-my-0.5" : "-my-1.5")}
+      // 28 px around a 16 px symbol: centred on the first line (the name's, or the hint's), its
+      // symbol flush with the right edge of the panel's content.
+      className={cx(
+        "shrink-0 -me-[calc((var(--ui-toolbar-control)-var(--ui-icon-small))/2)]",
+        align === "name"
+          ? "-my-[calc((var(--ui-toolbar-control)-var(--ui-line-height-16))/2)]"
+          : "-my-[calc((var(--ui-toolbar-control)-var(--ui-line-height-12))/2)]",
+      )}
       data-testid="contact-panel-close"
     />
   );
@@ -272,9 +277,10 @@ function PersonDetails({ person, close }: { person: PanelPerson; close: ReactNod
 /**
  * Stage 23, step 3 (decision 0084): the contact panel right of the reading pane (264 px, on the
  * `panel` surface), shown and hidden from the toolbar or (stage 27, decision 0093) its own X,
- * remembered with the window's layout on this device. It shows the other side of the open message: name, address, "Write mail", "All mail"
- * (the `contact:` search of stage 22), the note, the newest mail and the groups. Everything comes
- * from the contacts store of this computer: no pictures, no network (decision 0072).
+ * remembered with the window's layout on this device. It shows the other side of the open
+ * message: name, address, "Write mail", "All mail" (the `contact:` search of stage 22), the note,
+ * the newest mail and the groups. Everything comes from the contacts store of this computer: no
+ * pictures, no network (decision 0072).
  */
 export function ContactPanel() {
   const { t } = useTranslation();
