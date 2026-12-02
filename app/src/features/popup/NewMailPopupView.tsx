@@ -168,7 +168,7 @@ function Card({ card, state, time, fullTime, onRead, onDelete, onUndo, onClose }
       onClick={(event) => {
         if (!busy && isCardSurfaceClick(event)) onRead(card);
       }}
-      className="flex cursor-pointer px-4 pt-3 pb-3 transition-colors [&_button]:cursor-default [&:hover:not(:has(button:hover))]:bg-hover"
+      className="flex cursor-pointer px-4 pt-3 pb-3 transition-colors [&_button]:cursor-default hover:[&:not(:has(button:hover))]:bg-hover"
     >
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex items-center gap-2">
