@@ -154,6 +154,11 @@ export const config = {
     // Stage 24, item 6 (decision 0092): the warning that a sender may not be genuine, trusting and
     // taking trust back. Sets up and removes alice itself and appends three messages to her inbox.
     "./tests/e2e/stage24-sender.e2e.mjs",
+    // Stage 27, items 1, 2 and 4 (decision 0093): no category hint with sorting off, the contact
+    // panel's X, a click on the whole new-mail popup card. Sets up and removes alice itself,
+    // appends one message to her inbox, delivers two (one deleted into the trash) and puts the
+    // inbox settings, the theme, the window size and the hidden contact panel back.
+    "./tests/e2e/stage27-ui.e2e.mjs",
     "./tests/e2e/layouts.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
