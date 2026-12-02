@@ -131,7 +131,9 @@ impl<C: Connector> MailAccess for CoreAccess<C> {
             Some((_, mailboxes)) if readable_in(&mailboxes, &hidden, named) => {}
             _ => return Ok(None),
         }
-        let view = store.thread(id, None).await?;
+        // Stage 27 (decision 0095): the store leaves out members only in Trash or Junk unless
+        // that folder is the named one, as below; the filter stays as the rule of this module.
+        let view = store.thread(id, named).await?;
         // Members only in Trash or Junk are left out before the newest are chosen, and from the
         // total, so neither tells that they exist.
         let shown: Vec<_> = view

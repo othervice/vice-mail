@@ -362,11 +362,46 @@ pub(crate) const MESSAGE_BY_UID: &str =
     "SELECT message_id FROM message_location WHERE mailbox_id = ?1 AND uid = ?2";
 
 pub(crate) const THREAD_OF: &str = "SELECT thread_id FROM message WHERE id = ?1";
+/// Every message of a thread, newest first (what an action on a whole conversation reaches).
 pub(crate) const THREAD_MESSAGES: &str =
     "SELECT id FROM message WHERE thread_id = ?1 ORDER BY id DESC LIMIT ?2";
 
+/// Stage 27 (decision 0095): the messages of a thread shown with mailbox `?3` (the condition of
+/// [`crate::conversations::THREAD_COUNTS`]) and the message `?4` it was opened by, newest first.
+pub(crate) const THREAD_SHOWN: &str = "
+    SELECT m.id FROM message m WHERE m.thread_id = ?1
+      AND (m.id = ?4
+           OR EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
+                      WHERE v.message_id = m.id
+                        AND (v.mailbox_id IS ?3
+                             OR NOT EXISTS (SELECT 1 FROM mailbox b
+                                            WHERE b.id = v.mailbox_id
+                                              AND b.role IN ('trash', 'junk')))))
+    ORDER BY m.id DESC LIMIT ?2";
+
+/// How many messages of a thread [`THREAD_SHOWN`] holds without its limit (`?2` the mailbox,
+/// `?3` the message it was opened by).
+pub(crate) const THREAD_SHOWN_COUNT: &str = "
+    SELECT count(*) FROM message m WHERE m.thread_id = ?1
+      AND (m.id = ?3
+           OR EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message
+                      WHERE v.message_id = m.id
+                        AND (v.mailbox_id IS ?2
+                             OR NOT EXISTS (SELECT 1 FROM mailbox b
+                                            WHERE b.id = v.mailbox_id
+                                              AND b.role IN ('trash', 'junk')))))";
+
+/// The Trash and Junk mailboxes of a message's account (a handful of rows, `mailbox_role`).
+pub(crate) const HIDDEN_MAILBOXES_OF: &str = "
+    SELECT b.id FROM mailbox b
+    WHERE b.account_id = (SELECT m.account_id FROM message m WHERE m.id = ?1)
+      AND b.role IN ('trash', 'junk')";
+
 /// The messages of the thread of `message`, oldest first, at most the newest `max`.
 /// `prefer` picks the location each entry shows (the mailbox the thread was opened from).
+/// Stage 27 (decision 0095): mail in Trash or Junk leaves the conversation except where that
+/// folder is `prefer`; `message` itself is always there. `total` counts the same messages, so it
+/// agrees with the conversation row (`conversations::summarize`).
 pub(crate) fn thread_view(
     conn: &Connection,
     message: MessageId,
@@ -378,31 +413,45 @@ pub(crate) fn thread_view(
         .query_row([message.0], |r| r.get(0))
         .optional()?
         .ok_or_else(|| StoreError::NotFound(format!("message {message}")))?;
+    let here = prefer.map(|m| m.0);
     let (ids, total) = match thread {
         Some(thread) => {
             let mut ids = conn
-                .prepare_cached(THREAD_MESSAGES)?
-                .query_map(params![thread, i64::from(max)], |r| r.get::<_, i64>(0))?
+                .prepare_cached(THREAD_SHOWN)?
+                .query_map(params![thread, i64::from(max), here, message.0], |r| {
+                    r.get::<_, i64>(0)
+                })?
                 .collect::<Result<Vec<_>, _>>()?;
             ids.reverse();
             let total: i64 = conn
-                .prepare_cached(crate::threads::THREAD_COUNTS)?
-                .query_row([thread], |r| r.get(0))
-                .optional()?
-                .unwrap_or(i64::try_from(ids.len()).unwrap_or(i64::MAX));
+                .prepare_cached(THREAD_SHOWN_COUNT)?
+                .query_row(params![thread, here, message.0], |r| r.get(0))?;
             (ids, total)
         }
         None => (vec![message.0], 1),
     };
+    let hidden: Vec<MailboxId> = conn
+        .prepare_cached(HIDDEN_MAILBOXES_OF)?
+        .query_map([message.0], |r| r.get::<_, i64>(0).map(MailboxId))?
+        .collect::<Result<Vec<_>, _>>()?;
     let prefer: Vec<MailboxId> = prefer.into_iter().collect();
     let mut messages = Vec::with_capacity(ids.len());
     for id in ids {
-        if let Some(entry) = entry(conn, MessageId(id), &prefer)? {
-            messages.push(ThreadEntry {
-                message: entry.item,
-                mailbox_ids: entry.mailbox_ids,
-            });
+        let Some(mut found) = entry(conn, MessageId(id), &prefer)? else {
+            continue;
+        };
+        // A message also kept in Trash or Junk shows where it is shown (Gmail labels, copies).
+        if hidden.contains(&found.item.mailbox_id)
+            && !prefer.contains(&found.item.mailbox_id)
+            && let Some(other) = found.mailbox_ids.iter().find(|m| !hidden.contains(m))
+            && let Some(shown) = entry(conn, MessageId(id), &[*other])?
+        {
+            found = shown;
         }
+        messages.push(ThreadEntry {
+            message: found.item,
+            mailbox_ids: found.mailbox_ids,
+        });
     }
     Ok(ThreadView {
         thread_id: thread,

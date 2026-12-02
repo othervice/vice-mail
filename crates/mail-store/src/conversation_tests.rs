@@ -786,13 +786,357 @@ async fn search_hits_know_their_conversation() {
     )
     .await;
     let h2 = id_of(&f.store, "h2@x").await;
-    let (thread, count): (Option<i64>, Option<i64>) = f
+    let thread: Option<i64> = f
         .store
-        .read(move |c| Ok(c.query_row(search::HIT_THREAD, [h2], |r| Ok((r.get(0)?, r.get(1)?)))?))
+        .read(move |c| Ok(c.query_row(search::HIT_THREAD, [h2], |r| r.get(0))?))
         .await
         .expect("hit thread");
     assert!(thread.is_some());
-    assert_eq!(count, Some(2));
+    let hit = hit_of(&f.store, h2).await;
+    assert_eq!(hit.thread_id, thread);
+    assert_eq!(hit.thread_message_count, 2);
+}
+
+/// The search hit of one message.
+async fn hit_of(store: &Store, id: i64) -> crate::StoredHit {
+    let filter = crate::SearchFilter {
+        only: Some(vec![MessageId(id)]),
+        ..crate::SearchFilter::default()
+    };
+    store
+        .search(filter, None, 10)
+        .await
+        .expect("search")
+        .hits
+        .into_iter()
+        .next()
+        .expect("the hit")
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stage 27 (decision 0095): deleted mail and spam leave their conversation
+
+/// The fixture with Drafts, Trash and Junk as well.
+async fn with_trash_and_junk(f: &Fixture) -> (MailboxId, MailboxId, MailboxId) {
+    f.store
+        .sync_mailboxes(
+            f.account,
+            vec![
+                remote("INBOX", &[]),
+                remote("Archive", &["\\Archive"]),
+                remote("Sent", &["\\Sent"]),
+                remote("Drafts", &["\\Drafts"]),
+                remote("Trash", &["\\Trash"]),
+                remote("Junk", &["\\Junk"]),
+            ],
+        )
+        .await
+        .expect("mailboxes");
+    let boxes = f.store.mailboxes(f.account).await.expect("mailboxes");
+    let by_role = |role| {
+        boxes
+            .iter()
+            .find(|m| m.role == role)
+            .map(|m| m.id)
+            .expect("mailbox with role")
+    };
+    let found = (
+        by_role(mail_model::MailboxRole::Drafts),
+        by_role(mail_model::MailboxRole::Trash),
+        by_role(mail_model::MailboxRole::Junk),
+    );
+    for mailbox in [found.0, found.1, found.2] {
+        f.store
+            .reset_mailbox(
+                mailbox,
+                MailboxBaseline {
+                    uid_validity: UV,
+                    uid_next: 1,
+                    highest_modseq: None,
+                },
+            )
+            .await
+            .expect("reset");
+    }
+    found
+}
+
+/// The conversation row of `message` in `mailbox`'s thread list, and what it unfolds.
+async fn row_and_children(
+    store: &Store,
+    mailbox: MailboxId,
+    message: i64,
+) -> (ThreadListItem, mail_model::ThreadView) {
+    let rows = store
+        .list_threads(mailbox, None, 50)
+        .await
+        .expect("thread rows")
+        .items;
+    let row = rows
+        .into_iter()
+        .find(|r| r.message.id.0 == message)
+        .expect("the conversation's row");
+    let children = store
+        .thread(row.message.id, Some(mailbox))
+        .await
+        .expect("children");
+    (row, children)
+}
+
+fn child_ids(view: &mail_model::ThreadView) -> Vec<i64> {
+    view.messages.iter().map(|c| c.message.id.0).collect()
+}
+
+#[tokio::test]
+async fn deleted_mail_and_spam_leave_their_conversation_except_in_their_own_folder() {
+    let f = fixture().await;
+    let (drafts, trash, junk) = with_trash_and_junk(&f).await;
+    store_in(
+        &f,
+        f.inbox,
+        vec![
+            seen(from(header(1, D, Some("t1@x")), "Kim")),
+            seen(from(
+                reply(header(2, D + 300, Some("t3@x")), &["t1@x"]),
+                "Kim",
+            )),
+        ],
+    )
+    .await;
+    // My own answer in Sent, my draft in Drafts: both stay in the conversation.
+    store_in(
+        &f,
+        f.sent,
+        vec![seen(from(
+            reply(header(1, D + 100, Some("t2@x")), &["t1@x"]),
+            "Alice",
+        ))],
+    )
+    .await;
+    store_in(
+        &f,
+        drafts,
+        vec![seen(from(
+            reply(header(1, D + 400, Some("t4@x")), &["t3@x"]),
+            "Alice",
+        ))],
+    )
+    .await;
+    // A deleted draft in Trash and an unread, flagged reply with an attachment in Junk.
+    store_in(
+        &f,
+        trash,
+        vec![seen(from(
+            reply(header(1, D + 500, Some("t5@x")), &["t3@x"]),
+            "Alice",
+        ))],
+    )
+    .await;
+    let mut spam = from(
+        reply(header(1, D + 600, Some("t6@x")), &["t3@x"]),
+        "Mallory",
+    );
+    spam.flags.flagged = true;
+    spam.has_attachments = true;
+    store_in(&f, junk, vec![spam]).await;
+    let [t1, t2, t3, t4, t5, t6] = [
+        id_of(&f.store, "t1@x").await,
+        id_of(&f.store, "t2@x").await,
+        id_of(&f.store, "t3@x").await,
+        id_of(&f.store, "t4@x").await,
+        id_of(&f.store, "t5@x").await,
+        id_of(&f.store, "t6@x").await,
+    ];
+    assert_eq!(
+        thread_of(&f.store, t6).await,
+        thread_of(&f.store, t1).await,
+        "one thread"
+    );
+
+    // The inbox: the row counts what it unfolds, without Trash and Junk.
+    let (row, children) = row_and_children(&f.store, f.inbox, t3).await;
+    assert_eq!(child_ids(&children), [t1, t2, t3, t4]);
+    assert_eq!(row.message_count, 4);
+    assert_eq!(children.total, row.message_count);
+    assert_eq!(
+        row.unread_count, 0,
+        "the unread spam does not make the row unread"
+    );
+    assert!(
+        !row.flagged && !row.has_attachments,
+        "nor flagged, nor with attachments"
+    );
+    assert!(
+        !row.participants
+            .iter()
+            .any(|p| p.email.starts_with("mallory")),
+        "nor names its sender: {:?}",
+        row.participants
+    );
+    assert_eq!(row.last_activity, t4 * 1000, "the newest shown message");
+    // The sorted inbox's rows say the same.
+    let sorted = all_rows(
+        &f.store,
+        InboxMailboxes::Mailbox(f.inbox),
+        InboxListKind::Rows,
+        50,
+    )
+    .await;
+    let sorted_row = sorted.iter().find(|r| r.message.id.0 == t3).expect("row");
+    assert_eq!(sorted_row.message_count, 4);
+
+    // Opened from the trash: its own messages show, spam still not.
+    let (trash_row, in_trash) = row_and_children(&f.store, trash, t5).await;
+    assert_eq!(child_ids(&in_trash), [t1, t2, t3, t4, t5]);
+    assert_eq!(trash_row.message_count, 5);
+    assert_eq!(in_trash.total, 5);
+    assert_eq!(in_trash.messages[4].message.mailbox_id, trash);
+    // And from Junk: the spam, not the deleted draft.
+    let (junk_row, in_junk) = row_and_children(&f.store, junk, t6).await;
+    assert_eq!(child_ids(&in_junk), [t1, t2, t3, t4, t6]);
+    assert_eq!(junk_row.message_count, 5);
+    assert_eq!(junk_row.unread_count, 1);
+
+    // Opened by id alone (a notification, an AI source): the message itself always shows.
+    let by_id = f.store.thread(MessageId(t5), None).await.expect("thread");
+    assert_eq!(child_ids(&by_id), [t1, t2, t3, t4, t5]);
+    assert_eq!(by_id.total, 5);
+    let from_inbox = f.store.thread(MessageId(t3), None).await.expect("thread");
+    assert_eq!(child_ids(&from_inbox), [t1, t2, t3, t4]);
+
+    // Search: a hit counts its conversation as its own folder shows it.
+    assert_eq!(hit_of(&f.store, t3).await.thread_message_count, 4);
+    assert_eq!(hit_of(&f.store, t5).await.thread_message_count, 5);
+}
+
+#[tokio::test]
+async fn a_conversation_left_with_one_message_is_a_single_message_and_comes_back_whole() {
+    let f = fixture().await;
+    let (drafts, trash, _) = with_trash_and_junk(&f).await;
+    store_in(
+        &f,
+        f.inbox,
+        vec![seen(from(header(1, D, Some("q1@x")), "Kim"))],
+    )
+    .await;
+    store_in(
+        &f,
+        drafts,
+        vec![seen(from(
+            reply(header(1, D + 100, Some("q2@x")), &["q1@x"]),
+            "Alice",
+        ))],
+    )
+    .await;
+    let (q1, q2) = (id_of(&f.store, "q1@x").await, id_of(&f.store, "q2@x").await);
+    let (row, children) = row_and_children(&f.store, f.inbox, q1).await;
+    assert_eq!((row.message_count, child_ids(&children)), (2, vec![q1, q2]));
+
+    // The draft is deleted: its location goes at once (the move is on its way) …
+    let deleted = f
+        .store
+        .enqueue_action(
+            mail_model::MailAction::Delete,
+            vec![MessageRef {
+                mailbox_id: drafts,
+                message_id: MessageId(q2),
+            }],
+            "delete-q2".into(),
+        )
+        .await;
+    assert!(
+        matches!(
+            deleted,
+            Err(crate::StoreError::Action(
+                mail_model::ActionError::ReadOnly(_)
+            ))
+        ),
+        "{deleted:?}"
+    );
+    f.store
+        .set_writes_enabled(f.account, true)
+        .await
+        .expect("writes on");
+    let deleted = f
+        .store
+        .enqueue_action(
+            mail_model::MailAction::Delete,
+            vec![MessageRef {
+                mailbox_id: drafts,
+                message_id: MessageId(q2),
+            }],
+            "delete-q2".into(),
+        )
+        .await
+        .expect("delete");
+    let (row, children) = row_and_children(&f.store, f.inbox, q1).await;
+    assert_eq!((row.message_count, child_ids(&children)), (1, vec![q1]));
+    assert_eq!(children.total, 1);
+    // … and once the server moved it, it lies in the trash: still not part of the conversation.
+    let op = deleted.operations[0].id;
+    f.store
+        .finish_operations(vec![(
+            op,
+            crate::OperationResult::Confirmed {
+                flags: None,
+                moved_to: Some((UV, 7)),
+                notice: None,
+            },
+        )])
+        .await
+        .expect("confirm");
+    let (row, children) = row_and_children(&f.store, f.inbox, q1).await;
+    assert_eq!((row.message_count, child_ids(&children)), (1, vec![q1]));
+    let (_, in_trash) = row_and_children(&f.store, trash, q2).await;
+    assert_eq!(child_ids(&in_trash), [q1, q2]);
+
+    // Undo: the move back; once confirmed, the draft is part of the conversation again.
+    let batch = deleted.batch.expect("batch");
+    let undone = f
+        .store
+        .undo_batch(batch, "undo-q2".into())
+        .await
+        .expect("undo");
+    f.store
+        .finish_operations(vec![(
+            undone.operations[0].id,
+            crate::OperationResult::Confirmed {
+                flags: None,
+                moved_to: Some((UV, 8)),
+                notice: None,
+            },
+        )])
+        .await
+        .expect("confirm undo");
+    let (row, children) = row_and_children(&f.store, f.inbox, q1).await;
+    assert_eq!((row.message_count, child_ids(&children)), (2, vec![q1, q2]));
+    assert_eq!(children.messages[1].message.mailbox_id, drafts);
+}
+
+/// The condition "shown in the conversation" stands in four statements (decision 0095): the
+/// same text in each, with its own mailbox parameter.
+#[test]
+fn the_shown_condition_is_the_same_in_every_statement() {
+    let condition = |here: &str| {
+        format!(
+            "EXISTS (SELECT 1 FROM message_location v INDEXED BY loc_message WHERE v.message_id = m.id \
+             AND (v.mailbox_id IS {here} OR NOT EXISTS (SELECT 1 FROM mailbox b \
+             WHERE b.id = v.mailbox_id AND b.role IN ('trash', 'junk'))))"
+        )
+    };
+    let flat = |sql: &str| sql.split_whitespace().collect::<Vec<_>>().join(" ");
+    for (name, sql, here) in [
+        ("THREAD_COUNTS", conversations::THREAD_COUNTS, "?2"),
+        ("THREAD_RECENT", conversations::THREAD_RECENT, "?3"),
+        ("THREAD_SHOWN", crate::lists::THREAD_SHOWN, "?3"),
+        ("THREAD_SHOWN_COUNT", crate::lists::THREAD_SHOWN_COUNT, "?2"),
+    ] {
+        assert!(
+            flat(sql).contains(&flat(&condition(here))),
+            "{name} lacks the condition: {}",
+            flat(sql)
+        );
+    }
 }
 
 /// Stage 17 (decision 0049): a conversation row shows its oldest message's subject without reply
@@ -987,6 +1331,8 @@ fn expected() -> Vec<(String, String, bool, Vec<&'static str>)> {
             vec![
                 "SEARCH m USING COVERING INDEX message_thread (thread_id=?)",
                 "SEARCH u USING INDEX loc_message (message_id=?)",
+                "SEARCH v EXISTS USING COVERING INDEX loc_message (message_id=?)",
+                "SEARCH b USING INTEGER PRIMARY KEY (rowid=?)",
             ],
         ),
         (
@@ -1000,7 +1346,30 @@ fn expected() -> Vec<(String, String, bool, Vec<&'static str>)> {
             vec![
                 "SEARCH m USING INDEX message_thread (thread_id=?)",
                 "SEARCH f USING INDEX loc_message (message_id=?)",
+                "SEARCH v EXISTS USING COVERING INDEX loc_message (message_id=?)",
             ],
+        ),
+        (
+            "shown messages of a thread",
+            crate::lists::THREAD_SHOWN,
+            vec![
+                "SEARCH m USING COVERING INDEX message_thread (thread_id=?)",
+                "SEARCH v USING COVERING INDEX loc_message (message_id=?)",
+                "SEARCH b USING INTEGER PRIMARY KEY (rowid=?)",
+            ],
+        ),
+        (
+            "number of shown messages of a thread",
+            crate::lists::THREAD_SHOWN_COUNT,
+            vec![
+                "SEARCH m USING COVERING INDEX message_thread (thread_id=?)",
+                "SEARCH v USING COVERING INDEX loc_message (message_id=?)",
+            ],
+        ),
+        (
+            "trash and junk of a message's account",
+            crate::lists::HIDDEN_MAILBOXES_OF,
+            vec!["SEARCH m USING INTEGER PRIMARY KEY (rowid=?)"],
         ),
         (
             "summary of a message",
@@ -1025,10 +1394,7 @@ fn expected() -> Vec<(String, String, bool, Vec<&'static str>)> {
         (
             "thread of a hit",
             search::HIT_THREAD,
-            vec![
-                "SEARCH m USING INTEGER PRIMARY KEY (rowid=?)",
-                "SEARCH t USING INTEGER PRIMARY KEY (rowid=?)",
-            ],
+            vec!["SEARCH m USING INTEGER PRIMARY KEY (rowid=?)"],
         ),
     ] {
         out.push((name.to_owned(), sql.to_owned(), false, required));
