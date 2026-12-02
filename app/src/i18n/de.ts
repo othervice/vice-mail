@@ -2779,7 +2779,7 @@ export const de: Translation = {
       saveFailed: "Die Einstellungen des Posteingangs ließen sich nicht speichern.",
       categories: {
         label: "Posteingang sortieren",
-        description: "Personen zuerst, Benachrichtigungen und Newsletter gebündelt, wichtige Absender im Block „Priorität“. Aus: Der Posteingang ist rein zeitlich.",
+        description: "Personen zuerst, Benachrichtigungen und Newsletter gebündelt, wichtige Absender im Block „Priorität“. Aus: Der Posteingang ist rein zeitlich, Mails zeigen keine Einordnung.",
       },
       bundleNotifications: {
         label: "Benachrichtigungen bündeln",
@@ -2796,6 +2796,7 @@ export const de: Translation = {
       loadFailed: "Deine Einordnungen ließen sich nicht laden.",
       deleteFailed: "Die Einordnung ließ sich nicht entfernen.",
       empty: "Noch keine Einordnungen. Über „Warum hier?“ in einer Mail legst du eine an.",
+      emptyUnsorted: "Noch keine Einordnungen. Ist „Posteingang sortieren“ an, legst du über „Warum hier?“ in einer Mail eine an.",
       always: "immer {{category}}",
       important: "wichtig",
       kind: {

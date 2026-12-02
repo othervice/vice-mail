@@ -76,7 +76,7 @@ export function InboxSettings() {
       </SettingsSection>
       {/* Stage 16: the views that show their unread mail first (device setting). */}
       <UnreadFirstSettings />
-      <SenderRules />
+      <SenderRules sorting={current.categories} />
       {/* Stage 16: blocked senders, with "Unblock". */}
       <BlockedSenders />
       {/* Stage 22 (decision 0077): the learning spam filter. */}
@@ -86,7 +86,8 @@ export function InboxSettings() {
   );
 }
 
-function SenderRules() {
+/** `sorting`: "Sort the inbox" is on; off, no message offers "Why here?" (decision 0093). */
+function SenderRules({ sorting }: { sorting: boolean }) {
   const { t } = useTranslation();
   const rules = useSenderRules();
   const remove = useDeleteSenderRule();
@@ -104,7 +105,7 @@ function SenderRules() {
       )}
       {rules.data?.length === 0 && (
         <p className="text-13 text-secondary" data-testid="sender-rules-empty">
-          {t("comfort.senderRules.empty")}
+          {sorting ? t("comfort.senderRules.empty") : t("comfort.senderRules.emptyUnsorted")}
         </p>
       )}
       {rules.data && rules.data.length > 0 && (

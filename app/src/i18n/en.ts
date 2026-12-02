@@ -2794,7 +2794,7 @@ export const en = {
       saveFailed: "The inbox settings could not be saved.",
       categories: {
         label: "Sort the inbox",
-        description: "People first; notifications and newsletters in bundles; important senders in the Priority block. Off: the inbox is purely by date.",
+        description: "People first; notifications and newsletters in bundles; important senders in the Priority block. Off: the inbox is purely by date, and messages show no category.",
       },
       bundleNotifications: {
         label: "Bundle notifications",
@@ -2811,6 +2811,8 @@ export const en = {
       loadFailed: "Your sorting choices could not be loaded.",
       deleteFailed: "The choice could not be removed.",
       empty: "No choices yet. Use “Why here?” in a message to make one.",
+      // Stage 27 (decision 0093): with sorting off a message shows no “Why here?”.
+      emptyUnsorted: "No choices yet. With “Sort the inbox” on, “Why here?” in a message makes one.",
       always: "always {{category}}",
       important: "important",
       kind: {

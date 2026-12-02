@@ -4,7 +4,7 @@ import { APP_COMMAND_IDS, VIEW_COMMANDS } from "../src/features/actions/registry
 import type { InboxPage, MessageCategoryInfo, MessageListItem } from "../src/services/ipc";
 import { useUiStore } from "../src/stores/ui";
 import { inboxSection, SNOOZE_TIMES } from "./support/comfort";
-import { ipcError, makeAccount, makeMessage, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
+import { holdFirstAnswer, ipcError, makeAccount, makeMessage, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
 import { emitCore } from "./support/events";
 import { closeOpenedMessage, renderApp } from "./support/render";
 import { toolbarAction } from "./support/reading";
@@ -496,6 +496,57 @@ describe("why here", () => {
     });
   });
 
+  // Stage 27 (decision 0093): with "Sort the inbox" off no message shows a category.
+  const SORTING_OFF = { categories: false, bundleNotifications: true, bundleNewsletters: true };
+  const SORTING_ON = { ...SORTING_OFF, categories: true };
+
+  it("shows no chip while “Sort the inbox” is off, and shows it again once sorting is on", async () => {
+    const { core, user } = setup([news], { comfort: { categories: { 77: info }, inboxSettings: SORTING_OFF } });
+    const pane = await open(user, "Weekly digest");
+    await within(pane).findByTestId("reading-from");
+    await waitFor(() => {
+      expect(core.callsOf("get_inbox_settings").length).toBeGreaterThan(0);
+    });
+    expect(within(pane).queryByTestId("category-panel")).toBeNull();
+    expect(within(pane).queryByRole("button", { name: "Why here?" })).toBeNull();
+    // Nothing asks for a category nobody sees.
+    expect(core.callsOf("get_message_category")).toEqual([]);
+
+    // Switched on (here, in another window or on another device): `inboxChanged` brings it back.
+    core.comfort.handle("set_inbox_settings", { settings: SORTING_ON });
+    await emitCore({ type: "inboxChanged", accountId: null });
+    expect((await within(pane).findByTestId("category-current")).textContent).toBe("In Newsletters");
+    expect(within(pane).getByRole("button", { name: "Why here?" })).toBeTruthy();
+
+    // And off again: gone without reopening the message.
+    core.comfort.handle("set_inbox_settings", { settings: SORTING_OFF });
+    await emitCore({ type: "inboxChanged", accountId: null });
+    await waitFor(() => {
+      expect(within(pane).queryByTestId("category-panel")).toBeNull();
+    });
+  });
+
+  it("does not flash the chip while the setting is not known yet, nor show it when it cannot be loaded", async () => {
+    const { hold, release } = holdFirstAnswer("get_inbox_settings");
+    const { core, user } = setup([news], { comfort: { categories: { 77: info } }, hold });
+    const pane = await open(user, "Weekly digest");
+    await within(pane).findByTestId("reading-from");
+    expect(within(pane).queryByTestId("category-panel")).toBeNull();
+    expect(core.callsOf("get_message_category")).toEqual([]);
+    release();
+    expect((await within(pane).findByTestId("category-current")).textContent).toBe("In Newsletters");
+  });
+
+  it("shows no chip when the sorting setting cannot be loaded (Settings → Inbox says why)", async () => {
+    const { core, user } = setup([news], { comfort: { categories: { 77: info } }, failures: { get_inbox_settings: ipcError("database") } });
+    const pane = await open(user, "Weekly digest");
+    await within(pane).findByTestId("reading-from");
+    await waitFor(() => {
+      expect(core.callsOf("get_inbox_settings").length).toBeGreaterThan(0);
+    });
+    expect(within(pane).queryByTestId("category-panel")).toBeNull();
+  });
+
   it("a failure to load says what failed, with a way to retry", async () => {
     const { user } = setup([news], { failures: { get_message_category: ipcError("database") } });
     const pane = await open(user, "Weekly digest");
@@ -543,7 +594,14 @@ describe("settings", () => {
     await waitFor(() => {
       expect(core.callsOf("delete_sender_rule")).toEqual([{ id: "00000000-0000-4000-8000-000000000001" }]);
     });
-    expect(await screen.findByTestId("sender-rules-empty")).toBeTruthy();
+    // Stage 27 (decision 0093): with sorting off no message offers "Why here?"; the hint says so.
+    expect((await screen.findByTestId("sender-rules-empty")).textContent).toBe(
+      "No choices yet. With “Sort the inbox” on, “Why here?” in a message makes one.",
+    );
+    await user.click(sorting);
+    await waitFor(() => {
+      expect(screen.getByTestId("sender-rules-empty").textContent).toBe("No choices yet. Use “Why here?” in a message to make one.");
+    });
   });
 
   it("Notifications: categories, quiet hours, hidden content, muted accounts and the counter", async () => {

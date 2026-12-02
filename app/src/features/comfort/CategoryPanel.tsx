@@ -6,7 +6,7 @@ import { ChoiceGroup, type ChoiceOption } from "../../components/ChoiceGroup";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { Switch } from "../../components/Switch";
 import type { CategoryReason, MessageCategory, MessageCategoryInfo, MessageId, SenderKey, SenderKeyKind } from "../../services/ipc";
-import { useMessageCategory, useSetSenderCategory, useSetSenderImportant } from "./queries";
+import { useInboxSettings, useMessageCategory, useSetSenderCategory, useSetSenderImportant } from "./queries";
 
 export const CATEGORIES: readonly MessageCategory[] = ["person", "notification", "newsletter"];
 
@@ -66,8 +66,19 @@ export function useReasonText(): (reason: CategoryReason) => string {
  * corrections: "always as …" for the sender, the list or the domain (applied to every message,
  * in the background), and marking it important (the "Priority" block). Corrections always win
  * over the automatic sorting.
+ *
+ * Stage 27 (decision 0093): only while "Sort the inbox" is on. Off, the inbox shows no category
+ * anywhere, so the reading pane (main window and message windows alike) has no chip either;
+ * while the setting is not known yet (or could not be loaded, which Settings → Inbox shows)
+ * nothing is drawn, so the chip never flashes. `inboxChanged` reloads the setting, so switching
+ * sorting on brings the chip back in every window.
  */
 export function CategoryPanel({ messageId }: { messageId: MessageId }) {
+  const sorting = useInboxSettings().data?.categories === true;
+  return sorting ? <CategoryChip messageId={messageId} /> : null;
+}
+
+function CategoryChip({ messageId }: { messageId: MessageId }) {
   const { t } = useTranslation();
   const info = useMessageCategory(messageId);
   const [open, setOpen] = useState(false);

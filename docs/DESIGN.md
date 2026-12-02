@@ -433,7 +433,10 @@ Fenster). Empfänger und Konto sind eine Zeile „an dich, Ethan Bennett +1“, 
 Kontopunkt und Kontoname; eine abweichende Antwortadresse steht in der Warnfarbe in derselben Zeile.
 Klick oder Enter klappt die vollständige Liste (An, Cc, Bcc, Antwort an, Konto) auf. Die Kategorie
 ist ein kleiner Chip „Noch nicht eingeordnet · Warum hier?“; „Warum hier?“ bleibt ein Button mit
-`aria-expanded`. Der Schalter HTML/Text sitzt klein über dem Text der Mail, nicht in der Leiste.
+`aria-expanded`. Den Chip gibt es nur, solange „Posteingang sortieren“ an ist (Stufe 27, 0093): Aus
+(und solange die Einstellung noch nicht geladen ist) steht er weder im Lesebereich noch im
+Nachrichtenfenster; wieder an, ist er ohne neues Öffnen zurück. Der Schalter HTML/Text sitzt klein
+über dem Text der Mail, nicht in der Leiste.
 
 **Symbolleiste.** Seit Stufe 23 (0084) in der Werkzeugleiste über dem Lesebereich, drei verbundene
 Gruppen (gemeinsamer Rahmen, Knöpfe 34 × 28): Antworten, Allen antworten, Weiterleiten (bei Entwürfen
