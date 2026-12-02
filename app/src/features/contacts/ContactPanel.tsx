@@ -1,7 +1,10 @@
 import { useQueries } from "@tanstack/react-query";
+import { X } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { cx } from "../../components/cx";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { IconButton } from "../../components/IconButton";
 import { contactListIpc, toCoreError, type ContactEntry, type MessageListItem } from "../../services/ipc";
 import { openComposer, useComposerStore } from "../../stores/composer";
 import { useContactPanelStore, type PanelPerson } from "../../stores/contactPanel";
@@ -17,6 +20,8 @@ import { useContact, useContactMessages } from "./queries";
 
 /** The panel's id, for the toolbar's toggle (`aria-controls`). */
 export const CONTACT_PANEL_ID = "contact-panel";
+/** The toolbar's toggle, where the keyboard focus goes when the panel's own X closes it. */
+export const CONTACT_PANEL_TOGGLE_ID = "contact-panel-toggle";
 
 /** Mails the panel lists, newest first (the contacts view shows more). */
 const PANEL_MAILS = 4;
@@ -160,7 +165,36 @@ function Groups({ contact }: { contact: ContactEntry }) {
   );
 }
 
-function PersonDetails({ person }: { person: PanelPerson }) {
+/**
+ * Stage 27 (decision 0093): the panel's own X, top right beside its first line, quiet like the
+ * reading pane's close button. It switches the same remembered layout as the toolbar's toggle.
+ * Focus inside the panel would go with it, so it moves to that toggle (from where the panel comes
+ * back); focus elsewhere stays where it is (a click on macOS does not focus the button).
+ */
+function CloseButton({ align }: { align: "name" | "text" }) {
+  const { t } = useTranslation();
+  const setLayout = useLayoutStore((state) => state.setLayout);
+  const close = () => {
+    const focused = document.activeElement;
+    const lost = focused instanceof Node && document.getElementById(CONTACT_PANEL_ID)?.contains(focused) === true;
+    setLayout({ contactPanel: false });
+    if (lost) document.getElementById(CONTACT_PANEL_TOGGLE_ID)?.focus({ preventScroll: true });
+  };
+  return (
+    <IconButton
+      icon={X}
+      small
+      label={t("contactPanel.hide")}
+      onClick={close}
+      // 28 px around a 16 px symbol: centred on the first line (24 px name, 16 px note), its
+      // symbol flush with the panel's right edge of content.
+      className={cx("-me-1.5 shrink-0", align === "name" ? "-my-0.5" : "-my-1.5")}
+      data-testid="contact-panel-close"
+    />
+  );
+}
+
+function PersonDetails({ person, close }: { person: PanelPerson; close: ReactNode }) {
   const { t } = useTranslation();
   const query = useContact(person.email);
   const showMailView = useUiStore((state) => state.showMailView);
@@ -187,13 +221,16 @@ function PersonDetails({ person }: { person: PanelPerson }) {
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-1">
-        <h2 className="text-16 leading-6 font-bold break-words text-primary select-text" data-testid="contact-panel-name">
-          {name}
-        </h2>
-        <p className="truncate text-12 text-tertiary select-text" title={email} data-testid="contact-panel-email">
-          {email}
-        </p>
+      <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h2 className="text-16 leading-6 font-bold break-words text-primary select-text" data-testid="contact-panel-name">
+            {name}
+          </h2>
+          <p className="truncate text-12 text-tertiary select-text" title={email} data-testid="contact-panel-email">
+            {email}
+          </p>
+        </div>
+        {close}
       </div>
       <div role="group" aria-label={t("contacts.view.actions", { name })} className="flex gap-2">
         <button
@@ -234,8 +271,8 @@ function PersonDetails({ person }: { person: PanelPerson }) {
 
 /**
  * Stage 23, step 3 (decision 0084): the contact panel right of the reading pane (264 px, on the
- * `panel` surface), shown and hidden from the toolbar, remembered with the window's layout on this
- * device. It shows the other side of the open message: name, address, "Write mail", "All mail"
+ * `panel` surface), shown and hidden from the toolbar or (stage 27, decision 0093) its own X,
+ * remembered with the window's layout on this device. It shows the other side of the open message: name, address, "Write mail", "All mail"
  * (the `contact:` search of stage 22), the note, the newest mail and the groups. Everything comes
  * from the contacts store of this computer: no pictures, no network (decision 0072).
  */
@@ -252,11 +289,14 @@ export function ContactPanel() {
       data-testid="contact-panel"
     >
       {person ? (
-        <PersonDetails key={person.email} person={person} />
+        <PersonDetails key={person.email} person={person} close={<CloseButton align="name" />} />
       ) : (
-        <p className="text-12 text-tertiary" data-testid="contact-panel-empty">
-          {t("contactPanel.empty")}
-        </p>
+        <div className="flex items-start gap-2">
+          <p className="min-w-0 flex-1 text-12 text-tertiary" data-testid="contact-panel-empty">
+            {t("contactPanel.empty")}
+          </p>
+          <CloseButton align="text" />
+        </div>
       )}
     </aside>
   );

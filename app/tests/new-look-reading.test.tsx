@@ -213,6 +213,63 @@ describe("the contact panel", () => {
     });
   });
 
+  // Stage 27 (decision 0093): the panel's own X.
+  it("closes with its own X like the toolbar's toggle, stored with the layout; the keyboard focus goes to the toggle", async () => {
+    const { core, user } = setup();
+    await openGrace(user);
+    const panel = await screen.findByRole("complementary", { name: "Contact" });
+    await within(panel).findByRole("heading", { level: 2, name: "Grace Hopper" });
+    const close = within(panel).getByRole("button", { name: "Hide contact panel" });
+    // Top right, in the header row beside the name.
+    expect(close.closest("div")?.contains(within(panel).getByTestId("contact-panel-name"))).toBe(true);
+    expect(close.parentElement?.lastElementChild).toBe(close);
+
+    // From the keyboard: the panel goes, the focus lands on the toolbar's toggle (not lost).
+    act(() => {
+      close.focus();
+    });
+    await user.keyboard("{Enter}");
+    expect(screen.queryByRole("complementary", { name: "Contact" })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Contact panel" });
+    expect(document.activeElement).toBe(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await waitFor(() => {
+      expect(core.ui.layout.contactPanel).toBe(false);
+    });
+
+    // The toggle brings it back; it is the same remembered state.
+    await user.click(toggle);
+    const back = await screen.findByRole("complementary", { name: "Contact" });
+    await waitFor(() => {
+      expect(core.ui.layout.contactPanel).toBe(true);
+    });
+
+    // A click while the focus is elsewhere (macOS does not focus a clicked button) leaves it there.
+    const list = screen.getByRole("listbox", { name: /^Messages in/ });
+    act(() => {
+      list.focus();
+    });
+    const focused = document.activeElement;
+    fireEvent.click(within(back).getByRole("button", { name: "Hide contact panel" }));
+    expect(screen.queryByRole("complementary", { name: "Contact" })).toBeNull();
+    expect(document.activeElement).toBe(focused);
+    await waitFor(() => {
+      expect(core.ui.layout.contactPanel).toBe(false);
+    });
+  });
+
+  it("has the X also while no message is open", async () => {
+    const { core } = setup();
+    const panel = await screen.findByRole("complementary", { name: "Contact" });
+    expect(within(panel).getByTestId("contact-panel-empty")).toBeTruthy();
+    fireEvent.click(within(panel).getByRole("button", { name: "Hide contact panel" }));
+    expect(screen.queryByRole("complementary", { name: "Contact" })).toBeNull();
+    await waitFor(() => {
+      expect(core.ui.layout.contactPanel).toBe(false);
+    });
+    expect(await seriousFindings()).toEqual([]);
+  });
+
   it("names a sender who is no contact by the message and has no room in a narrow window", async () => {
     const { user } = setup();
     const list = await screen.findByRole("listbox", { name: /^Messages in/ });

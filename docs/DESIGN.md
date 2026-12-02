@@ -165,7 +165,12 @@ Lesebereichs.
 „Alle Mails“ (Suche `kontakt:`), Notiz, neueste Mails, Gruppen, alles aus dem Kontaktverzeichnis
 dieses Rechners. Ein- und ausblenden in der Leiste, gespeichert mit dem Layout des Fensters; nur in
 Mailansichten und wo Seitenleiste, Liste (in ihrer Breite), Lesebereich (360 px), Spalte und
-offenes KI-Panel Platz haben. Solange die neue Mail als Karte über dem Lesebereich liegt, tritt sie
+offenes KI-Panel Platz haben. Seit Stufe 27 (0093) schließt auch ein X oben rechts in der Spalte
+(„Kontaktspalte ausblenden“): ein leiser Knopf wie Schließen im Lesebereich (28 px, Symbol 16 px,
+`text-tertiary`, beim Überfahren `hover` und `text-primary`, Tooltip), mittig zur ersten Zeile
+(Name, ohne Mail der Hinweis), das Symbol bündig mit dem rechten Rand des Inhalts. Er schaltet
+denselben gemerkten Zustand wie der Knopf in der Leiste; lag der Tastaturfokus in der Spalte,
+springt er auf diesen Knopf, sonst bleibt er, wo er war. Solange die neue Mail als Karte über dem Lesebereich liegt, tritt sie
 mit ihrem Knopf zur Seite (Nachtrag zu 0086).
 
 ## Benachrichtigungen und Newsletter in der Liste (Stufe 24, Entscheidung 0089)

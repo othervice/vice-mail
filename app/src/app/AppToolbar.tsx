@@ -15,7 +15,7 @@ import { ariaShortcut, formatShortcut, shortcutPlatform } from "../features/acti
 import { AiPanelToggle } from "../features/ai/AiPanel";
 import { useAppInfo } from "../features/app-info/queries";
 import { useWindowDragRegion } from "../features/app-info/useWindowDragRegion";
-import { CONTACT_PANEL_ID, useContactPanelFits } from "../features/contacts/ContactPanel";
+import { CONTACT_PANEL_ID, CONTACT_PANEL_TOGGLE_ID, useContactPanelFits } from "../features/contacts/ContactPanel";
 
 /** The accounts-and-folders column stands next to the content (not folded, the window wide enough). */
 const isDocked = (state: { sidebarExpanded: boolean; sidebarNarrow: boolean }) => state.sidebarExpanded && !state.sidebarNarrow;
@@ -118,6 +118,8 @@ function ContactPanelToggle() {
       onClick={() => {
         setLayout({ contactPanel: !on });
       }}
+      // Stage 27 (decision 0093): the panel's X hands the keyboard focus here.
+      id={CONTACT_PANEL_TOGGLE_ID}
       data-testid="toolbar-contact-panel"
     />
   );
