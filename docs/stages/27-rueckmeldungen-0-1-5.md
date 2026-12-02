@@ -6,7 +6,7 @@
 wird erst, wenn der Mensch sagt, dass die Liste vollständig ist. (Die Nummern 25 und 26 sind für
 Kalender/Kontakte und Verschlüsselung vergeben, 0088.)
 
-**Stand:** Sammeln (seit 30.11.2026). Noch nichts umgesetzt.
+**Stand:** Liste vollständig (02.12.2026: „los“). In Arbeit.
 
 ## Rückmeldungen
 

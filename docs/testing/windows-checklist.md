@@ -752,6 +752,10 @@ Ein Konto mit Schreibzugriff und ein nur lesendes; ein Laptop mit Precision-Touc
   DMARC-Test oder den falschen Namen; der Grund passt zu dem, was im Kopf steht.
 - **Ergebnis:**
 
+## 28. Kontaktspalte, Popup-Karte, Entwürfe im Gespräch (Stufe 27)
+
+_Folgt mit Stufe 27._
+
 ## Notizen und „Wartet auf“
 
 _Platz für alles, was nicht in die Schritte passt._
