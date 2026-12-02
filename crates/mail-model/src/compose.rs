@@ -347,6 +347,11 @@ pub struct Draft {
     /// stored only in part) or which had no Message-ID: that copy stays in the folder unchanged,
     /// and this draft is saved next to it with a Message-ID of its own. The composer says so.
     pub original_kept: bool,
+    /// Stage 27 (decision 0095): its copy was deleted from a list of messages (moved to Trash or
+    /// Junk, or deleted for good). It is no longer listed and not saved to the server; writing
+    /// on (any change, or sending) makes it a new draft with a Message-ID of its own. The
+    /// composer says so.
+    pub deleted: bool,
     /// Unix milliseconds.
     #[specta(type = Number)]
     pub created_at: i64,

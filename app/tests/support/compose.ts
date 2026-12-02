@@ -72,6 +72,7 @@ export function makeDraft(overrides: Partial<Draft> = {}): Draft {
     requestReadReceipt: false,
     followUpAt: null,
     originalKept: false,
+    deleted: false,
     createdAt: 1_700_000_000_000,
     updatedAt: 1_700_000_000_000,
     ...overrides,
@@ -139,6 +140,8 @@ export interface ComposeFakeState {
   readonly settings: ComposeSettings;
   /** Changes a send as the outbox would (the test then emits `outgoingChanged`). */
   setOutgoing: (operationId: number, patch: Partial<OutgoingMail>) => OutgoingMail;
+  /** Changes a draft as the core would (the test then emits `draftsChanged`). */
+  setDraft: (draftId: string, patch: Partial<Draft>) => Draft;
   /** Ids the user discarded. */
   readonly deleted: readonly string[];
   /** Stage 23: files handed over as bytes and not yet taken (by upload id). */
@@ -320,6 +323,8 @@ export function createComposeFake(options: ComposeFakeOptions, deps: Deps) {
           ...update,
           revision: draft.revision + 1,
           server: account?.writesEnabled ? "pending" : "local_only",
+          // Stage 27 (decision 0095): writing on a deleted draft makes it a new one.
+          deleted: false,
           updatedAt: Date.now(),
         });
       }
@@ -339,7 +344,8 @@ export function createComposeFake(options: ComposeFakeOptions, deps: Deps) {
       case "list_drafts": {
         const accountId = args["accountId"] as string | null;
         return [...drafts.values()]
-          .filter((d) => accountId === null || d.accountId === accountId)
+          // Stage 27 (decision 0095): drafts deleted as messages are not listed.
+          .filter((d) => (accountId === null || d.accountId === accountId) && !d.deleted)
           .sort((a, b) => b.updatedAt - a.updatedAt)
           .map(
             (d): DraftSummary => ({
@@ -628,6 +634,13 @@ export function createComposeFake(options: ComposeFakeOptions, deps: Deps) {
     },
     get settings() {
       return settings;
+    },
+    setDraft: (draftId, patch) => {
+      const draft = drafts.get(draftId);
+      if (!draft) throw new Error(`no draft ${draftId}`);
+      const next = { ...draft, ...patch };
+      drafts.set(draftId, next);
+      return next;
     },
     setOutgoing: (operationId, patch) => {
       const mail = outgoing.find((m) => m.operationId === operationId);

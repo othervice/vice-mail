@@ -924,6 +924,297 @@ async fn signatures_and_the_sent_copy_mode_are_stored() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Stage 27 (decision 0095): a draft deleted as a message
+
+/// `writable()` with a Trash folder, Drafts and Trash ready for messages.
+async fn with_trash() -> (Fixture, mail_model::MailboxId, mail_model::MailboxId) {
+    let f = writable().await;
+    f.store
+        .sync_mailboxes(
+            f.account,
+            vec![
+                crate::test_support::remote("INBOX", &[]),
+                crate::test_support::remote("Archive", &["\\Archive"]),
+                crate::test_support::remote("Sent", &["\\Sent"]),
+                crate::test_support::remote("Drafts", &["\\Drafts"]),
+                crate::test_support::remote("Trash", &["\\Trash"]),
+            ],
+        )
+        .await
+        .expect("trash folder");
+    let boxes = f.store.mailboxes(f.account).await.expect("mailboxes");
+    let role = |r| {
+        boxes
+            .iter()
+            .find(|m| m.role == r)
+            .map(|m| m.id)
+            .expect("role")
+    };
+    let (drafts, trash) = (role(MailboxRole::Drafts), role(MailboxRole::Trash));
+    for mailbox in [drafts, trash] {
+        f.store
+            .reset_mailbox(
+                mailbox,
+                crate::MailboxBaseline {
+                    uid_validity: UV,
+                    uid_next: 1,
+                    highest_modseq: None,
+                },
+            )
+            .await
+            .expect("reset");
+    }
+    (f, drafts, trash)
+}
+
+/// The draft's copy as the sync stores it in Drafts (uid `uid`).
+async fn copy_in(
+    f: &Fixture,
+    drafts: mail_model::MailboxId,
+    draft: &crate::StoredDraft,
+    uid: u32,
+) -> MessageId {
+    let mut h = header(uid, D + i64::from(uid), Some(&draft.message_id_header));
+    h.flags.draft = true;
+    f.store
+        .store_headers(drafts, UV, vec![h], None)
+        .await
+        .expect("copy");
+    let id = draft.message_id_header.clone();
+    let account = f.account;
+    f.store
+        .read(move |c| {
+            Ok(c.query_row(
+                compose::MESSAGES_WITH_MSGID,
+                rusqlite::params![crate::accounts::row_id(c, account)?, id],
+                |r| r.get::<_, i64>(0),
+            )?)
+        })
+        .await
+        .map(MessageId)
+        .expect("message")
+}
+
+async fn delete_copy(
+    f: &Fixture,
+    drafts: mail_model::MailboxId,
+    message: MessageId,
+    request: &str,
+) -> crate::OutboxChange {
+    f.store
+        .enqueue_action(
+            mail_model::MailAction::Delete,
+            vec![mail_model::MessageRef {
+                mailbox_id: drafts,
+                message_id: message,
+            }],
+            request.into(),
+        )
+        .await
+        .expect("delete")
+}
+
+async fn listed(f: &Fixture) -> Vec<DraftId> {
+    f.store
+        .drafts(f.account, 50)
+        .await
+        .expect("drafts")
+        .into_iter()
+        .map(|d| d.id)
+        .collect()
+}
+
+#[tokio::test]
+async fn a_draft_deleted_as_a_message_waits_marked_until_undone_or_final() {
+    let (f, drafts, _trash) = with_trash().await;
+    let draft = new_draft(&f, 41).await;
+    let copy = copy_in(&f, drafts, &draft, 1).await;
+    // A save to the server is queued when the copy is deleted (an edit, then the delete).
+    let save = f
+        .store
+        .enqueue_draft_save(draft.id.clone(), "save-41".into())
+        .await
+        .expect("save")
+        .expect("queued");
+    let append = save.operations[0].id;
+    assert_eq!(listed(&f).await, std::slice::from_ref(&draft.id));
+
+    // Deleted from a list (any list: the store sees the move into Trash).
+    let deleted = delete_copy(&f, drafts, copy, "delete-41").await;
+    let batch = deleted.batch.expect("batch");
+    assert!(
+        deleted.drafts.contains(&draft.id),
+        "the composer hears of it"
+    );
+    assert!(
+        deleted.removed.contains(&append),
+        "its queued save would bring it back"
+    );
+    let marked = f
+        .store
+        .draft(draft.id.clone())
+        .await
+        .expect("draft")
+        .expect("row");
+    assert_eq!(marked.deleted, Some(batch));
+    assert_eq!(marked.body_html, draft.body_html, "nothing written is lost");
+    assert!(listed(&f).await.is_empty(), "no restore offer, no list");
+    assert!(f.store.drafts_to_save().await.expect("to save").is_empty());
+    assert!(
+        f.store
+            .enqueue_draft_save(draft.id.clone(), "save-41b".into())
+            .await
+            .expect("save")
+            .is_none(),
+        "not saved to the server again"
+    );
+
+    // Undo: listed again, as it was.
+    let undone = f
+        .store
+        .undo_batch(batch, "undo-41".into())
+        .await
+        .expect("undo");
+    assert!(undone.drafts.contains(&draft.id));
+    assert_eq!(
+        f.store
+            .draft(draft.id.clone())
+            .await
+            .expect("draft")
+            .expect("row")
+            .deleted,
+        None
+    );
+    assert_eq!(listed(&f).await, std::slice::from_ref(&draft.id));
+
+    // Deleted again: kept while the move is on its way, dropped once it is final.
+    let deleted = delete_copy(&f, drafts, copy, "delete-41c").await;
+    assert!(
+        f.store
+            .drop_deleted_drafts()
+            .await
+            .expect("drop")
+            .is_empty(),
+        "still pending"
+    );
+    f.store
+        .finish_operations(vec![(
+            deleted.operations[0].id,
+            OperationResult::Confirmed {
+                flags: None,
+                moved_to: Some((UV, 5)),
+                notice: None,
+            },
+        )])
+        .await
+        .expect("confirm");
+    assert_eq!(
+        f.store.drop_deleted_drafts().await.expect("drop"),
+        [(f.account, draft.id.clone())]
+    );
+    assert!(
+        f.store
+            .draft(draft.id.clone())
+            .await
+            .expect("draft")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_failed_delete_brings_the_draft_back_and_writing_on_makes_a_new_draft() {
+    let (f, drafts, _trash) = with_trash().await;
+    let failing = new_draft(&f, 42).await;
+    let failing_copy = copy_in(&f, drafts, &failing, 1).await;
+    let written = new_draft(&f, 43).await;
+    let written_copy = copy_in(&f, drafts, &written, 2).await;
+    // One action deletes both.
+    let deleted = f
+        .store
+        .enqueue_action(
+            mail_model::MailAction::Delete,
+            vec![
+                mail_model::MessageRef {
+                    mailbox_id: drafts,
+                    message_id: failing_copy,
+                },
+                mail_model::MessageRef {
+                    mailbox_id: drafts,
+                    message_id: written_copy,
+                },
+            ],
+            "delete-both".into(),
+        )
+        .await
+        .expect("delete");
+    assert!(listed(&f).await.is_empty());
+    // The server refuses one move: that copy is back in Drafts, and so is its draft alone.
+    let refused = deleted
+        .operations
+        .iter()
+        .find(|op| {
+            op.payload
+                .source()
+                .is_some_and(|s| s.message_id == failing_copy)
+        })
+        .expect("its move")
+        .id;
+    let error = IpcError {
+        code: ErrorCode::ServerRejected,
+        message: "refused".into(),
+        detail: None,
+    };
+    let failed = f
+        .store
+        .finish_operations(vec![(refused, OperationResult::Failed { error })])
+        .await
+        .expect("fail")
+        .expect("changed");
+    assert!(failed.drafts.contains(&failing.id));
+    assert_eq!(listed(&f).await, std::slice::from_ref(&failing.id));
+
+    // The other is written on: a new draft with a Message-ID of its own, no copy on the server.
+    assert!(
+        f.store
+            .revive_draft(written.id.clone(), "new-43@example.org".into())
+            .await
+            .expect("revive")
+    );
+    let revived = f
+        .store
+        .draft(written.id.clone())
+        .await
+        .expect("draft")
+        .expect("row");
+    assert_eq!(revived.deleted, None);
+    assert_eq!(revived.message_id_header, "new-43@example.org");
+    assert_eq!((revived.server_copy, revived.server_revision), (None, None));
+    assert_eq!(revived.subject, written.subject);
+    assert!(listed(&f).await.contains(&written.id));
+    // Not deleted (any more): nothing to revive.
+    assert!(
+        !f.store
+            .revive_draft(written.id.clone(), "other@example.org".into())
+            .await
+            .expect("revive")
+    );
+    // Undoing the delete now leaves the new draft alone.
+    let undone = f
+        .store
+        .undo_batch(deleted.batch.expect("batch"), "undo-both".into())
+        .await
+        .expect("undo");
+    assert!(!undone.drafts.contains(&written.id));
+    let kept = f
+        .store
+        .draft(written.id.clone())
+        .await
+        .expect("draft")
+        .expect("row");
+    assert_eq!(kept.message_id_header, "new-43@example.org");
+}
+
+// ---------------------------------------------------------------------------------------------
 // Query plans
 
 fn plan(conn: &Connection, sql: &str) -> Vec<String> {
@@ -978,6 +1269,49 @@ fn expected() -> Vec<(
             compose::DRAFTS_TO_SAVE.to_owned(),
             vec!["SCAN draft"],
             Some("draft"),
+        ),
+        // Stage 27 (decision 0095).
+        (
+            "drafts being written with a Message-ID",
+            compose::LIVE_DRAFTS_WITH_MSGID.to_owned(),
+            vec!["SEARCH draft USING INDEX draft_msgid (account_id=? AND message_id_hdr=?)"],
+            None,
+        ),
+        (
+            "mark a draft deleted",
+            compose::MARK_DRAFT_DELETED.to_owned(),
+            vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        (
+            "drafts a batch deleted",
+            compose::DRAFTS_DELETED_IN.to_owned(),
+            vec!["SCAN draft"],
+            Some("draft"),
+        ),
+        (
+            "take the mark off",
+            compose::UNMARK_DRAFT.to_owned(),
+            vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        (
+            "deleted drafts whose delete is final",
+            compose::DELETED_DRAFTS_DONE.to_owned(),
+            vec!["SCAN d", "SEARCH o USING INDEX operation_batch (batch=?)"],
+            Some("d"),
+        ),
+        (
+            "write on a deleted draft",
+            compose::REVIVE_DRAFT.to_owned(),
+            vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        (
+            "role of a mailbox",
+            crate::outbox::MAILBOX_ROLE.to_owned(),
+            vec!["SEARCH mailbox USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
         ),
         (
             "update a draft",

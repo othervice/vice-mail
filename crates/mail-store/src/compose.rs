@@ -13,7 +13,7 @@
 //!   (reply) or `$Forwarded` (forward) on the original's locations; the draft row goes.
 
 use mail_model::{
-    AccountId, ActionError, ActionKind, Address, AppendSource, ComposeFormat, DraftError,
+    AccountId, ActionError, ActionKind, Address, AppendSource, BatchId, ComposeFormat, DraftError,
     DraftFile, DraftId, DraftKind, DraftState, ErrorCode, Flag, IdentityId, MailAction, MailboxId,
     MailboxRole, MessageId, MessageRef, OperationId, OperationNotice, OperationPayload,
     OperationState, QuotePosition, SendJob, SendPhase, ServerCopy, TargetMailbox, UidValidity,
@@ -52,7 +52,7 @@ macro_rules! select_drafts {
                              WHERE o.draft_id = d.id AND o.kind = 'append'
                                AND o.state IN ('queued', 'in_flight')),
                     d.signature_uuid, d.archive_original, d.request_receipt, d.kept_original,
-                    d.follow_up_at
+                    d.follow_up_at, d.deleted_batch
              FROM draft d ",
             $rest
         )
@@ -68,15 +68,51 @@ pub(crate) const DRAFT_BY_MESSAGE_ID: &str =
 pub(crate) const DRAFT_BY_KEPT_ORIGINAL: &str =
     select_drafts!("WHERE d.account_id = ?1 AND d.kept_original = ?2 ORDER BY d.id LIMIT 1");
 
-/// The account's drafts, newest change first (`draft_account`, read backwards).
-pub(crate) const DRAFTS_OF_ACCOUNT: &str =
-    select_drafts!("WHERE d.account_id = ?1 ORDER BY d.updated_at DESC LIMIT ?2");
+/// The account's drafts, newest change first (`draft_account`, read backwards). Stage 27
+/// (decision 0095): without the drafts deleted as messages.
+pub(crate) const DRAFTS_OF_ACCOUNT: &str = select_drafts!(
+    "WHERE d.account_id = ?1 AND d.deleted_batch IS NULL ORDER BY d.updated_at DESC LIMIT ?2"
+);
 
-/// Drafts whose newest revision is not on the server yet. A scan: the table holds only the
-/// drafts that are open on this device (a few), never mail.
+/// Drafts whose newest revision is not on the server yet (a deleted one stays off it). A scan:
+/// the table holds only the drafts that are open on this device (a few), never mail.
 pub(crate) const DRAFTS_TO_SAVE: &str = "
     SELECT uuid FROM draft
-    WHERE state = 'editing' AND (server_revision IS NULL OR server_revision < revision)";
+    WHERE state = 'editing' AND deleted_batch IS NULL
+      AND (server_revision IS NULL OR server_revision < revision)";
+
+/// Stage 27 (decision 0095): the account's drafts being written with this Message-ID, not
+/// deleted yet (`draft_msgid`).
+pub(crate) const LIVE_DRAFTS_WITH_MSGID: &str = "
+    SELECT id, uuid FROM draft
+    WHERE account_id = ?1 AND message_id_hdr = ?2 AND state = 'editing'
+      AND deleted_batch IS NULL";
+
+pub(crate) const MARK_DRAFT_DELETED: &str = "UPDATE draft SET deleted_batch = ?2 WHERE id = ?1";
+
+/// Drafts deleted by a batch, all of them (`?2` NULL) or those with a Message-ID. A scan, like
+/// [`DRAFTS_TO_SAVE`].
+pub(crate) const DRAFTS_DELETED_IN: &str = "
+    SELECT id, uuid FROM draft
+    WHERE deleted_batch = ?1 AND (?2 IS NULL OR message_id_hdr = ?2)";
+
+pub(crate) const UNMARK_DRAFT: &str = "UPDATE draft SET deleted_batch = NULL WHERE id = ?1";
+
+/// Deleted drafts whose delete is final: no operation of its batch is queued or in flight any
+/// more (`operation_batch`). A scan of the device's drafts.
+pub(crate) const DELETED_DRAFTS_DONE: &str = "
+    SELECT d.id, d.uuid, (SELECT a.uuid FROM account a WHERE a.id = d.account_id) FROM draft d
+    WHERE d.deleted_batch IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM operation o
+                      WHERE o.batch = d.deleted_batch AND o.state IN ('queued', 'in_flight'))";
+
+/// A deleted draft written on: a new Message-ID, no copy on the server, not deleted any more.
+pub(crate) const REVIVE_DRAFT: &str = "
+    UPDATE draft
+    SET deleted_batch = NULL, message_id_hdr = ?2, server_revision = NULL,
+        server_mailbox_id = NULL, server_mailbox = NULL, server_uidvalidity = NULL,
+        server_uid = NULL, updated_at = ?3
+    WHERE id = ?1 AND deleted_batch IS NOT NULL AND state = 'editing'";
 
 pub(crate) const INSERT_DRAFT: &str = "
     INSERT INTO draft (uuid, account_id, identity_id, kind, message_id_hdr, original_message_id,
@@ -230,6 +266,7 @@ fn draft_from_row(r: &Row<'_>) -> rusqlite::Result<StoredDraft> {
         request_receipt: r.get(37)?,
         kept_original: r.get(38)?,
         follow_up_at: r.get(39)?,
+        deleted: r.get::<_, Option<i64>>(40)?.map(BatchId),
     })
 }
 
@@ -481,6 +518,102 @@ fn cancel_appends(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Stage 27 (decision 0095): drafts deleted as messages
+
+/// The message with this Message-ID left for Trash or Junk, or for good, in `batch`: the
+/// account's draft being written with it is deleted too. Its row stays, marked, so undoing the
+/// batch brings it back as it was; its queued saves to the server go (they would put it back in
+/// Drafts).
+pub(crate) fn mark_deleted(
+    conn: &Connection,
+    account_row: i64,
+    message_id_header: &str,
+    batch: BatchId,
+    change: &mut OutboxChange,
+) -> Result<(), StoreError> {
+    let drafts = conn
+        .prepare_cached(LIVE_DRAFTS_WITH_MSGID)?
+        .query_map(params![account_row, message_id_header], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (row, uuid) in drafts {
+        conn.prepare_cached(MARK_DRAFT_DELETED)?
+            .execute(params![row, batch.0])
+            .map_err(StoreError::sqlite("mark draft deleted"))?;
+        cancel_appends(conn, row, change)?;
+        if let Some(id) = DraftId::parse(&uuid) {
+            change.draft_changed(&id);
+        }
+    }
+    Ok(())
+}
+
+/// Takes the mark off the drafts `batch` deleted (`message_id_header`: only that one's): the
+/// batch was undone, or its move failed and the copy is back in Drafts.
+pub(crate) fn restore_deleted(
+    conn: &Connection,
+    batch: BatchId,
+    message_id_header: Option<&str>,
+    change: &mut OutboxChange,
+) -> Result<(), StoreError> {
+    let drafts = conn
+        .prepare_cached(DRAFTS_DELETED_IN)?
+        .query_map(params![batch.0, message_id_header], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    for (row, uuid) in drafts {
+        conn.prepare_cached(UNMARK_DRAFT)?
+            .execute([row])
+            .map_err(StoreError::sqlite("restore deleted draft"))?;
+        if let Some(id) = DraftId::parse(&uuid) {
+            change.draft_changed(&id);
+        }
+    }
+    Ok(())
+}
+
+/// See [`crate::Store::drop_deleted_drafts`].
+pub(crate) fn drop_deleted(conn: &Connection) -> Result<Vec<(AccountId, DraftId)>, StoreError> {
+    let done = conn
+        .prepare_cached(DELETED_DRAFTS_DONE)?
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                account_id_at(r, 2)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut dropped = Vec::with_capacity(done.len());
+    for (row, uuid, account) in done {
+        conn.prepare_cached(DELETE_DRAFT)?
+            .execute([row])
+            .map_err(StoreError::sqlite("drop deleted draft"))?;
+        if let Some(id) = DraftId::parse(&uuid) {
+            dropped.push((account, id));
+        }
+    }
+    Ok(dropped)
+}
+
+/// See [`crate::Store::revive_draft`].
+pub(crate) fn revive(
+    conn: &Connection,
+    id: &DraftId,
+    message_id_header: &str,
+    now: i64,
+) -> Result<bool, StoreError> {
+    let draft = require_draft(conn, id)?;
+    let changed = conn
+        .prepare_cached(REVIVE_DRAFT)?
+        .execute(params![draft.row, message_id_header, now])
+        .map_err(StoreError::sqlite("revive draft"))?;
+    Ok(changed > 0)
+}
+
 pub(crate) fn mailbox_with_role(
     conn: &Connection,
     account_row: i64,
@@ -519,7 +652,11 @@ pub(crate) fn delete_draft(
         now,
     );
     cancel_appends(conn, draft.row, &mut recorder.change)?;
-    if writes && let Some(copy) = draft.server_copy.clone() {
+    // Stage 27: a draft deleted as a message has no copy left in Drafts.
+    if writes
+        && draft.deleted.is_none()
+        && let Some(copy) = draft.server_copy.clone()
+    {
         recorder.record(OperationPayload::RemoveCopy { copy })?;
     }
     conn.prepare_cached(DELETE_DRAFT)?
@@ -541,7 +678,7 @@ pub(crate) fn enqueue_save(
     let Some(draft) = draft(conn, id)? else {
         return Ok(None);
     };
-    if draft.state != DraftState::Editing {
+    if draft.state != DraftState::Editing || draft.deleted.is_some() {
         return Ok(None);
     }
     let (account, writes) = account_writes(conn, draft.account_row)?;

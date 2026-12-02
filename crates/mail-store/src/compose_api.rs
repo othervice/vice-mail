@@ -66,6 +66,9 @@ pub struct StoredDraft {
     pub kept_original: Option<String>,
     /// Stage 20: remind at this time (Unix ms) if no reply comes; `None`: no reminder.
     pub follow_up_at: Option<i64>,
+    /// Stage 27 (decision 0095): the batch that deleted the draft as a message (its copy left for
+    /// Trash or Junk, or for good); `None` while it is not deleted.
+    pub deleted: Option<mail_model::BatchId>,
     pub created_at: i64,
     pub updated_at: i64,
 }
@@ -231,6 +234,25 @@ impl Store {
     /// Drafts being edited whose newest revision is not on the server yet (after a restart).
     pub async fn drafts_to_save(&self) -> Result<Vec<DraftId>, StoreError> {
         self.read(compose::drafts_to_save).await
+    }
+
+    /// Stage 27 (decision 0095): drops the rows of drafts deleted as messages whose delete is
+    /// final (no operation of its batch queued or in flight), at the start: the undo of the last
+    /// run is gone. Returns them with their accounts; their files go with the compose sweep.
+    pub async fn drop_deleted_drafts(&self) -> Result<Vec<(AccountId, DraftId)>, StoreError> {
+        self.write(|tx| compose::drop_deleted(tx)).await
+    }
+
+    /// Stage 27 (decision 0095): a draft deleted as a message is written on: it becomes a new
+    /// draft with `message_id_header` and no copy on the server (the deleted copy keeps its own
+    /// Message-ID, so the two never merge). `false` when it was not deleted.
+    pub async fn revive_draft(
+        &self,
+        id: DraftId,
+        message_id_header: String,
+    ) -> Result<bool, StoreError> {
+        self.write(move |tx| compose::revive(tx, &id, &message_id_header, now_millis()))
+            .await
     }
 
     /// Saves the editable fields and raises the revision. `Sending` while the draft is frozen.

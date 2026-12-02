@@ -289,6 +289,11 @@ export const de: Translation = {
       confirm: "Verwerfen",
       cancel: "Weiter bearbeiten",
     },
+    // Stage 27 (decision 0095): the open draft's copy was deleted from a list of messages.
+    deleted: {
+      title: "Dieser Entwurf wurde gelöscht",
+      body: "Er wird nicht mehr als Entwurf aufbewahrt. Schreibst du weiter, wird er als neuer Entwurf gesichert.",
+    },
     originalKept: {
       title: "Der ursprüngliche Entwurf bleibt unverändert",
       body: "Diesen Entwurf hat ein anderes Programm geschrieben, und die App konnte ihn nicht vollständig übernehmen: Er enthält Teile, die der Editor nicht zeigen kann, etwa ein Bild aus dem Netz, oder keine Nachrichten-ID. Deshalb bleibt das Original genau so in den Entwürfen, und deine Fassung wird daneben als eigener Entwurf gesichert.",

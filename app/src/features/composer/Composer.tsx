@@ -62,7 +62,7 @@ import { formatSize, htmlToText, invalidAddressIn, textToHtml } from "./addresse
 import { ComposerAttachments } from "./ComposerAttachments";
 import { barEnters, cardEnters, cardLeaves, cardMounted, composerCard } from "./cardMotion";
 import { MailtoNotices } from "../extras/MailtoNotices";
-import { useComposeIdentities } from "./queries";
+import { useComposeIdentities, useDraftDeleted } from "./queries";
 import { RecipientField } from "./RecipientField";
 // Stage 19 (decision 0056): a group with many members suggests Bcc.
 import { MANY_RECIPIENTS } from "../../services/ipc";
@@ -591,6 +591,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const platform = shortcutPlatform(useAppInfo().data?.platform);
   const identities = useComposeIdentities(initial.accountId);
   const [draft, setDraft] = useState(initial);
+  // Stage 27 (decision 0095): deleted from a list while open; writing on saves it anew.
+  const deleted = useDraftDeleted(initial.id, initial.deleted);
   const [fields, setFields] = useState<DraftUpdate>(() => updateOf(initial));
   const [editorKey, setEditorKey] = useState(0);
   const [showCc, setShowCc] = useState(initial.cc.length > 0);
@@ -1426,6 +1428,14 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto" data-testid="composer-body">
         {/* Stage 9: hints about the mailto: link this draft came from (blind copies first). */}
         {prefill && <MailtoNotices notices={prefill.notices} inReplyTo={prefill.inReplyTo !== null} />}
+        {/* Stage 27 (decision 0095): its copy was deleted from a list meanwhile. */}
+        {deleted && (
+          <div className="px-6 pt-3">
+            <Notice tone="info" title={t("composer.deleted.title")} data-testid="composer-deleted">
+              <p>{t("composer.deleted.body")}</p>
+            </Notice>
+          </div>
+        )}
         {/* Audit 24.11.2026: another program's draft the app could not take over completely. */}
         {draft.originalKept && (
           <div className="px-6 pt-3">

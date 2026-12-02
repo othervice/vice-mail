@@ -2753,6 +2753,13 @@ export type Draft = {
 	 *  and this draft is saved next to it with a Message-ID of its own. The composer says so.
 	 */
 	originalKept: boolean,
+	/**
+	 *  Stage 27 (decision 0095): its copy was deleted from a list of messages (moved to Trash or
+	 *  Junk, or deleted for good). It is no longer listed and not saved to the server; writing
+	 *  on (any change, or sending) makes it a new draft with a Message-ID of its own. The
+	 *  composer says so.
+	 */
+	deleted: boolean,
 	/**  Unix milliseconds. */
 	createdAt: number,
 	updatedAt: number,
