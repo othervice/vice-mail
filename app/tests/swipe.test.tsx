@@ -408,6 +408,9 @@ describe("motion of leaving rows", () => {
     /** What `endGlide` finished: the rows' transitions as the engine lists them (jsdom has none). */
     const finished: string[] = [];
     beforeEach(() => {
+      // A long glide here: clicking and typing take more than 240 ms on a slow CI runner, and the
+      // checks need the glide still running when they start.
+      document.documentElement.style.setProperty("--ui-duration-base", "1500ms");
       finished.length = 0;
       // Each row with its glide (a transition of `transform`), a fade (Web Animations API) and a
       // colour transition, still running: a page the engine takes for hidden gets no frames.
@@ -439,12 +442,12 @@ describe("motion of leaving rows", () => {
 
     it("after its time the rows still on their way are at their places, without frames too", async () => {
       const listbox = await archiveFirst();
-      // base (180 ms) + 60 ms.
+      // base (1.5 s in this block) + 60 ms.
       await waitFor(
         () => {
           expect(listbox.dataset["listGlide"]).toBeUndefined();
         },
-        { timeout: 1000 },
+        { timeout: 4000 },
       );
       expect(finished.length).toBeGreaterThan(0);
       expect(finished.every((name) => name.startsWith("glide "))).toBe(true);
