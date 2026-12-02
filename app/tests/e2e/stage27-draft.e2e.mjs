@@ -1,31 +1,39 @@
-// Stage 27, item 3, in the real app against the local test server: a draft in an unfolded
-// conversation can be deleted from the trash of its hover bar, like in the Drafts folder.
-// 1. alice (writes allowed) gets a message in her INBOX and answers it: the app's own draft goes to
-//    her Drafts folder on the server and becomes the conversation's second message.
+// Stage 27, item 3 (decisions 0065, 0095), in the real app against the local test server: a draft
+// in an unfolded conversation can be deleted from the trash of its hover bar, like in the Drafts
+// folder, and then it is gone.
+// 1. alice (writes allowed) gets a message and a reply in her INBOX and answers as a draft: the
+//    app's own draft goes to her Drafts folder on the server and is the conversation's third
+//    message ("2 replies").
 // 2. In alice's inbox the conversation unfolds; the draft's child row says "in Drafts". Hovering it
 //    (a real mouse move) shows its quick actions; a click on the trash (real mouse down and up)
 //    moves the draft to the trash, on the server too, with the notice "Moved to the trash"; the
-//    child row now says "in Trash" (decision 0049: a deleted message stays part of its
-//    conversation, in its new folder). "Undo" brings it back to Drafts, on the server too.
+//    child row leaves the conversation and the pill says "1 reply" (decision 0095). "Undo" brings
+//    it back to Drafts, on the server too, with "2 replies".
 // 3. The same in "All inboxes" (alice and bob, bob read-only): before stage 27 the click did
 //    nothing there (decision 0065: only the listed folders had an action controller).
-// 4. No CSP violation.
+// 4. The draft open in the composer is deleted (from the Drafts folder's list, through the core):
+//    the composer says so calmly and stays open; closed without a change, the draft stays deleted.
+// 5. No CSP violation.
+// The restart spec (stage27-draft-restart.e2e.mjs) checks that the next start offers only the
+// draft still being written, never the deleted one, and removes the accounts.
 //
-// Sets up its own accounts (alice writable, bob read-only) and removes them at the end; appends an
-// `S27 draft <run>` message to alice's INBOX. The facts go to tests/e2e/screenshots/
-// s27-draft-report.json.
+// Sets up its own accounts (alice writable, bob read-only), appends two `S27 draft <run>` messages
+// to alice's INBOX, answers as a draft and writes a second draft to bob. The facts go to
+// tests/e2e/screenshots/s27-draft-report.json.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { $, browser } from "@wdio/globals";
-import { attach, coreCall, cspViolations, SCREENSHOT_DIR, setConversations, setSidebar } from "./support/app.mjs";
+import { attach, coreCall, cspViolations, SCREENSHOT_DIR, setConversations, setSidebar, testId, writeState } from "./support/app.mjs";
 import { ALICE, SERVER, appendMessages, folderCount, serverFolders } from "./support/testmail.mjs";
 
 const BOB = { email: "bob@vicemail.test", password: "bob-test-pw" };
 const RUN = Date.now().toString(36);
 const MARK = `S27 draft ${RUN}`;
 const ANSWER = `Draft answer ${RUN}`;
+/** A draft still being written: the next start offers it (the restart spec). */
+const LIVE = `S27 still writing ${RUN}`;
 const report = { steps: {}, mouse: [] };
 let alice = null;
 /** The draft's message id: its child row's id ends with it (`<list>-child-<thread>-<message>`). */
@@ -33,25 +41,31 @@ let draftId = null;
 let conversationsBefore = true;
 let folders = { drafts: "Drafts", trash: "Trash" };
 
-function writeOriginal() {
+function writeConversation() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "s27-draft-"));
-  const file = path.join(dir, "original.eml");
-  fs.writeFileSync(
-    file,
-    [
-      `Date: ${new Date(Date.now() - 60000).toUTCString().replace("GMT", "+0000")}`,
-      "From: Grace Hopper <grace@example.org>",
-      "To: Alice Archer <alice@vicemail.test>",
-      `Subject: ${MARK}`,
-      `Message-ID: <s27-draft-${RUN}@e2e.vicemail.test>`,
-      "MIME-Version: 1.0",
-      "Content-Type: text/plain; charset=utf-8",
-      "",
-      "Can we meet on Monday?",
-      "",
-    ].join("\r\n"),
-  );
-  return file;
+  const message = (name, minutesAgo, headers, text) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(
+      file,
+      [
+        `Date: ${new Date(Date.now() - minutesAgo * 60000).toUTCString().replace("GMT", "+0000")}`,
+        "From: Grace Hopper <grace@example.org>",
+        "To: Alice Archer <alice@vicemail.test>",
+        ...headers,
+        "MIME-Version: 1.0",
+        "Content-Type: text/plain; charset=utf-8",
+        "",
+        text,
+        "",
+      ].join("\r\n"),
+    );
+    return file;
+  };
+  const first = `<s27-draft-${RUN}@e2e.vicemail.test>`;
+  return [
+    message("original.eml", 3, [`Subject: ${MARK}`, `Message-ID: ${first}`], "Can we meet on Monday?"),
+    message("reply.eml", 2, [`Subject: Re: ${MARK}`, `Message-ID: <s27-draft-${RUN}-2@e2e.vicemail.test>`, `In-Reply-To: ${first}`, `References: ${first}`], "Or Tuesday?"),
+  ];
 }
 
 async function addAccount(who, displayName) {
@@ -74,6 +88,9 @@ async function mouse(kind, point) {
   report.mouse = [...report.mouse.slice(-20), result];
   return result;
 }
+
+/** How many replies the pill of the conversation row says, null without a pill. */
+const repliesOf = (facts) => (facts?.replies ? Number(/(\d+)/.exec(facts.replies)?.[1] ?? Number.NaN) : null);
 
 /** The conversation row of `MARK` in the open list: its toggle, whether it is unfolded. */
 const conversationFacts = () =>
@@ -150,6 +167,8 @@ async function deleteAndUndo(step) {
   let facts = await childFacts();
   report.steps[`${step}-before`] = facts;
   assert.match(facts.draft.name, /in Drafts/, `${step}: the draft's row names its folder`);
+  assert.equal(repliesOf(await conversationFacts()), 2, `${step}: the conversation counts the draft`);
+  assert.equal(facts.names.length, 3);
 
   // Hover (a real move) shows the quick actions; then a real click on the trash.
   await mouse("move", { x: facts.draft.row.left + facts.draft.row.width * 0.4, y: facts.draft.row.top + facts.draft.row.height / 2 });
@@ -166,14 +185,18 @@ async function deleteAndUndo(step) {
     timeoutMsg: `${step}: no notice after the click on the trash`,
   });
   await serverHas({ drafts: 0, trash: 1 }, `${step}, deleted`);
-  // For the report: the app's own copy of the draft (kept, as when deleting it in the Drafts folder).
-  report.steps[`${step}-localDrafts`] = (await coreCall("list_drafts", { accountId: alice.id })).map((d) => ({ subject: d.subject, state: d.state }));
-  // The child row stays in its conversation, in its new folder (decision 0049).
-  await browser.waitUntil(async () => /in Trash/.test((await childFacts()).draft?.name ?? ""), {
+  // Decision 0095: the deleted draft leaves the conversation; the pill counts one reply less.
+  await browser.waitUntil(async () => (await childFacts()).draft === null && repliesOf(await conversationFacts()) === 1, {
     timeout: 20000,
-    timeoutMsg: `${step}: the draft's row does not say it lies in the trash`,
+    timeoutMsg: `${step}: the draft stayed in the conversation: ${JSON.stringify({ children: await childFacts(), row: await conversationFacts() })}`,
   });
-  report.steps[`${step}-deleted`] = await childFacts();
+  const deleted = await childFacts();
+  assert.equal(deleted.names.length, 2, `${step}: the other two messages stay: ${JSON.stringify(deleted.names)}`);
+  assert.ok(!deleted.names.some((name) => /in Trash/.test(name)), `${step}: no child from the trash`);
+  // Its local copy is no longer offered as a draft.
+  const local = await coreCall("list_drafts", { accountId: alice.id });
+  assert.ok(!local.some((d) => d.subject === `Re: ${MARK}`), `${step}: the deleted draft is still listed`);
+  report.steps[`${step}-deleted`] = { children: deleted.names, row: await conversationFacts(), localDrafts: local.map((d) => d.subject) };
 
   await mouse("move", { x: 2, y: 2 });
   const undone = await browser.execute(() => {
@@ -184,11 +207,12 @@ async function deleteAndUndo(step) {
   });
   assert.ok(undone, `${step}: the notice has no Undo`);
   await serverHas({ drafts: 1, trash: 0 }, `${step}, undone`);
-  await browser.waitUntil(async () => /in Drafts/.test((await childFacts()).draft?.name ?? ""), {
+  await browser.waitUntil(async () => repliesOf(await conversationFacts()) === 2 && /in Drafts/.test((await childFacts()).draft?.name ?? ""), {
     timeout: 20000,
-    timeoutMsg: `${step}: the draft's row did not come back to Drafts`,
+    timeoutMsg: `${step}: the draft did not come back: ${JSON.stringify({ children: await childFacts(), row: await conversationFacts() })}`,
   });
-  report.steps[`${step}-undone`] = await childFacts();
+  assert.ok((await coreCall("list_drafts", { accountId: alice.id })).some((d) => d.subject === `Re: ${MARK}`), `${step}: undo brings the draft back`);
+  report.steps[`${step}-undone`] = { children: (await childFacts()).names, row: await conversationFacts() };
 }
 
 describe("stage 27: deleting a draft in an unfolded conversation", () => {
@@ -218,7 +242,7 @@ describe("stage 27: deleting a draft in an unfolded conversation", () => {
     folders = { drafts: named("\\drafts", "Drafts"), trash: named("\\trash", "Trash") };
     report.steps.folders = folders;
 
-    await appendMessages("INBOX", [writeOriginal()]);
+    await appendMessages("INBOX", writeConversation());
     await coreCall("retry_account", { accountId: alice.id });
     const mailboxes = await coreCall("list_mailboxes", { accountId: alice.id });
     const inbox = mailboxes.find((m) => m.role === "inbox");
@@ -257,7 +281,7 @@ describe("stage 27: deleting a draft in an unfolded conversation", () => {
       async () => {
         await coreCall("retry_account", { accountId: alice.id });
         const view = await coreCall("get_thread", { messageId: original.id, mailboxId: inbox.id });
-        return view.messages.length === 2;
+        return view.messages.length === 3;
       },
       { timeout: 60000, interval: 2000, timeoutMsg: "the draft did not join the conversation" },
     );
@@ -276,9 +300,8 @@ describe("stage 27: deleting a draft in an unfolded conversation", () => {
 
   after(async () => {
     await mouse("move", { x: 2, y: 2 }).catch(() => undefined);
-    await setConversations(conversationsBefore).catch(() => undefined);
-    const left = await coreCall("list_accounts").catch(() => []);
-    for (const a of left) await coreCall("remove_account", { accountId: a.id }).catch((e) => console.log(`cleanup failed: ${e}`));
+    // The accounts and drafts stay for the restart spec, which removes them.
+    writeState({ s27: { conversationsBefore, deleted: `Re: ${MARK}`, live: LIVE } });
     fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
     fs.writeFileSync(path.join(SCREENSHOT_DIR, "s27-draft-report.json"), JSON.stringify(report, null, 2));
     console.log(`\nE2E REPORT ${JSON.stringify({ ...report, mouse: report.mouse.slice(-5) }, null, 2)}\n`);
@@ -304,6 +327,65 @@ describe("stage 27: deleting a draft in an unfolded conversation", () => {
     await unified.click();
     await browser.waitUntil(async () => (await unified.getAttribute("aria-current")) === "page", { timeoutMsg: "the unified inbox did not open" });
     await deleteAndUndo("unified");
+  });
+
+  it("says so calmly in the composer when its open draft is deleted; closed unchanged, it stays deleted", async () => {
+    // A second draft, to bob, saved and closed: the next start offers it.
+    const live = await coreCall("create_draft", { request: { kind: "new", accountId: alice.id, identityId: null, to: [{ name: "Bob Baker", email: BOB.email }] } });
+    await coreCall("save_draft", {
+      draftId: live.id,
+      update: {
+        identityId: live.identityId,
+        to: [{ name: "Bob Baker", email: BOB.email }],
+        cc: [],
+        bcc: [],
+        subject: LIVE,
+        format: "text",
+        bodyHtml: "",
+        bodyText: "Still writing.",
+        includeQuote: false,
+        quotePosition: "below",
+        includeSignature: false,
+        signatureId: null,
+      },
+    });
+    await coreCall("close_draft", { draftId: live.id });
+
+    // The answer opens in the composer from its row ("Edit draft" in the reading pane).
+    await browser.execute((id) => document.getElementById(id)?.click(), (await childFacts()).draft.id);
+    const edit = testId("action-editDraft");
+    await edit.waitForExist({ timeout: 20000 });
+    await edit.click();
+    await testId("composer").waitForExist({ timeout: 20000 });
+    await browser.waitUntil(async () => (await browser.execute(() => document.querySelector('[data-testid="composer"] input[aria-label="Subject"]')?.value ?? "")) === `Re: ${MARK}`, {
+      timeout: 20000,
+      timeoutMsg: "the composer did not open the draft",
+    });
+    assert.equal(await testId("composer-deleted").isExisting(), false);
+
+    // Deleted from the Drafts folder's list meanwhile (the core sees the same action from any list).
+    const mailboxes = await coreCall("list_mailboxes", { accountId: alice.id });
+    const draftsBox = mailboxes.find((m) => m.role === "drafts");
+    const copy = (await coreCall("list_messages", { mailboxId: draftsBox.id, cursor: null, limit: 50 })).items.find((m) => m.subject === `Re: ${MARK}`);
+    assert.ok(copy, "the draft's copy in Drafts");
+    await coreCall("apply_action", { action: { type: "delete" }, messages: [{ mailboxId: draftsBox.id, messageId: copy.id }], requestId: crypto.randomUUID() });
+    const notice = testId("composer-deleted");
+    await notice.waitForExist({ timeout: 20000 });
+    report.steps.composerNotice = await notice.getText();
+    assert.match(report.steps.composerNotice, /This draft was deleted/);
+    assert.match(report.steps.composerNotice, /If you keep writing, it is saved as a new draft\./);
+    assert.equal(await browser.execute(() => document.querySelector('[data-testid="composer"] input[aria-label="Subject"]')?.disabled), false, "still editable");
+    await testId("composer-close").click();
+    await testId("composer").waitForExist({ reverse: true, timeout: 20000 });
+    await serverHas({ drafts: 0, trash: 1 }, "deleted while open");
+    const local = await coreCall("list_drafts", { accountId: alice.id });
+    report.steps.localDraftsAtTheEnd = local.map((d) => d.subject);
+    assert.deepEqual(report.steps.localDraftsAtTheEnd, [LIVE]);
+    // Nothing of the delete is pending any more, so the next start drops the deleted draft.
+    await browser.waitUntil(async () => (await coreCall("get_outbox_counts", { accountId: alice.id })).pending === 0, {
+      timeout: 60000,
+      timeoutMsg: "the outbox did not settle",
+    });
   });
 
   it("caused no CSP violation", async () => {

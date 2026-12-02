@@ -155,10 +155,13 @@ export const config = {
     // taking trust back. Sets up and removes alice itself and appends three messages to her inbox.
     "./tests/e2e/stage24-sender.e2e.mjs",
     "./tests/e2e/layouts.e2e.mjs",
-    // Stage 27, item 3: a draft in an unfolded conversation deleted from its hover bar, in alice's
-    // inbox and in All inboxes, with undo. Sets up alice (writable) and bob (read-only) itself,
-    // appends an `S27 draft <run>` message to alice's INBOX and answers it as a draft.
+    // Stage 27, item 3 (decisions 0065, 0095): a draft in an unfolded conversation deleted from its
+    // hover bar, in alice's inbox and in All inboxes, with undo; the composer of a deleted draft.
+    // Sets up alice (writable) and bob (read-only) itself, appends two `S27 draft <run>` messages
+    // to alice's INBOX and writes two drafts; the restart spec checks the restore offer after the
+    // app started again and removes the accounts.
     "./tests/e2e/stage27-draft.e2e.mjs",
+    "./tests/e2e/stage27-draft-restart.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
   maxInstances: 1,
