@@ -19,7 +19,7 @@ dem Netz fallen weg, HTML-Quelltext lässt sich gar nicht eingeben.
   enthält danach noch eine Bildadresse im Netz.
 - Umsetzen und danach gleich **0.1.7** bauen und veröffentlichen.
 
-**Stand:** in Arbeit.
+**Stand:** in Arbeit. Kern fertig (Aufgaben 1–4, 7), Oberfläche in Arbeit.
 
 ## Aufgaben
 

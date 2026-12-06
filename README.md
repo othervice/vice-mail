@@ -26,7 +26,8 @@ account with us, no telemetry.
 - **Safe reading:** sanitised HTML in a sandbox, remote images blocked until allowed, tracking
   pixels counted and never loaded, tracking parameters removed from links, every link checked;
   images and previews decoded in an isolated helper process.
-- **Writing:** identities, signatures, templates, undo send, send later, redirect, edit as new, a
+- **Writing:** identities, signatures (simple, or HTML from source with tables, colours and
+  embedded logos), templates, undo send, send later, redirect, edit as new, a
   reminder when the text mentions an attachment that is missing.
 - **Moving in:** take over accounts, signatures and local folders from Thunderbird (never its
   passwords); folders as mbox files in and out; the source of any message.

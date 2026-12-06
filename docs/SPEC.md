@@ -79,7 +79,8 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 - Empfänger mit Autovervollständigung, CC, BCC, mehrere Absenderidentitäten.
 - Anhänge und Inline-Bilder per Auswahl und Drag-and-drop.
 - Entwürfe speichern sich selbst, lokal und im Entwürfe-Ordner des Servers.
-- Signaturen (mehrere, HTML, pro Identität), Vorlagen.
+- Signaturen (mehrere, pro Identität): einfach im Editor oder als HTML aus Quelltext mit Tabellen,
+  Farben und eingebetteten Bildern (Stufe 28, 0096), Vorlagen.
 - Senden rückgängig über kurze Verzögerung.
 - Später senden: nur lokal, und die Oberfläche sagt klar, dass die App zum Zeitpunkt laufen muss.
 - Rechtschreibprüfung des Systems.

@@ -7,6 +7,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-06
+
+### Added
+
+- HTML signatures: a signature can now be "HTML" as well as "Simple". Paste the HTML of a
+  signature (from a signature generator or your company) or import an `.html` file; a live
+  preview shows it as it is sent, also as it may look in dark mode. Tables, colours, fonts and
+  links (also `tel:`) are kept; scripts, style blocks, forms and anything else not safe in a
+  mail are removed, and the editor says what was removed. Pictures embedded as data are kept;
+  pictures on the web are fetched once, after you agree, and embedded in the signature, so
+  recipients see the logo without loading external content. The composer shows the signature
+  as it is sent. Taking over from Thunderbird keeps the layout of HTML signatures.
+- A message with a coloured HTML signature asks mail apps to show it on a light background, as
+  designed. Your own text stays without colours, as before.
+
+### Fixed
+
+- Windows: no console window flashes up any more when a message with pictures is opened, when an
+  attachment preview is shown or when the AI connection is tested.
+
+### Notes
+
+- HTML signatures sync between devices with 0.1.7 or later; a device still on 0.1.6 leaves them
+  alone until it is updated.
+
 ## [0.1.6] - 2026-12-02
 
 ### Changed
@@ -466,7 +491,8 @@ were never published. How each part was built and tested is recorded per stage i
 - Not planned for version 1: PGP and S/MIME, calendar and contact sync, POP3, encryption of the
   local database (use FileVault or BitLocker).
 
-[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/othervice/vice-mail/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/othervice/vice-mail/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/othervice/vice-mail/compare/v0.1.4...v0.1.5
 [0.1.4]: https://github.com/othervice/vice-mail/compare/v0.1.3...v0.1.4
