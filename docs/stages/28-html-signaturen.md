@@ -19,7 +19,7 @@ dem Netz fallen weg, HTML-Quelltext lässt sich gar nicht eingeben.
   enthält danach noch eine Bildadresse im Netz.
 - Umsetzen und danach gleich **0.1.7** bauen und veröffentlichen.
 
-**Stand:** in Arbeit. Kern fertig (Aufgaben 1–4, 7), Oberfläche in Arbeit.
+**Stand:** Fertig am 06.12.2026, veröffentlicht als 0.1.7.
 
 ## Aufgaben
 
@@ -182,4 +182,67 @@ Mail geht.
 
 ## Ergebnis
 
-(offen)
+Erledigt am 06.12.2026, ergibt 0.1.7. Entscheidung 0096. Migration 0035 (`signature.kind`).
+
+- **1–2:** Eigene Allowlist für HTML-Signaturen (`mail-content/src/templates/html_signature.rs`,
+  CSS-Filter in `css.rs`), lesbar formatiert und idempotent (bis zu vier Durchgänge, bis die
+  Ausgabe gleich bleibt). Spätere Durchgänge behalten Netzadressen nur, wenn der erste sie für
+  die Vorschau ausdrücklich behalten hat. `data:`-Bilder werden zu eigenen Bildern. Bilder aus
+  dem Netz holt der Kern nur, wenn beim Speichern `embedRemoteImages` gesetzt ist, mit dem
+  Abrufer externer Bilder (je 1 MiB, zusammen 4 MiB vor dem Neukodieren). Gespeichert werden
+  sie neu kodiert, wenn das in 96 KiB passt, sonst im Original. Zusätzlich wird ein Speichern
+  abgelehnt, das den Sync-Eintrag über 256 KiB brächte.
+- **3:** Die Signatur kommt getrennt im `OutgoingMessage` an (`html`, `html_signature`,
+  `html_after`) und wird beim Senden noch einmal bereinigt (nur eigene `cid:`-Bilder). Bringt
+  sie Farben mit, steht `color-scheme: light`.
+- **4:** Commands `previewHtmlSignature`, `saveHtmlSignature`, `pickSignatureHtmlFile`,
+  `readUploadedSignatureHtml` (abgelegte Datei), `renderSignature`. HTML-Signaturen gehen mit
+  Format 2 in den Sync, ein Leser mit Format 1 lässt sie liegen (Test). Synchronisierte
+  HTML-Signaturen werden gespeichert wie empfangen und bei jeder Anzeige, Vorschau und jedem
+  Senden bereinigt. Bei der Thunderbird-Übernahme behalten HTML-Signaturen ihr Layout,
+  Netzbilder nur mit Checkbox (aus).
+- **5:** Umschalter „Einfach“/„HTML“, Quelltextfeld, Import und abgelegte Datei, Live-Vorschau im
+  Mail-Rahmen (hell und dunkel), Hinweis zum Bereinigen, Rückfrage mit Hosts vor dem Einbetten,
+  Bestätigung vor HTML → Einfach. Composer zeigt HTML-Signaturen im Mail-Rahmen
+  (`MailFrame`). Die Schnellantwort sendet Text und nimmt von einer HTML-Signatur deshalb nur
+  die Textfassung.
+- **7:** Alle Kindprozesse laufen über `mail_mcp::process::command` mit `CREATE_NO_WINDOW`:
+  Hilfsprozess für Bilder und Vorschauen, `tasklist` und den MCP-Test. Der Strukturtest
+  `crates/mail-mcp/tests/no_console.rs` schlägt bei einem Start ohne sie an (gegengeprüft).
+- Nebenbei: Der Test `a_reminder_can_be_moved_and_cleared` schlug nur sonntags fehl („morgen“ =
+  „nächste Woche“ = Montag 08:00), jetzt mit „in drei Tagen“. Neue Advisories in den
+  Entwicklungswerkzeugen: glob 14.0.7 (GHSA-c6wh-w8c3-cv3g, über mocha) und minimatch 11.0.10
+  (GHSA-3924-r96c-gp9w, über ESLint) per Override. Beim ersten Lauf der Server-Tests war die
+  Platte voll (2,7 GB frei, `bench_500k` bekam einen I/O-Fehler). Alte Build-Varianten
+  gelöscht, danach 15 GB frei.
+
+**Geprüft:**
+- `scripts/check.sh` grün auf `6814bcb` (1.750 Rust-Tests, 6.656 Vitest, Clippy für macOS und
+  Windows, Lizenzen, Advisories).
+- Server-Tests gegen den lokalen Testserver: 1.863 grün (`cargo test --workspace --no-fail-fast
+  -- --include-ignored`, auf `edd678a`). Darin ist
+  `an_html_signature_goes_out_with_its_layout_and_logo`.
+- Desktop: Gesamtlauf auf `edd678a` 52/52 Spec-Dateien grün. Darin ist
+  `stage28-html-signature.e2e.mjs`: Signatur aus Quelltext mit Tabelle, Farbe und
+  `data:`-Bild, Vorschau hell und dunkel, im Composer, gesendet. Die Kopie im Gesendet-Ordner hat
+  `multipart/related` mit dem PNG-Teil, Tabelle, Farbe und `color-scheme: light`, keine
+  Netzadresse, und die Textfassung mit `-- `.
+- GitHub-CI auf macOS und Windows grün auf `a9a1682`. Auf `6814bcb` schlug dort
+  `new_mail_shows_as_popup_cards_by_the_same_rules` fehl, weil der langsame CI-Rechner das
+  Rückgängigmachen vor der Papierkorb-Kopie versuchte; `a9a1682` ändert nur diesen Test und trägt
+  den Tag `v0.1.7`.
+- Release 0.1.7 aus `6814bcb`: Update-Signaturen geprüft, `SHA256SUMS` stimmt, NSIS-Prüfsumme
+  stimmt, und die App aus dem Disk-Image startet als 0.1.7 mit leerem Home.
+
+**Ungeprüft:**
+- Alles auf Windows: keine Konsolenfenster mehr (Prüfliste 29.1), HTML-Signatur (29.2).
+- Ablegen einer echten Datei aus dem Finder und der native Dateidialog „HTML-Datei
+  importieren…“. Beides ist nur in Vitest mit Attrappen geprüft.
+- Einbetten echter Bilder aus dem Netz und die Checkbox der Übernahme mit echten Netzbildern.
+  Geprüft ist das nur mit einem lokalen Bildserver im Kern-Test und mit Attrappen in der
+  Oberfläche, weil die Sitzungen nicht ins Netz dürfen.
+- Wie Outlook, Gmail und Apple Mail beim Empfänger die Signatur zeigen, hell und dunkel.
+- VoiceOver (nur automatische Prüfungen der Barrierefreiheit).
+
+**Wartet auf:** Test von 0.1.7 auf Mac und Windows, besonders eine echte Generator-Signatur mit
+Logo aus dem Netz, gesendet an Outlook oder Gmail.
