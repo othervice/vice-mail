@@ -2241,9 +2241,10 @@ async fn a_reminder_can_be_moved_and_cleared() {
         .set_follow_up(vec![question.id], FollowUpChoice::Tomorrow)
         .await
         .expect("remind");
+    // Not `NextWeek`: on a Sunday that is Monday 08:00, the same as `Tomorrow`.
     let moved = h
         .core
-        .set_follow_up(vec![question.id], FollowUpChoice::NextWeek)
+        .set_follow_up(vec![question.id], FollowUpChoice::InThreeDays)
         .await
         .expect("move");
     assert!(moved.due > first.due);
