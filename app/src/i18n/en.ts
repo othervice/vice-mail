@@ -256,6 +256,9 @@ export const en = {
     signature: {
       preview: "Signature",
       include: "Add signature",
+      // Stage 28 (decision 0096): an HTML signature, rendered by the core as it is sent.
+      frame: "Signature as it is sent",
+      renderFailed: "The signature could not be shown.",
     },
     quote: {
       include: "Quote the original message",
@@ -551,7 +554,7 @@ export const en = {
     },
     signatures: {
       title: "Signatures",
-      hint: "Signatures are shared by all your sender addresses. Choose below which one each address uses by default; you can switch in every message.",
+      hint: "Signatures are shared by all your sender addresses. Write a simple one in the editor, or paste an HTML signature from a signature generator or your company. Choose below which one each address uses by default; you can switch in every message.",
       list: "Signatures",
       empty: "No signatures yet. Create one, then choose it for your addresses below.",
       noText: "(only images)",
@@ -573,6 +576,64 @@ export const en = {
       deleteFailed: "The signature could not be deleted.",
       deleteTitle: "Delete the signature “{{name}}”?",
       deleteBody: "Addresses that use it get no signature by default. Messages already sent keep it. This cannot be undone.",
+      // Stage 28 (decision 0096): HTML signatures from source.
+      htmlBadge: "HTML",
+      kind: {
+        label: "Type",
+        hint: "Simple: the editor, without colours. HTML: source code with tables, colours and fonts, as signature generators make it.",
+        editor: "Simple",
+        html: "HTML",
+      },
+      html: {
+        source: "HTML source",
+        sourceHint: "Paste the HTML of your signature or import a file. Anything not allowed (scripts, styles, forms, image addresses on the web) is removed when you save; the field then shows exactly what is sent.",
+        import: "Import HTML file…",
+        importFailed: "The HTML file could not be imported.",
+        imageLimits: "Images as data: or from the web (embedded when you save): PNG, JPEG, GIF or WebP, up to 8, each at most 96 KB and together 128 KB.",
+        dropHint: "or drop an .html or .htm file on the window",
+        dropHere: "Drop the HTML file to fill the source.",
+        dropOnlyHtml: "Only an .html or .htm file can be dropped here. Put images into the HTML, or add image files in the simple editor.",
+        preview: "Preview",
+        previewFrame: "Preview of the signature",
+        previewEmpty: "The preview appears here as soon as there is HTML in the field.",
+        previewFailed: "The preview could not be shown.",
+        dark: "How it may look in dark mode",
+        remoteNote_one: "Loads {{count}} image from the web ({{hosts}}). Saving asks whether to fetch it once and embed it.",
+        remoteNote_other: "Loads {{count}} images from the web ({{hosts}}). Saving asks whether to fetch them once and embed them.",
+        colors: "The signature has colours of its own. Messages with it ask mail apps to show it on a light background, as designed.",
+        remote: {
+          title: "Embed the images from the web?",
+          body_one: "This signature loads {{count}} image from the web: {{hosts}}. Fetch it once and embed it in the signature? Otherwise it is removed.",
+          body_other: "This signature loads {{count}} images from the web: {{hosts}}. Fetch them once and embed them in the signature? Otherwise they are removed.",
+          embed: "Embed",
+          remove: "Remove them",
+          cancel: "Cancel",
+        },
+        report: {
+          previewTitle: "Cleaning removes",
+          savedTitle: "Cleaning removed",
+          elements: "Elements: {{names}}",
+          attributes: "Attributes: {{names}}",
+          styles: "CSS properties: {{names}}",
+          links_one: "{{count}} link with an address that is not http, https, mailto or tel (its text stays)",
+          links_other: "{{count}} links with an address that is not http, https, mailto or tel (their text stays)",
+          image: "Image {{index}} ({{source}}): {{problem}}",
+          problems: {
+            notOwn: "not an image of this signature",
+            unsupported: "not a PNG, JPEG, GIF or WebP image",
+            declined: "from the web, not fetched",
+            unreachable: "could not be fetched",
+            tooLarge: "{{size}}, more than the limit of {{limit}}",
+            tooMany: "more than {{limit}} images",
+          },
+        },
+        toSimple: {
+          title: "Switch to the simple editor?",
+          body: "The simple editor keeps the text, links, simple formatting and the signature's images. Layout, colours, fonts and tables of the HTML signature are lost once you save.",
+          confirm: "Switch to simple",
+          cancel: "Keep HTML",
+        },
+      },
     },
     defaults: {
       hint: "Default signatures of each sender address.",
@@ -3929,6 +3990,19 @@ export const en = {
         title: "The mailbox on the server is full.",
         hint: "Messages cannot be saved to Drafts or Sent until there is room. Search for larger:10M to find the largest messages, delete what you no longer need, then empty the trash.",
       },
+      // Stage 28 (decision 0096): HTML signatures.
+      signature_too_large: {
+        title: "The signature is too large.",
+        hint: "An HTML signature may have at most 48 KB of HTML after cleaning, and an imported file at most 2 MB. Remove parts you do not need, or use a smaller template. Nothing was saved.",
+      },
+      signature_image_refused: {
+        title: "An image of the signature is too large, or there are too many.",
+        hint: "A signature may have up to 8 images, each at most 96 KB and together at most 128 KB. Use a smaller image; the details name the one that was refused. Nothing was saved.",
+      },
+      signature_file_unreadable: {
+        title: "The HTML file could not be read.",
+        hint: "Check that the file still exists, that you may open it and that it is an .html or .htm text file, then try again.",
+      },
     },
   },
   // Stage 15 (decision 0037): in-app updates, opt-in.
@@ -4711,6 +4785,9 @@ export const en = {
     identities: "Addresses",
     signature: "Signature: {{text}}",
     signatureUnreadable: "The signature file could not be read.",
+    // Stage 28 (decision 0096): images an HTML signature loads from the web.
+    embedImages: "Fetch the images of the signatures once and embed them ({{hosts}})",
+    embedImagesHint: "Otherwise they are removed. Either way, the signatures load nothing from the web afterwards.",
     setUp: "Set up…",
     applyExisting: "Take over addresses and signatures",
     applied: "Addresses added: {{identities}}, signatures: {{signatures}}.",

@@ -67,7 +67,7 @@ import { RecipientField } from "./RecipientField";
 // Stage 19 (decision 0056): a group with many members suggests Bcc.
 import { MANY_RECIPIENTS } from "../../services/ipc";
 import { addAddresses, sameAddress } from "./addresses";
-import { SignatureHtml } from "./SignaturePreview";
+import { SignatureFrameView, SignatureHtml } from "./SignaturePreview";
 import { WritingHelp } from "../ai/WritingHelp";
 import { ariaShortcut } from "../actions/shortcuts";
 // Stage 23 (decision 0086): the composer's menus; the account's colour in the "From" chip.
@@ -1113,14 +1113,21 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   // The separator the core adds when it puts the message together (plain text, not translated).
   const signatureText = signature ? `-- \n${signature}` : "";
   // Rich text: the signature with its formatting, right below the text inside the writing area;
-  // plain text (and the identity's text signature): as text under the text field.
-  const richSignature = fields.format === "html" && chosenSignature !== null && signature !== null && fields.includeSignature;
-  const signaturePreview = richSignature ? (
+  // plain text (and the identity's text signature): as text under the text field. Stage 28
+  // (decision 0096): an HTML signature in a frame, as the core renders it for the message (also
+  // one of images only); it goes into the HTML part as it is, without the separator line.
+  const htmlSignature = chosenSignature?.kind === "html";
+  const richSignature = fields.format === "html" && chosenSignature !== null && (signature !== null || htmlSignature) && fields.includeSignature;
+  const signaturePreview = !richSignature ? undefined : htmlSignature ? (
+    <div aria-label={t("composer.signature.preview")} role="group" className="px-2 pt-1 pb-3" data-testid="composer-signature" data-kind="html">
+      <SignatureFrameView signature={chosenSignature} />
+    </div>
+  ) : (
     <div aria-label={t("composer.signature.preview")} className="px-2 pt-1 pb-3 font-mail text-13 text-secondary" data-testid="composer-signature">
       <p className="whitespace-pre">{"-- "}</p>
       <SignatureHtml html={chosenSignature.html} />
     </div>
-  ) : undefined;
+  );
   const hasQuote = draft.quoteHtml !== null || draft.quoteText !== null;
   const refused = sendError?.code === "invalid_address" ? invalidAddressIn(sendError.detail, [fields.to, fields.cc, fields.bcc]) : null;
   const sendShortcut = formatShortcut({ key: "Enter", mod: true }, platform);

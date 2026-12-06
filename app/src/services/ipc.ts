@@ -229,6 +229,10 @@ export const ERROR_CODES = [
   "jmap_unavailable",
   // Stage 20 (decision 0060): the mailbox on the server is full.
   "over_quota",
+  // Stage 28 (decision 0096): HTML signatures.
+  "signature_too_large",
+  "signature_image_refused",
+  "signature_file_unreadable",
 ] as const satisfies readonly ErrorCode[];
 
 // Fails to compile when the core adds an error code that is missing above.
@@ -1128,18 +1132,26 @@ import {
   type DraftSizeCheck,
   type DuplicateReason,
   type FilledTemplateInfo,
+  type HtmlSignatureInput,
+  type HtmlSignaturePreview,
+  type HtmlSignatureReport,
   type IdentitySignatureDefaults,
   type InlineImagesAdded,
   type MissedSendDecision,
+  type RenderedSignature,
   type SanitizeReport,
+  type SavedHtmlSignature,
   type SavedSignature,
   type SavedTemplate,
   type SendLater,
   type SignatureId,
   type SignatureImageData,
   type SignatureImageInfo,
+  type SignatureImageNote,
+  type SignatureImageProblem,
   type SignatureInfo,
   type SignatureInput,
+  type SignatureKind,
   type TemplateFillProblem,
   type TemplateId,
   type TemplateInfo,
@@ -1156,18 +1168,26 @@ export type {
   DraftSizeCheck,
   DuplicateReason,
   FilledTemplateInfo,
+  HtmlSignatureInput,
+  HtmlSignaturePreview,
+  HtmlSignatureReport,
   IdentitySignatureDefaults,
   InlineImagesAdded,
   MissedSendDecision,
+  RenderedSignature,
   SanitizeReport,
+  SavedHtmlSignature,
   SavedSignature,
   SavedTemplate,
   SendLater,
   SignatureId,
   SignatureImageData,
   SignatureImageInfo,
+  SignatureImageNote,
+  SignatureImageProblem,
   SignatureInfo,
   SignatureInput,
+  SignatureKind,
   TemplateFillProblem,
   TemplateId,
   TemplateInfo,
@@ -1250,6 +1270,34 @@ export const snippetsIpc = {
     call(() => stage10Commands.removeSignatureImage(signatureId, contentId)),
   signatureImageData: (signatureId: SignatureId): Promise<SignatureImageData[]> =>
     call(() => stage10Commands.signatureImageData(signatureId)),
+  /**
+   * Stage 28 (decision 0096): the live preview of an HTML signature's source for `scheme`, with
+   * what cleaning removes and the images it would load from the network. Saves nothing and loads
+   * nothing; `signatureId` (null for a new one) lets the signature's own images show.
+   */
+  previewHtmlSignature: (signatureId: SignatureId | null, source: string, scheme: MailScheme): Promise<HtmlSignaturePreview> =>
+    call(() => stage10Commands.previewHtmlSignature(signatureId, source, scheme)),
+  /**
+   * Stage 28: creates or changes an HTML signature (also turns an editor signature into one).
+   * `embedRemoteImages`: fetch its images from the network once and embed them; otherwise they
+   * are removed. `signature_too_large`, `signature_image_refused`.
+   */
+  saveHtmlSignature: (signature: HtmlSignatureInput): Promise<SavedHtmlSignature> =>
+    call(() => stage10Commands.saveHtmlSignature(signature)),
+  /** Stage 28: the system dialog for an `.html`/`.htm` file (in Rust); its text, null when cancelled. */
+  pickSignatureHtmlFile: (): Promise<string | null> => call(() => stage10Commands.pickSignatureHtmlFile()),
+  /**
+   * Stage 28: an `.html`/`.htm` file dropped on the HTML signature editor, handed over as bytes
+   * (decision 0082); the core reads it as text like a picked one. Nothing is saved.
+   */
+  readDroppedSignatureHtml: async (file: File): Promise<string> => {
+    const [upload] = await uploadFiles([file]);
+    if (upload === undefined) throw unreadable(file);
+    return call(() => stage10Commands.readUploadedSignatureHtml(upload));
+  },
+  /** Stage 28: a stored signature (either kind) as the message shows it, for the composer's frame. */
+  renderSignature: (signatureId: SignatureId, scheme: MailScheme): Promise<RenderedSignature> =>
+    call(() => stage10Commands.renderSignature(signatureId, scheme)),
   listTemplates: (): Promise<TemplateInfo[]> => call(() => stage10Commands.listTemplates()),
   saveTemplate: (template: TemplateInput): Promise<SavedTemplate> => call(() => stage10Commands.saveTemplate(template)),
   deleteTemplate: (templateId: TemplateId): Promise<void> => done(call(() => stage10Commands.deleteTemplate(templateId))),
@@ -2283,8 +2331,12 @@ export const takeoverIpc = {
   open: (index: number): Promise<TakeoverPreview> => call(() => stage19cCommands.openThunderbirdProfile(index)),
   /** The system's folder dialog. */
   choose: (): Promise<TakeoverOpen> => call(() => stage19cCommands.chooseThunderbirdProfile()),
-  applyAccount: (token: TakeoverToken, index: number, accountId: AccountId): Promise<TakeoverApplied> =>
-    call(() => stage19cCommands.applyThunderbirdAccount(token, index, accountId)),
+  /**
+   * Stage 28 (decision 0096): `embedRemoteImages` fetches the images from the network of its HTML
+   * signatures once and embeds them; otherwise they are removed.
+   */
+  applyAccount: (token: TakeoverToken, index: number, accountId: AccountId, embedRemoteImages: boolean): Promise<TakeoverApplied> =>
+    call(() => stage19cCommands.applyThunderbirdAccount(token, index, accountId, embedRemoteImages)),
   importFolder: (token: TakeoverToken, index: number, mailboxId: MailboxId): Promise<MboxJob> =>
     call(() => stage19cCommands.importThunderbirdFolder(token, index, mailboxId)),
 };

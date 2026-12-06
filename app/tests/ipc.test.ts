@@ -232,6 +232,10 @@ describe("error codes", () => {
     "jmap_unavailable",
     // Stage 20 (decision 0060).
     "over_quota",
+    // Stage 28 (decision 0096): HTML signatures.
+    "signature_too_large",
+    "signature_image_refused",
+    "signature_file_unreadable",
   ];
 
   it("ERROR_CODES holds exactly the codes of the contract", () => {

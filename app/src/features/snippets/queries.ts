@@ -1,8 +1,10 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { refreshQuery } from "../../app/refreshQuery";
 import {
   snippetsIpc,
+  type HtmlSignatureInput,
   type IdentityId,
+  type MailScheme,
   type SignatureId,
   type SignatureInfo,
   type SignatureInput,
@@ -45,6 +47,39 @@ export function useSignatureImages(signatureId: SignatureId | null, enabled = tr
   });
 }
 
+/**
+ * Stage 28 (decision 0096): the live preview of an HTML signature's source (saves nothing, loads
+ * nothing from the network). Kept only briefly: every source typed is its own entry.
+ */
+export function htmlSignaturePreviewOptions(signatureId: SignatureId | null, source: string, scheme: MailScheme) {
+  return queryOptions({
+    queryKey: ["htmlSignaturePreview", signatureId, scheme, source] as const,
+    queryFn: () => snippetsIpc.previewHtmlSignature(signatureId, source, scheme),
+    gcTime: 30_000,
+  });
+}
+
+export function useHtmlSignaturePreview(signatureId: SignatureId | null, source: string, scheme: MailScheme) {
+  return useQuery({
+    ...htmlSignaturePreviewOptions(signatureId, source, scheme),
+    enabled: source.trim() !== "",
+    // The last preview stays while the next one is made (no flicker while typing).
+    placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Stage 28: a stored signature as the message shows it, for the composer's frame. Its time of
+ * change is part of the key, so a changed signature is rendered again.
+ */
+export function useRenderedSignature(signature: SignatureInfo | null, scheme: MailScheme, enabled = true) {
+  return useQuery({
+    queryKey: ["renderedSignature", signature?.id ?? "", signature?.updatedAt ?? 0, scheme] as const,
+    queryFn: () => snippetsIpc.renderSignature(signature?.id ?? "", scheme),
+    enabled: enabled && signature !== null,
+  });
+}
+
 function putSignature(queryClient: QueryClient, signature: SignatureInfo): void {
   queryClient.setQueryData<SignatureInfo[]>(signaturesQueryKey, (list) => {
     if (!list) return [signature];
@@ -63,6 +98,18 @@ export function useSaveSignature() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: SignatureInput) => snippetsIpc.saveSignature(input),
+    onSuccess: (saved) => {
+      putSignature(queryClient, saved.signature);
+      void queryClient.invalidateQueries({ queryKey: signatureImagesQueryKey(saved.signature.id) });
+    },
+  });
+}
+
+/** Stage 28: creates or changes an HTML signature (embedding its images from the web on request). */
+export function useSaveHtmlSignature() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: HtmlSignatureInput) => snippetsIpc.saveHtmlSignature(input),
     onSuccess: (saved) => {
       putSignature(queryClient, saved.signature);
       void queryClient.invalidateQueries({ queryKey: signatureImagesQueryKey(saved.signature.id) });
@@ -118,6 +165,7 @@ export function handleSnippetsEvent(queryClient: QueryClient, type: "signaturesC
   if (type === "signaturesChanged") {
     refreshQuery(queryClient, signaturesQueryKey);
     void queryClient.invalidateQueries({ queryKey: ["signatureImages"] });
+    void queryClient.invalidateQueries({ queryKey: ["renderedSignature"] });
   } else {
     refreshQuery(queryClient, templatesQueryKey);
   }

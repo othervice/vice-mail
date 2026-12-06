@@ -251,6 +251,9 @@ export const de: Translation = {
     signature: {
       preview: "Signatur",
       include: "Signatur anfügen",
+      // Stufe 28 (Entscheidung 0096): eine HTML-Signatur, vom Kern so gezeigt, wie sie gesendet wird.
+      frame: "Signatur, wie sie gesendet wird",
+      renderFailed: "Die Signatur ließ sich nicht anzeigen.",
     },
     quote: {
       include: "Ursprüngliche Nachricht zitieren",
@@ -545,7 +548,7 @@ export const de: Translation = {
     },
     signatures: {
       title: "Signaturen",
-      hint: "Signaturen gelten für alle deine Absenderadressen. Wähle unten, welche jede Adresse standardmäßig nutzt; in jeder Mail kannst du wechseln.",
+      hint: "Signaturen gelten für alle deine Absenderadressen. Schreib eine einfache im Editor oder füge eine HTML-Signatur aus einem Signatur-Generator oder von deiner Firma ein. Wähle unten, welche jede Adresse standardmäßig nutzt; in jeder Mail kannst du wechseln.",
       list: "Signaturen",
       empty: "Noch keine Signaturen. Lege eine an und wähle sie unten für deine Adressen.",
       noText: "(nur Bilder)",
@@ -567,6 +570,64 @@ export const de: Translation = {
       deleteFailed: "Die Signatur konnte nicht gelöscht werden.",
       deleteTitle: "Signatur „{{name}}“ löschen?",
       deleteBody: "Adressen, die sie nutzen, haben dann standardmäßig keine Signatur. Gesendete Mails behalten sie. Das lässt sich nicht rückgängig machen.",
+      // Stufe 28 (Entscheidung 0096): HTML-Signaturen aus Quelltext.
+      htmlBadge: "HTML",
+      kind: {
+        label: "Art",
+        hint: "Einfach: der Editor, ohne Farben. HTML: Quelltext mit Tabellen, Farben und Schriften, wie ihn Signatur-Generatoren liefern.",
+        editor: "Einfach",
+        html: "HTML",
+      },
+      html: {
+        source: "HTML-Quelltext",
+        sourceHint: "Füge das HTML deiner Signatur ein oder importiere eine Datei. Was nicht erlaubt ist (Skripte, Styles, Formulare, Bildadressen im Netz), wird beim Speichern entfernt; danach steht im Feld genau das, was gesendet wird.",
+        import: "HTML-Datei importieren\u00a0…",
+        importFailed: "Die HTML-Datei ließ sich nicht importieren.",
+        imageLimits: "Bilder als data: oder aus dem Netz (beim Speichern eingebettet): PNG, JPEG, GIF oder WebP, bis zu 8, jedes höchstens 96 KB und zusammen 128 KB.",
+        dropHint: "oder eine .html- oder .htm-Datei auf das Fenster ziehen",
+        dropHere: "Lass die HTML-Datei los, um den Quelltext damit zu füllen.",
+        dropOnlyHtml: "Hier lässt sich nur eine .html- oder .htm-Datei ablegen. Bilder gehören ins HTML, oder füge Bilddateien im einfachen Editor hinzu.",
+        preview: "Vorschau",
+        previewFrame: "Vorschau der Signatur",
+        previewEmpty: "Die Vorschau erscheint hier, sobald HTML im Feld steht.",
+        previewFailed: "Die Vorschau ließ sich nicht anzeigen.",
+        dark: "So kann sie im dunklen Modus aussehen",
+        remoteNote_one: "Lädt {{count}} Bild aus dem Netz ({{hosts}}). Beim Speichern fragt die App, ob es einmal geholt und eingebettet werden soll.",
+        remoteNote_other: "Lädt {{count}} Bilder aus dem Netz ({{hosts}}). Beim Speichern fragt die App, ob sie einmal geholt und eingebettet werden sollen.",
+        colors: "Die Signatur hat eigene Farben. Mails mit ihr bitten Mailprogramme, sie auf hellem Grund zu zeigen, wie gestaltet.",
+        remote: {
+          title: "Bilder aus dem Netz einbetten?",
+          body_one: "Diese Signatur lädt {{count}} Bild aus dem Netz: {{hosts}}. Einmal holen und in die Signatur einbetten? Sonst wird es entfernt.",
+          body_other: "Diese Signatur lädt {{count}} Bilder aus dem Netz: {{hosts}}. Einmal holen und in die Signatur einbetten? Sonst werden sie entfernt.",
+          embed: "Einbetten",
+          remove: "Entfernen",
+          cancel: "Abbrechen",
+        },
+        report: {
+          previewTitle: "Beim Bereinigen fällt weg",
+          savedTitle: "Beim Bereinigen ist weggefallen",
+          elements: "Elemente: {{names}}",
+          attributes: "Attribute: {{names}}",
+          styles: "CSS-Eigenschaften: {{names}}",
+          links_one: "{{count}} Link mit einer Adresse, die nicht http, https, mailto oder tel ist (sein Text bleibt)",
+          links_other: "{{count}} Links mit einer Adresse, die nicht http, https, mailto oder tel ist (ihr Text bleibt)",
+          image: "Bild {{index}} ({{source}}): {{problem}}",
+          problems: {
+            notOwn: "kein Bild dieser Signatur",
+            unsupported: "kein PNG-, JPEG-, GIF- oder WebP-Bild",
+            declined: "aus dem Netz, nicht geholt",
+            unreachable: "ließ sich nicht holen",
+            tooLarge: "{{size}}, mehr als die Grenze von {{limit}}",
+            tooMany: "mehr als {{limit}} Bilder",
+          },
+        },
+        toSimple: {
+          title: "Zum einfachen Editor wechseln?",
+          body: "Der einfache Editor behält Text, Links, einfache Formatierung und die Bilder der Signatur. Layout, Farben, Schriften und Tabellen der HTML-Signatur gehen beim Speichern verloren.",
+          confirm: "Zu „Einfach“ wechseln",
+          cancel: "HTML behalten",
+        },
+      },
     },
     defaults: {
       hint: "Standard-Signaturen jeder Absenderadresse.",
@@ -3910,6 +3971,19 @@ export const de: Translation = {
         title: "Das Postfach auf dem Server ist voll.",
         hint: "Entwürfe und Gesendetes lassen sich erst wieder speichern, wenn Platz ist. Suche nach larger:10M, um die größten Mails zu finden, lösche, was du nicht mehr brauchst, und leere dann den Papierkorb.",
       },
+      // Stufe 28 (Entscheidung 0096): HTML-Signaturen.
+      signature_too_large: {
+        title: "Die Signatur ist zu groß.",
+        hint: "Eine HTML-Signatur darf nach dem Bereinigen höchstens 48 KB HTML haben, eine importierte Datei höchstens 2 MB. Entferne, was du nicht brauchst, oder nimm eine kleinere Vorlage. Es wurde nichts gespeichert.",
+      },
+      signature_image_refused: {
+        title: "Ein Bild der Signatur ist zu groß, oder es sind zu viele.",
+        hint: "Eine Signatur darf bis zu 8 Bilder haben, jedes höchstens 96 KB und zusammen höchstens 128 KB. Nimm ein kleineres Bild; die Details nennen das abgelehnte. Es wurde nichts gespeichert.",
+      },
+      signature_file_unreadable: {
+        title: "Die HTML-Datei ließ sich nicht lesen.",
+        hint: "Prüfe, ob die Datei noch da ist, ob du sie öffnen darfst und ob es eine .html- oder .htm-Textdatei ist, und versuche es noch einmal.",
+      },
     },
   },
   // Stage 15 (decision 0037): in-app updates, opt-in.
@@ -4692,6 +4766,9 @@ export const de: Translation = {
     identities: "Adressen",
     signature: "Signatur: {{text}}",
     signatureUnreadable: "Die Signaturdatei konnte nicht gelesen werden.",
+    // Stufe 28 (Entscheidung 0096): Bilder, die eine HTML-Signatur aus dem Netz lädt.
+    embedImages: "Bilder der Signaturen einmal holen und einbetten ({{hosts}})",
+    embedImagesHint: "Sonst werden sie entfernt. So oder so laden die Signaturen danach nichts aus dem Netz.",
     setUp: "Einrichten\u00a0…",
     applyExisting: "Adressen und Signaturen übernehmen",
     applied: "Adressen hinzugefügt: {{identities}}, Signaturen: {{signatures}}.",

@@ -15,6 +15,10 @@
                                                MARK, as JSON (its Resent-* fields and raw bytes in base64)
     python3 testmail.py reply-to SUBJECT       bob answers alice's message with SUBJECT (In-Reply-To and
                                                References name its Message-ID; stage 20)
+    python3 testmail.py alice-message FOLDER MARK
+                                               stage 28: the newest message in alice's FOLDER whose Subject
+                                               contains MARK, as JSON: its parts (type, Content-ID, size,
+                                               decoded text of text parts) and its raw bytes in base64
 
 Host, ports, accounts and the CA come from testmail/accounts.env, as for every other client of
 the test server. Nothing here changes alice's mailbox except the delivery, the appended
@@ -311,6 +315,43 @@ def folder_count(folder: str, mark: str) -> dict:
     return {"folder": folder, "count": len(uids)}
 
 
+def alice_message(folder: str, mark: str) -> dict:
+    """Stage 28: a message as alice's server stored it (read-only, EXAMINE), with its parts decoded
+    by Python's email package, independently of the app's parser."""
+    env = load_env()
+    imap = login(env)
+    try:
+        check(*imap.select(quoted(folder), readonly=True), f"EXAMINE {folder}")
+        uids = check(*imap.uid("SEARCH", "SUBJECT", f'"{mark}"'), "SEARCH")[0].split()
+        if not uids:
+            imap.logout()
+            return {"found": False}
+        typ, data = imap.uid("FETCH", uids[-1], "(BODY.PEEK[])")
+        raw = next(part[1] for part in check(typ, data, "FETCH") if isinstance(part, tuple))
+        imap.logout()
+    except BaseException:
+        imap.shutdown()
+        raise
+    message = email.message_from_bytes(raw)
+    parts = []
+    for part in message.walk():
+        entry = {"type": part.get_content_type(), "contentId": part.get("Content-ID")}
+        if not part.is_multipart():
+            data = part.get_payload(decode=True) or b""
+            entry["size"] = len(data)
+            entry["magic"] = data[:8].hex()
+            if part.get_content_maintype() == "text":
+                entry["text"] = data.decode(part.get_content_charset() or "utf-8", errors="replace")
+        parts.append(entry)
+    return {
+        "found": True,
+        "count": len(uids),
+        "subject": message.get("Subject"),
+        "parts": parts,
+        "raw": base64.b64encode(raw).decode("ascii"),
+    }
+
+
 def append_bob(files: list[str]) -> dict:
     """Stage 21: appends .eml files unchanged to bob's INBOX (a second account in the unified inbox)."""
     env = load_env()
@@ -408,6 +449,9 @@ def main() -> int:
         return 0
     if len(sys.argv) == 3 and sys.argv[1] == "reply-to":
         print(json.dumps(reply_to(sys.argv[2])))
+        return 0
+    if len(sys.argv) == 4 and sys.argv[1] == "alice-message":
+        print(json.dumps(alice_message(sys.argv[2], sys.argv[3])))
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "folder-count":
         print(json.dumps(folder_count(sys.argv[2], sys.argv[3])))

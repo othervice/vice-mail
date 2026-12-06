@@ -167,6 +167,10 @@ export const config = {
     // app started again and removes the accounts.
     "./tests/e2e/stage27-draft.e2e.mjs",
     "./tests/e2e/stage27-draft-restart.e2e.mjs",
+    // Stage 28 (decision 0096): an HTML signature from source (a table, a colour, a data: PNG)
+    // with its preview, in the composer and in the sent copy. Sets up and removes alice itself,
+    // deletes the signature again and sends one `S28 signature <run>` message to alice.
+    "./tests/e2e/stage28-html-signature.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
   maxInstances: 1,

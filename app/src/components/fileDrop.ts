@@ -58,6 +58,14 @@ export function droppedFiles(transfer: DataTransfer): DroppedFiles {
   return { files: Array.from(transfer.files), folders };
 }
 
+/**
+ * Stage 28 (decision 0096): an HTML file, by its name or type, for the source of an HTML
+ * signature (the core reads it and refuses one that is no text).
+ */
+export function isHtmlFile(file: File): boolean {
+  return /\.html?$/i.test(file.name) || file.type === "text/html";
+}
+
 /** What a receiver shows for dropped folders: like a path that is no file (`invalid_argument`). */
 export function folderError(folders: readonly string[]): CoreError {
   return new CoreError({ code: "invalid_argument", message: `${folders.join(", ")}: a folder is not a file`, detail: null });

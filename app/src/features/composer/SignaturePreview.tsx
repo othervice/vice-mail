@@ -1,5 +1,11 @@
 import { Fragment, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
+import { ErrorNotice } from "../../components/ErrorNotice";
+import type { SignatureInfo } from "../../services/ipc";
+import { useAppliedTheme } from "../preferences/theme";
+import { useRenderedSignature } from "../snippets/queries";
+import { SignatureFrame } from "../snippets/SignatureFrame";
 
 /** How deep the preview follows nested elements; a signature never needs more. */
 const MAX_DEPTH = 24;
@@ -80,4 +86,35 @@ function render(node: Node, depth: number): ReactNode {
 export function SignatureHtml({ html }: { html: string }) {
   const document = new DOMParser().parseFromString(html, "text/html");
   return <>{children(document.body, 0)}</>;
+}
+
+/**
+ * Stage 28 (decision 0096): an HTML signature in the composer, exactly as it is sent: rendered
+ * by the core (`renderSignature`) for the app's theme and shown in the mail frame's sandbox,
+ * never as HTML in the page. Its stored HTML is not trusted here (it may come from another
+ * device), so it is never read by the page.
+ */
+export function SignatureFrameView({ signature }: { signature: SignatureInfo }) {
+  const { t } = useTranslation();
+  const theme = useAppliedTheme();
+  const rendered = useRenderedSignature(signature, theme === "dark" ? "dark" : "light");
+  if (rendered.isError) {
+    return (
+      <ErrorNotice
+        context={t("composer.signature.renderFailed")}
+        error={rendered.error}
+        onRetry={() => void rendered.refetch()}
+        data-testid="composer-signature-error"
+      />
+    );
+  }
+  if (!rendered.data) return null;
+  return (
+    <SignatureFrame
+      srcdoc={rendered.data.srcdoc}
+      colors={rendered.data.colors}
+      title={t("composer.signature.frame")}
+      data-testid="composer-signature-frame"
+    />
+  );
 }

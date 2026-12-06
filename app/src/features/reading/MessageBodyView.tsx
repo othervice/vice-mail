@@ -45,19 +45,43 @@ export function HtmlBody({ srcdoc, title, scrollerRef, colors }: HtmlBodyProps) 
         dark ? "bg-surface" : "bg-mail-canvas",
       )}
     >
-      <iframe
-        ref={frameRef}
-        sandbox={MAIL_FRAME_SANDBOX}
-        srcDoc={srcdoc}
-        title={title}
-        referrerPolicy="no-referrer"
-        data-testid="mail-frame"
-        data-colors={colors}
-        // The frame's scheme matches its document's (the core sets it): light for the white
-        // canvas, dark for the adapted mail.
-        className={cx("block h-0 w-full border-0", dark ? "bg-surface scheme-dark" : "bg-mail-canvas scheme-light")}
-      />
+      <MailFrame frameRef={frameRef} srcdoc={srcdoc} title={title} colors={colors} data-testid="mail-frame" />
     </div>
+  );
+}
+
+interface MailFrameProps {
+  frameRef: RefObject<HTMLIFrameElement | null>;
+  /** From the core, unchanged: it starts with the mandatory meta CSP and is sanitized. */
+  srcdoc: string;
+  title: string;
+  colors: MailColors;
+  /** Stage 28: a frame that is only shown (a signature) is no stop for the Tab key. */
+  focusable?: boolean;
+  "data-testid": string;
+}
+
+/**
+ * The one frame element for HTML the core rendered (a mail; since stage 28, decision 0096, also a
+ * signature): always this sandbox, the core's `srcdoc`, no referrer. Its height is set by
+ * `useFrameHeight`.
+ */
+export function MailFrame({ frameRef, srcdoc, title, colors, focusable = true, ...rest }: MailFrameProps) {
+  const dark = colors !== "original";
+  return (
+    <iframe
+      ref={frameRef}
+      sandbox={MAIL_FRAME_SANDBOX}
+      srcDoc={srcdoc}
+      title={title}
+      referrerPolicy="no-referrer"
+      {...(!focusable && { tabIndex: -1 })}
+      data-testid={rest["data-testid"]}
+      data-colors={colors}
+      // The frame's scheme matches its document's (the core sets it): light for the white
+      // canvas, dark for the adapted mail.
+      className={cx("block h-0 w-full border-0", dark ? "bg-surface scheme-dark" : "bg-mail-canvas scheme-light")}
+    />
   );
 }
 

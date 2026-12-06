@@ -216,7 +216,7 @@ const PREVIEW: TakeoverPreview = {
           email: "alice@vicemail.test",
           name: "Alice Example",
           replyTo: null,
-          signature: { html: true, preview: "Alice\nExample Ltd.", fromFile: false },
+          signature: { html: true, preview: "Alice\nExample Ltd.", fromFile: false, remoteHosts: [] },
           signatureUnreadable: false,
         },
       ],

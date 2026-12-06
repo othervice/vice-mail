@@ -24,20 +24,37 @@ import { useMailboxes } from "../../mailboxes/queries";
 import { formatSize } from "../../reading/format";
 import { AddAccount } from "./AddAccount";
 
+/**
+ * Stage 28 (decision 0096): the hosts the HTML signatures of an account's addresses load images
+ * from, each once.
+ */
+export function signatureHosts(account: TakeoverAccount): string[] {
+  return [...new Set(account.identities.flatMap((identity) => identity.signature?.remoteHosts ?? []))];
+}
+
 /** One account of the profile: what it has, and "Set up" (the normal setup, prefilled). */
 function AccountCard({
   preview,
   account,
   setUp,
   onSetUp,
+  embedRemoteImages,
+  onEmbedChange,
 }: {
   preview: TakeoverPreview;
   account: TakeoverAccount;
   setUp: Account | undefined;
   onSetUp: () => void;
+  /** Stage 28: fetch the signatures' images from the web once and embed them (default off). */
+  embedRemoteImages: boolean;
+  onEmbedChange: (embed: boolean) => void;
 }) {
   const { t } = useTranslation();
-  const apply = useMutation({ mutationFn: (accountId: AccountId) => takeoverIpc.applyAccount(preview.token, account.index, accountId) });
+  const embedHintId = useId();
+  const apply = useMutation({
+    mutationFn: (accountId: AccountId) => takeoverIpc.applyAccount(preview.token, account.index, accountId, embedRemoteImages),
+  });
+  const hosts = signatureHosts(account);
   const server = account.imap;
   return (
     <li className="flex flex-col gap-2 rounded-card border border-border-subtle bg-surface-raised p-4 shadow-card" data-testid="takeover-account">
@@ -87,6 +104,27 @@ function AccountCard({
             </li>
           ))}
         </ul>
+      )}
+      {account.kind === "imap" && hosts.length > 0 && (
+        <label className="flex items-start gap-2 text-13 text-primary">
+          <input
+            type="checkbox"
+            checked={embedRemoteImages}
+            disabled={apply.isPending || apply.isSuccess}
+            aria-describedby={embedHintId}
+            onChange={(e) => {
+              onEmbedChange(e.target.checked);
+            }}
+            className="mt-[calc((var(--ui-line-height-13)-var(--ui-icon-small))/2)]"
+            data-testid="takeover-embed-images"
+          />
+          <span className="flex min-w-0 flex-col gap-1">
+            <span className="break-words">{t("takeover.embedImages", { hosts: hosts.join(", ") })}</span>
+            <span id={embedHintId} className="text-12 text-secondary">
+              {t("takeover.embedImagesHint")}
+            </span>
+          </span>
+        </label>
       )}
       {apply.isSuccess && <Applied applied={apply.data} />}
       {apply.isError && <ErrorNotice context={t("takeover.applyFailed")} error={apply.error} />}
@@ -192,6 +230,8 @@ function Preview({ preview, onBack }: { preview: TakeoverPreview; onBack: () => 
   const { t } = useTranslation();
   const accounts = useAccounts().data ?? [];
   const [settingUp, setSettingUp] = useState<TakeoverAccount | null>(null);
+  // Stage 28: per account of the profile, whether its signatures' images are embedded (off).
+  const [embed, setEmbed] = useState<Readonly<Record<number, boolean>>>({});
   const [added, setAdded] = useState<{ email: string; applied: TakeoverApplied } | null>(null);
   const [applyError, setApplyError] = useState<CoreError | null>(null);
 
@@ -219,7 +259,7 @@ function Preview({ preview, onBack }: { preview: TakeoverPreview; onBack: () => 
             onAdded: (account) => {
               const email = settingUp.email;
               setSettingUp(null);
-              takeoverIpc.applyAccount(preview.token, settingUp.index, account.id).then(
+              takeoverIpc.applyAccount(preview.token, settingUp.index, account.id, embed[settingUp.index] ?? false).then(
                 (applied) => {
                   setAdded({ email, applied });
                 },
@@ -267,6 +307,10 @@ function Preview({ preview, onBack }: { preview: TakeoverPreview; onBack: () => 
                 setUp={accounts.find((a) => a.email.toLowerCase() === account.email.toLowerCase())}
                 onSetUp={() => {
                   setSettingUp(account);
+                }}
+                embedRemoteImages={embed[account.index] ?? false}
+                onEmbedChange={(next) => {
+                  setEmbed((current) => ({ ...current, [account.index]: next }));
                 }}
               />
             ))}

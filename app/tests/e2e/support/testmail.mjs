@@ -89,6 +89,12 @@ export const attachmentDigests = (file) => helper("attachments", file);
 /** Stage 19: the message in bob's INBOX whose subject contains `mark` (redirect test). */
 export const bobMessage = (mark) => helper("bob-message", mark);
 
+/**
+ * Stage 28: the newest message in alice's `folder` with `mark` in its subject, parsed by Python's
+ * email package: `{ found, count, subject, parts: [{ type, contentId, size, magic, text? }], raw }`.
+ */
+export const aliceMessage = (folder, mark) => helper("alice-message", folder, mark);
+
 /** Stage 21: how many of alice's messages in `folder` have `mark` in their subject. */
 export const folderCount = (folder, mark) => helper("folder-count", folder, mark);
 
