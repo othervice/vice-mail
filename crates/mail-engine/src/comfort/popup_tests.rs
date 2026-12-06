@@ -186,7 +186,18 @@ async fn new_mail_shows_as_popup_cards_by_the_same_rules() {
             .cards[0]
             .deleted
     );
-    let undone = h.core.undo_popup_delete(urgent.id).await.expect("undo");
+    // "Undo" needs the copy in the trash known here (the trash's next sync), which a slow
+    // machine can see after the server shows it; until then the core says "not yet".
+    let deadline = Instant::now() + WAIT;
+    let undone = loop {
+        match h.core.undo_popup_delete(urgent.id).await {
+            Ok(popup) => break popup,
+            Err(err) => {
+                assert!(Instant::now() < deadline, "undo: {err:?}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+    };
     assert!(!undone.cards[0].deleted);
     eventually("back in the inbox on the server", || async {
         h.server.read(|s| {
