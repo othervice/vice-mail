@@ -15,7 +15,7 @@ use mail_mcp::{AccessKind, ClientToken, ToolName};
 use mail_model::{CoreError, McpConnectionTest, McpHostState, McpRefusal, McpTestProblem, McpTool};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStdin, ChildStdout, Command};
+use tokio::process::{Child, ChildStdin, ChildStdout};
 use tokio::sync::broadcast;
 
 use super::{lock, log};
@@ -239,7 +239,7 @@ async fn talk(
     endpoint: &str,
     token: &str,
 ) -> Result<Talked, (McpTestProblem, String)> {
-    let mut child = Command::new(helper)
+    let mut child = mail_mcp::process::command(helper)
         .env(ENV_ENDPOINT, endpoint)
         .env(ENV_TOKEN, token)
         // A token file in the app's own environment would win over the probe's token.

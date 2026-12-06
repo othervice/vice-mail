@@ -31,6 +31,7 @@ pub mod mcp;
 pub mod output;
 pub mod permissions;
 pub mod preview;
+pub mod process;
 pub mod tools;
 
 pub use access::{

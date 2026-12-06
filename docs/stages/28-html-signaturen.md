@@ -132,6 +132,17 @@ Mail geht.
   anlegen (Quelltext mit Tabelle, Farbe, `data:`-Bild), im Composer sehen, an den Testserver
   senden, gesendete Mail enthält Tabelle und Bild.
 
+### 7 — Keine aufblitzenden Konsolenfenster unter Windows
+
+- Gemeldet (06.12.2026): „ausserdem wenn man etwas läd gehen auch immer kurz solche cmd fenster
+  auf, das muss weg, das stört“.
+- Ursache: Die App startet für jede Mail mit Bildern (Neukodieren, 0046) und jede
+  Anhang-Vorschau (0043) den Hilfsprozess `mail-mcp.exe` und liest während er läuft dessen
+  Speicher mit `tasklist` ab. Beides sind Konsolenprogramme; ohne `CREATE_NO_WINDOW` öffnet
+  Windows für jeden Start ein Konsolenfenster (ebenso beim Test der MCP-Verbindung).
+- Umsetzen: alle Kindprozesse über `mail_mcp::process::command` (setzt `CREATE_NO_WINDOW`),
+  ein Strukturtest verhindert neue Starts ohne. Prüfliste Windows 29.1.
+
 ### 6 — Dokumente und Version
 
 `docs/ARCHITECTURE.md` (Security boundaries, Datenmodell, Netzverbindungen, Commands),
@@ -164,7 +175,9 @@ Mail geht.
 6. Thunderbird-Übernahme einer HTML-Signatur behält das Layout.
 7. Composer zeigt die HTML-Signatur wie gesendet, hell und dunkel.
 8. Einfache Signaturen unverändert (bestehende Tests grün).
-9. `scripts/check.sh` grün, Server-Tests grün, Desktop-Tests grün; 0.1.7 als GitHub-Release
+9. Unter Windows öffnet sich beim Lesen von Mails mit Bildern, bei Anhang-Vorschauen und beim
+   MCP-Test kein Konsolenfenster mehr (Strukturtest; auf Windows selbst durch den Menschen).
+10. `scripts/check.sh` grün, Server-Tests grün, Desktop-Tests grün; 0.1.7 als GitHub-Release
    „Latest“ und Gitea-Sicherung.
 
 ## Ergebnis

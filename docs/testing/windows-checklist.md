@@ -786,6 +786,25 @@ Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue M
   Neustart bleibt die Spalte ausgeblendet.
 - **Ergebnis:**
 
+## 29. HTML-Signaturen und keine Konsolenfenster (Stufe 28, 0096)
+
+**29.1 Keine aufblitzenden cmd-Fenster**
+- **Tun:** Mehrere Mails mit Bildern öffnen (Newsletter), eine mit Bildern aus dem Netz und
+  „einmal laden“, eine PDF- und eine Bild-Anlage in der Vorschau öffnen; unter Einstellungen →
+  KI-Zugriff (MCP) „Verbindung testen“, falls MCP an ist.
+- **Erwartet:** Zu keinem Zeitpunkt geht ein schwarzes Konsolenfenster auf, auch nicht kurz;
+  Bilder und Vorschauen erscheinen wie bisher.
+- **Ergebnis:**
+
+**29.2 HTML-Signatur**
+- **Tun:** Einstellungen → Signaturen → neue Signatur, Art „HTML“, eine Signatur aus einem
+  Generator (Tabelle, Farben, Logo als Adresse im Netz) einfügen oder als `.html` importieren,
+  speichern und das Einbetten der Bilder bestätigen. Eine neue Mail an sich selbst schicken und
+  in Outlook oder im Browser-Webmail ansehen, hell und dunkel, Skalierung 100 % und 150 %.
+- **Erwartet:** Vorschau und gesendete Mail zeigen das Layout mit Farben und Logo; das Logo
+  erscheint beim Empfänger ohne „externe Inhalte laden“.
+- **Ergebnis:**
+
 ## Notizen und „Wartet auf“
 
 _Platz für alles, was nicht in die Schritte passt._

@@ -22,8 +22,9 @@
 //! watchdog. The app's process never decodes an image of a mail, and the web view's decoders see
 //! only what the helper wrote.
 //!
-//! Nothing here uses `unsafe` or a new dependency. The Windows path (`tasklist`, `mail-mcp.exe`)
-//! is written for Windows but has not run there.
+//! Nothing here uses `unsafe` or a new dependency. On Windows both children (`mail-mcp.exe`,
+//! `tasklist`) start without a console window ([`crate::process::command`]); before 0.1.7 one
+//! flashed up for each of them.
 
 use std::path::Path;
 use std::process::{ExitCode, Stdio};
@@ -367,7 +368,7 @@ async fn run_watched(
     bytes: Vec<u8>,
     limits: PreviewLimits,
 ) -> Result<Vec<u8>, PreviewError> {
-    let mut child = tokio::process::Command::new(helper)
+    let mut child = crate::process::command(helper)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -450,7 +451,7 @@ async fn run_watched(
 pub async fn resident_bytes(pid: u32) -> Option<u64> {
     let output = if cfg!(windows) {
         // Untested on Windows: "image","pid","session","#","12.345 K" (separators per locale).
-        tokio::process::Command::new("tasklist")
+        crate::process::command("tasklist")
             .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
@@ -458,7 +459,7 @@ pub async fn resident_bytes(pid: u32) -> Option<u64> {
             .await
             .ok()?
     } else {
-        tokio::process::Command::new("/bin/ps")
+        crate::process::command("/bin/ps")
             .args(["-o", "rss=", "-p", &pid.to_string()])
             .stdin(Stdio::null())
             .stderr(Stdio::null())
