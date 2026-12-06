@@ -25,6 +25,8 @@ pub struct SanitizeNotes {
 pub enum SnippetError {
     /// The input or the sanitised result is larger than allowed.
     TooLarge { bytes: usize, max: usize },
+    /// The input is nested too deeply or has too many tags to be parsed safely.
+    TooComplex,
 }
 
 impl fmt::Display for SnippetError {
@@ -33,6 +35,7 @@ impl fmt::Display for SnippetError {
             Self::TooLarge { bytes, max } => {
                 write!(f, "too large: {bytes} bytes, at most {max}")
             }
+            Self::TooComplex => f.write_str("too deeply nested or too many tags"),
         }
     }
 }

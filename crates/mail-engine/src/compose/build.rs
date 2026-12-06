@@ -1,6 +1,8 @@
 //! A stored draft as a message: the composer's parts put together (decision 0016: what the
 //! user wrote, the identity's text signature, the quote) and handed to `mail_content`'s
 //! builder, for the Drafts folder (lenient: no recipient needed) or for sending (strict).
+//! Stage 28 (decision 0096): an HTML signature goes to the builder as a part of its own, in the
+//! HTML format only; the text format gets its text.
 
 use std::path::Path;
 
@@ -48,8 +50,18 @@ pub(crate) fn default_sender(identities: &[(Identity, Option<String>)]) -> Optio
         })
 }
 
-/// The body as (text, editor HTML) of the message.
-fn body(draft: &StoredDraft, sender: &Sender) -> (String, Option<String>) {
+/// The body of a message: the text, and the HTML parts (stage 28: an HTML signature and what
+/// follows it are parts of their own).
+#[derive(Debug, Default)]
+struct Body {
+    text: String,
+    html: Option<String>,
+    html_signature: Option<String>,
+    html_after: Option<String>,
+}
+
+/// The body of the message.
+fn body(draft: &StoredDraft, sender: &Sender) -> Body {
     let signature: Option<&Signature> = sender
         .signature
         .as_ref()
@@ -82,7 +94,12 @@ fn body(draft: &StoredDraft, sender: &Sender) -> (String, Option<String>) {
                     QuotePosition::Below => ReplyPosition::BelowQuote,
                 },
             });
-            (assembled.text, Some(assembled.html))
+            Body {
+                text: assembled.text,
+                html: Some(assembled.html),
+                html_signature: assembled.signature_html,
+                html_after: assembled.html_after,
+            }
         }
         ComposeFormat::Text => {
             let mut own = draft.body_text.replace("\r\n", "\n").trim_end().to_owned();
@@ -98,7 +115,10 @@ fn body(draft: &StoredDraft, sender: &Sender) -> (String, Option<String>) {
                 (QuotePosition::Above, false) => format!("{own}\n\n{quote}"),
                 (QuotePosition::Below, false) => format!("{quote}\n\n{own}"),
             };
-            (format!("{}\n", text.trim_end_matches('\n')), None)
+            Body {
+                text: format!("{}\n", text.trim_end_matches('\n')),
+                ..Body::default()
+            }
         }
     }
 }
@@ -140,7 +160,7 @@ pub(crate) fn outgoing(
     files: Files,
     date: i64,
 ) -> OutgoingMessage {
-    let (text, html) = body(draft, sender);
+    let body = body(draft, sender);
     let mut inline_images = files.inline_images;
     // The signature's own images (stage 10); only those its HTML shows are written.
     if draft.include_signature
@@ -169,8 +189,10 @@ pub(crate) fn outgoing(
             })
             .collect(),
         subject: draft.subject.clone(),
-        text: Some(text),
-        html,
+        text: Some(body.text),
+        html: body.html,
+        html_signature: body.html_signature,
+        html_after: body.html_after,
         attachments: files.attachments,
         inline_images,
         message_id: draft.message_id_header.clone(),

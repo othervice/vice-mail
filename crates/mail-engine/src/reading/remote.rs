@@ -74,11 +74,31 @@ impl RemoteImages {
         max_image: usize,
         max_total: usize,
     ) -> HashMap<String, ImageBytes> {
+        self.fetch_each(urls, max_image, max_total)
+            .await
+            .into_iter()
+            .filter_map(|(url, result)| result.ok().map(|bytes| (url, bytes)))
+            .collect()
+    }
+
+    /// Like [`RemoteImages::fetch_all`], with the reason for every URL that did not arrive
+    /// (stage 28: the images of an HTML signature are named one by one). A URL beyond
+    /// [`MAX_IMAGES`] or the time limit is [`FetchFailure::Failed`].
+    pub async fn fetch_each(
+        &self,
+        urls: Vec<String>,
+        max_image: usize,
+        max_total: usize,
+    ) -> HashMap<String, Result<ImageBytes, FetchFailure>> {
+        let mut results: HashMap<String, Result<ImageBytes, FetchFailure>> = urls
+            .iter()
+            .map(|url| (url.clone(), Err(FetchFailure::Failed)))
+            .collect();
         let Ok(client) = self.client.clone() else {
             if let Err(err) = &self.client {
                 tracing::error!(error = %err, "no HTTP client for external images");
             }
-            return HashMap::new();
+            return results;
         };
         let budget = Arc::new(AtomicUsize::new(max_total));
         let permits = Arc::new(Semaphore::new(PARALLEL));
@@ -91,29 +111,65 @@ impl RemoteImages {
             tasks.spawn(async move {
                 let _permit = permits.acquire_owned().await.ok()?;
                 match fetch_one(&client, &url, allow_loopback, max_image, &budget).await {
-                    Ok(bytes) => Some((url, bytes)),
+                    Ok(bytes) => Some((url, Ok(bytes))),
                     Err(reason) => {
                         let host = Url::parse(&url)
                             .ok()
                             .and_then(|u| u.host_str().map(str::to_owned));
                         tracing::info!(host, %reason, "external image not loaded");
-                        None
+                        let failure = match reason {
+                            FetchError::TooLarge(size) => FetchFailure::TooLarge(size),
+                            FetchError::Other(_) => FetchFailure::Failed,
+                        };
+                        Some((url, Err(failure)))
                     }
                 }
             });
         }
-        let mut images = HashMap::new();
         let collect = async {
             while let Some(joined) = tasks.join_next().await {
-                if let Ok(Some((url, bytes))) = joined {
-                    images.insert(url, bytes);
+                if let Ok(Some((url, result))) = joined {
+                    results.insert(url, result);
                 }
             }
         };
         if tokio::time::timeout(MAIL_DEADLINE, collect).await.is_err() {
             tracing::info!("external images: time limit for the mail reached");
         }
-        images
+        results
+    }
+}
+
+/// Why an image did not arrive (stage 28, [`RemoteImages::fetch_each`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FetchFailure {
+    /// Larger than the limit for one image; its size when the server named it.
+    TooLarge(Option<u64>),
+    /// Anything else: an address that is not allowed, a status other than 200, the
+    /// connection, a time limit, the budget of all images.
+    Failed,
+}
+
+/// Why one fetch failed, for the log and [`FetchFailure`].
+#[derive(Debug)]
+enum FetchError {
+    TooLarge(Option<u64>),
+    Other(String),
+}
+
+impl std::fmt::Display for FetchError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::TooLarge(Some(size)) => write!(f, "too large ({size} bytes)"),
+            Self::TooLarge(None) => f.write_str("too large"),
+            Self::Other(reason) => f.write_str(reason),
+        }
+    }
+}
+
+impl From<String> for FetchError {
+    fn from(reason: String) -> Self {
+        Self::Other(reason)
     }
 }
 
@@ -141,7 +197,7 @@ async fn fetch_one(
     allow_loopback: bool,
     max_image: usize,
     budget: &AtomicUsize,
-) -> Result<ImageBytes, String> {
+) -> Result<ImageBytes, FetchError> {
     let mut url = Url::parse(url).map_err(|err| format!("bad URL: {err}"))?;
     let mut redirects = 0;
     loop {
@@ -156,7 +212,7 @@ async fn fetch_one(
         if status.is_redirection() {
             redirects += 1;
             if redirects > MAX_REDIRECTS {
-                return Err("too many redirects".into());
+                return Err(FetchError::Other("too many redirects".into()));
             }
             let location = response
                 .headers()
@@ -169,7 +225,7 @@ async fn fetch_one(
             continue;
         }
         if status != StatusCode::OK {
-            return Err(format!("status {status}"));
+            return Err(FetchError::Other(format!("status {status}")));
         }
         return read_limited(response, max_image, budget).await;
     }
@@ -198,12 +254,10 @@ async fn read_limited(
     mut response: reqwest::Response,
     max_image: usize,
     budget: &AtomicUsize,
-) -> Result<ImageBytes, String> {
-    let too_large = || format!("larger than {max_image} bytes");
-    if response
-        .content_length()
-        .is_some_and(|len| len > max_image as u64)
-    {
+) -> Result<ImageBytes, FetchError> {
+    let length = response.content_length();
+    let too_large = || FetchError::TooLarge(length);
+    if length.is_some_and(|len| len > max_image as u64) {
         return Err(too_large());
     }
     let mut body = Vec::new();
@@ -217,7 +271,9 @@ async fn read_limited(
         }
         // Takes the bytes from the mail's total budget; refuses once it is used up.
         if !take_budget(budget, chunk.len()) {
-            return Err("the mail's image budget is used up".into());
+            return Err(FetchError::Other(
+                "the mail's image budget is used up".into(),
+            ));
         }
         body.extend_from_slice(&chunk);
     }

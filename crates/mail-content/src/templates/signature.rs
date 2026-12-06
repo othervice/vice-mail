@@ -1,5 +1,7 @@
 //! Signatures: allowlisted HTML for the editor and its plain-text form.
 
+use mail_model::SignatureKind;
+
 use super::snippet::{SanitizeNotes, SnippetError, check_size, sanitize};
 use crate::compose::{Block, Inline, html_blocks, text_blocks, trim_paragraphs};
 use crate::text::html_to_text;
@@ -11,11 +13,15 @@ pub const MAX_SIGNATURE_BYTES: usize = 16 * 1024;
 pub const SIGNATURE_SEPARATOR: &str = "-- ";
 
 /// A signature as stored: allowlisted editor HTML and the plain text, both without the
-/// separator (it is added when the message is put together).
+/// separator (it is added when the message is put together). An HTML signature (stage 28,
+/// [`SignatureKind::Html`], see [`Signature::html_kind`]) has HTML cleaned by [`crate::clean_html_signature`] instead; it is
+/// put into the message as it is, not through the editor's document model.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Signature {
     pub html: String,
     pub text: String,
+    /// Stage 28: editor HTML (the default) or a cleaned HTML signature.
+    pub kind: SignatureKind,
 }
 
 impl Signature {
@@ -26,7 +32,14 @@ impl Signature {
         drop_separator(&mut blocks);
         let html = check_size(&blocks, MAX_SIGNATURE_BYTES)?;
         let text = clean_text(&html_to_text(&html));
-        Ok((Self { html, text }, notes))
+        Ok((
+            Self {
+                html,
+                text,
+                kind: SignatureKind::Editor,
+            },
+            notes,
+        ))
     }
 
     /// From plain text (lines and links, no formatting).
@@ -42,7 +55,22 @@ impl Signature {
         let mut blocks = text_blocks(&text);
         trim_paragraphs(&mut blocks);
         let html = check_size(&blocks, MAX_SIGNATURE_BYTES)?;
-        Ok(Self { html, text })
+        Ok(Self {
+            html,
+            text,
+            kind: SignatureKind::Editor,
+        })
+    }
+
+    /// An HTML signature as stored (stage 28): HTML cleaned by
+    /// [`crate::clean_html_signature`] and its text. The HTML goes into a message as it is (it is
+    /// cleaned once more when the message is built, which leaves it as it is).
+    pub fn html_kind(html: String, text: String) -> Self {
+        Self {
+            html,
+            text,
+            kind: SignatureKind::Html,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -88,7 +116,7 @@ fn drop_separator(blocks: &mut Vec<Block>) {
 
 /// Line ends `\n`, trailing white space of lines and blank lines at both ends removed, no
 /// control characters except tabs.
-fn clean_text(text: &str) -> String {
+pub(super) fn clean_text(text: &str) -> String {
     let lines: Vec<String> = text
         .replace("\r\n", "\n")
         .split('\n')

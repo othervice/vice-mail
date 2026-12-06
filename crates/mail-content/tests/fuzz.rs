@@ -1,7 +1,7 @@
 //! Fuzz-like tests with a fixed seed: mutated corpus mails, random tag soup, random CSS,
 //! random file names, mutated attachments for the preview decoders (images, PDF, text), the
 //! sender check (stage 24) on every mutated mail, the
-//! composer's HTML cleaners, MIME structure bombs and the HTML guard against the real parser. Nothing may panic, the sanitiser output must pass the independent
+//! composer's HTML cleaners, the cleaner of HTML signatures (stage 28), MIME structure bombs and the HTML guard against the real parser. Nothing may panic, the sanitiser output must pass the independent
 //! checker for every input, every image in it must be one the re-encoder wrote (finding C-4),
 //! sanitised file names must be harmless and stable, and previews may only ever be re-encoded
 //! PNG/JPEG or cleaned text within their limits.
@@ -23,12 +23,13 @@ use std::fs;
 use std::sync::{Mutex, Once};
 use std::time::{Duration, Instant};
 
-use common::{Mode, Rng, eml_files, violations};
+use common::{Mode, Rng, composer_violations_with, eml_files, signature_violations, violations};
 use mail_content::{
-    MAIL_CSP, ParseProblem, RenderOptions, SenderContext, SenderFacts, attachment_bytes,
-    calendar_parts, check_link, check_sender, clean_pasted_html, html_to_text,
-    html_to_visible_text, mail_html, parse, parse_mailto, parse_report, preview_from_html,
-    preview_kind, render_html, render_preview, render_text, sanitize_filename, strip_hidden_chars,
+    MAIL_CSP, ParseProblem, RenderOptions, SenderContext, SenderFacts, SignatureImageChoice,
+    SignatureImageSource, attachment_bytes, calendar_parts, check_link, check_sender,
+    clean_html_signature, clean_pasted_html, html_to_text, html_to_visible_text, mail_html, parse,
+    parse_mailto, parse_report, preview_from_html, preview_kind, render_html, render_preview,
+    render_text, sanitize_filename, strip_hidden_chars,
 };
 use mail_model::{
     AttachmentPreview, MAX_PREVIEW_EDGE, MAX_PREVIEW_TEXT_BYTES, MailScheme, PreviewError,
@@ -660,110 +661,9 @@ fn random_links_are_checked_without_panic() {
 // allowlist. Whatever goes in, nothing active, styled from outside or loading from the network
 // may come out.
 
-/// Element names the composer must never emit.
-const COMPOSER_FORBIDDEN: &[&str] = &[
-    "script",
-    "style",
-    "iframe",
-    "frame",
-    "frameset",
-    "object",
-    "embed",
-    "applet",
-    "form",
-    "input",
-    "button",
-    "textarea",
-    "select",
-    "link",
-    "meta",
-    "base",
-    "svg",
-    "math",
-    "video",
-    "audio",
-    "source",
-    "picture",
-    "track",
-    "template",
-    "noscript",
-    "xmp",
-    "plaintext",
-    "title",
-    "portal",
-    "dialog",
-];
-
 /// Problems of composer output (`images`: whether `cid:` images may stay).
 fn composer_violations(html: &str, images: bool) -> Vec<String> {
-    use html5ever::tendril::TendrilSink;
-    use markup5ever_rcdom::{NodeData, RcDom};
-
-    let dom =
-        html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default()).one(html);
-    let mut found = Vec::new();
-    let mut stack = vec![dom.document.clone()];
-    while let Some(node) = stack.pop() {
-        if let NodeData::Element { name, attrs, .. } = &node.data {
-            let tag = name.local.to_string();
-            // The document's own charset declaration (`mail_html` writes a whole document) and,
-            // since stage 21 (decision 0067), the colour schemes it suits.
-            let charset = tag == "meta"
-                && attrs.borrow().iter().all(|attr| {
-                    let value = attr.value.to_ascii_lowercase();
-                    match &*attr.name.local {
-                        "http-equiv" => value == "content-type",
-                        "content" => value == "text/html; charset=utf-8" || value == "light dark",
-                        "charset" => value == "utf-8",
-                        "name" => value == "color-scheme" || value == "supported-color-schemes",
-                        _ => false,
-                    }
-                });
-            if COMPOSER_FORBIDDEN.contains(&tag.as_str()) && !charset {
-                found.push(format!("element <{tag}>"));
-            }
-            if tag == "img" && !images {
-                found.push("an image in pasted content".into());
-            }
-            for attr in attrs.borrow().iter() {
-                let key = attr.name.local.to_string().to_ascii_lowercase();
-                let value: String = attr
-                    .value
-                    .chars()
-                    .filter(|c| !c.is_whitespace() && !c.is_control())
-                    .collect::<String>()
-                    .to_ascii_lowercase();
-                if charset {
-                    continue;
-                }
-                let bad = key.starts_with("on")
-                    || matches!(
-                        key.as_str(),
-                        "srcset"
-                            | "background"
-                            | "action"
-                            | "formaction"
-                            | "ping"
-                            | "poster"
-                            | "srcdoc"
-                            | "data"
-                            | "xmlns"
-                            | "http-equiv"
-                    )
-                    || (key == "href"
-                        && !(value.starts_with("http:")
-                            || value.starts_with("https:")
-                            || value.starts_with("mailto:")))
-                    || (key == "src" && !(images && tag == "img" && value.starts_with("cid:")))
-                    || (key == "style" && (value.contains("url(") || value.contains("@import")));
-                if bad {
-                    found.push(format!("<{tag} {key}={:?}>", &*attr.value));
-                }
-            }
-        }
-        stack.extend(node.children.borrow().iter().cloned());
-    }
-    found
+    composer_violations_with(html, images, false)
 }
 
 #[test]
@@ -794,6 +694,88 @@ fn composer_html_cleaners_never_let_active_content_through() {
         let _ = parse_mailto(&uri);
     }
     eprintln!("composer HTML: {cases} documents through mail_html and clean_pasted_html");
+}
+
+/// Signature-shaped tag soup: the hostile soup, signature elements and white space mixed.
+fn signature_soup(rng: &mut Rng) -> String {
+    const PARTS: &[&str] = &[
+        "<table cellpadding=\"0\" bgcolor=\"#ffeeee\">",
+        "<tr>",
+        "<td style=\"white-space:pre-wrap\">",
+        "<td nowrap colspan=2>",
+        "</td>",
+        "</table>",
+        "<pre>\n x  y\n</pre>",
+        "<pre>",
+        "<br>",
+        " ",
+        "  \n ",
+        "\u{a0}",
+        "<span style=\"display:block;color:red\">",
+        "<div style=\"display:inline\">",
+        "</div>",
+        "</span>",
+        "<a href=\"tel:+41 44 000 00 00\">",
+        "<a href=\"https://example.com/x\">",
+        "</a>",
+        "<strong style=\"font-family:'A B', sans-serif\">",
+        "</strong>",
+        "<font color=\"#123456\" face=\"Arial\" size=\"+1\">",
+        "<ul><li>",
+        "<blockquote>",
+        "<h3>",
+        "<code>",
+        "<img src=\"cid:logo@example.com\" width=\"80\">",
+        "<section>",
+        "<col width=10>",
+        "<p>",
+        "</p>",
+        "text",
+        "Name",
+    ];
+    let mut out = String::new();
+    for _ in 0..1 + rng.below(6) {
+        if rng.below(2) == 0 {
+            out.push_str(&tag_soup(rng));
+        } else {
+            for _ in 0..1 + rng.below(12) {
+                out.push_str(rng.pick(PARTS));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn html_signature_cleaner_never_lets_active_content_through() {
+    let mut rng = seeded(0x5_1647_2026);
+    let campaign = Campaign::new();
+    let mut cases = 0;
+    while campaign.more(cases / 2000) {
+        let case = cases;
+        cases += 1;
+        let html = signature_soup(&mut rng);
+        let mut choose = |_: usize, src: &str| match mail_content::signature_image_source(src) {
+            SignatureImageSource::ContentId(id) => SignatureImageChoice::ContentId(id),
+            _ => SignatureImageChoice::Remove,
+        };
+        let Ok((signature, _)) = clean_html_signature(&html, &mut choose) else {
+            continue;
+        };
+        let found = signature_violations(&signature.html);
+        assert!(
+            found.is_empty(),
+            "case {case}: {found:?}\ninput: {html:?}\noutput: {}",
+            signature.html
+        );
+        let (again, _) = clean_html_signature(&signature.html, &mut choose)
+            .unwrap_or_else(|err| panic!("case {case}: cleaning again failed: {err}"));
+        assert_eq!(
+            again, signature,
+            "case {case}: not idempotent\ninput: {html:?}"
+        );
+    }
+    eprintln!("HTML signatures: {cases} documents cleaned, checked and cleaned again");
 }
 
 // ---------------------------------------------------------------------------------------------

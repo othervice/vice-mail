@@ -140,6 +140,234 @@ enum Context {
     /// Inside `[…]` of a selector: the only place a selector may hold a string.
     AttributeSelector,
     MediaQuery,
+    /// Stage 28: a value in a `style` attribute of an HTML signature: no URL of any kind, only
+    /// the colour functions, strings in single quotes (the attribute is in double quotes).
+    SignatureValue,
+}
+
+/// Stage 28 (decision 0096): what an HTML signature keeps in its `style` attributes: text,
+/// colour and box, nothing that loads, positions or runs anything.
+const SIGNATURE_PROPERTIES: &[&str] = &[
+    "color",
+    "background-color",
+    "font",
+    "vertical-align",
+    "line-height",
+    "letter-spacing",
+    "white-space",
+    "width",
+    "height",
+    "min-width",
+    "max-width",
+    "min-height",
+    "max-height",
+    "margin",
+    "padding",
+    "border",
+    "display",
+];
+
+/// Property families an HTML signature keeps (`font-size`, `text-align`, `border-top-color`,
+/// `border-collapse`, `border-radius`, …). No `url()` passes in any of them.
+const SIGNATURE_PROPERTY_PREFIXES: &[&str] = &["font-", "text-", "margin-", "padding-", "border-"];
+
+/// Functions an HTML signature keeps in values: colours only.
+const SIGNATURE_FUNCTIONS: &[&str] = &["rgb", "rgba", "hsl", "hsla"];
+
+/// `display` values an HTML signature keeps: block, inline and table layout (no `none`, no
+/// flex or grid).
+const SIGNATURE_DISPLAY: &[&str] = &[
+    "block",
+    "inline",
+    "inline-block",
+    "list-item",
+    "table",
+    "inline-table",
+    "table-row",
+    "table-cell",
+    "table-row-group",
+    "table-header-group",
+    "table-footer-group",
+    "table-column",
+    "table-column-group",
+    "table-caption",
+];
+
+/// The `style` attribute of an element of an HTML signature, cleaned (see
+/// [`sanitize_signature_style`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SignatureStyle {
+    /// `name:value;` declarations separated by a space; empty when nothing is left.
+    pub(crate) css: String,
+    /// Properties removed, by name (lower case), each once, in the order found. Declarations
+    /// without a readable name are not named.
+    pub(crate) removed: Vec<String>,
+    /// A `color` or `background-color` was kept.
+    pub(crate) has_colors: bool,
+    /// The last `display` kept (lower case, without `!important`).
+    pub(crate) display: Option<String>,
+    /// The last `white-space` kept (lower case, without `!important`).
+    pub(crate) white_space: Option<String>,
+    /// `display: none`: the element is not shown (and is removed with its content).
+    pub(crate) hidden: bool,
+}
+
+/// Stage 28 (decision 0096): a `style` attribute of an HTML signature. Only the properties of
+/// [`SIGNATURE_PROPERTIES`] and [`SIGNATURE_PROPERTY_PREFIXES`] stay; a value with a URL, a
+/// function other than a colour, an `@` construct or anything this module does not write is
+/// removed with its property, and so is a `display` that is not block, inline or table layout
+/// (`display: none` sets [`SignatureStyle::hidden`]).
+/// `background` stays only as a plain colour, written as `background-color`. The other
+/// declarations are not affected. Cleaning the output again gives the same output.
+pub(crate) fn sanitize_signature_style(css: &str) -> SignatureStyle {
+    let css = truncate(css);
+    let mut input = Parser::new(css);
+    let mut parser = SignatureDeclarations {
+        style: SignatureStyle::default(),
+    };
+    let mut kept: Vec<String> = Vec::new();
+    for declaration in RuleBodyParser::new(&mut input, &mut parser).flatten() {
+        if !declaration.is_empty() {
+            kept.push(declaration);
+        }
+    }
+    let mut style = parser.style;
+    style.css = kept.join(" ");
+    // Never reached (no delimiter `<` passes, strings escape it), kept as for the other kinds.
+    if style.css.contains("</") {
+        style.css = style.css.replace("</", "<\\/");
+    }
+    style
+}
+
+fn is_signature_property(name: &str) -> bool {
+    SIGNATURE_PROPERTIES.contains(&name)
+        || SIGNATURE_PROPERTY_PREFIXES
+            .iter()
+            .any(|prefix| name.len() > prefix.len() && name.starts_with(prefix))
+}
+
+/// The value without a trailing `!important`.
+fn without_important(value: &str) -> &str {
+    let trimmed = value.trim_end();
+    let lower = trimmed.to_ascii_lowercase();
+    match lower.strip_suffix("important") {
+        Some(rest) if rest.trim_end().ends_with('!') => {
+            let rest_len = rest.trim_end().len() - 1;
+            trimmed.get(..rest_len).unwrap_or_default().trim_end()
+        }
+        _ => trimmed,
+    }
+}
+
+/// A plain colour: `#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, a named colour, `transparent`, or
+/// one `rgb()`/`rgba()`/`hsl()`/`hsla()`.
+fn is_plain_color(value: &str) -> bool {
+    let value = value.trim();
+    if let Some(hex) = value.strip_prefix('#') {
+        return matches!(hex.len(), 3 | 4 | 6 | 8) && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    }
+    let lower = value.to_ascii_lowercase();
+    if lower.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return lower == "transparent" || crate::colors::is_named_color(&lower);
+    }
+    ["rgb(", "rgba(", "hsl(", "hsla("]
+        .iter()
+        .any(|prefix| lower.starts_with(prefix))
+        && lower.ends_with(')')
+        && lower.matches('(').count() == 1
+}
+
+struct SignatureDeclarations {
+    style: SignatureStyle,
+}
+
+impl SignatureDeclarations {
+    fn removed(&mut self, name: &str) -> ParseError<()> {
+        let readable = !name.is_empty()
+            && name.len() <= 64
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if readable && !self.style.removed.iter().any(|n| n == name) {
+            self.style.removed.push(name.to_owned());
+        }
+        ParseError::custom(())
+    }
+}
+
+impl<'i> DeclarationParser<'i> for SignatureDeclarations {
+    type Declaration = String;
+    type Error = ();
+
+    fn parse_value(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+        _start: &ParserState,
+    ) -> Result<String, ParseError<()>> {
+        let lower = name.to_ascii_lowercase();
+        if !is_signature_property(&lower) && lower != "background" {
+            return Err(self.removed(&lower));
+        }
+        let mut value = String::new();
+        let mut no_urls = |_: &str| None;
+        if write_tokens(input, Context::SignatureValue, &mut no_urls, 0, &mut value).is_err() {
+            return Err(self.removed(&lower));
+        }
+        let value = value.trim();
+        let bare = without_important(value);
+        if bare.is_empty() {
+            return Err(self.removed(&lower));
+        }
+        let mut property = lower.clone();
+        match lower.as_str() {
+            "display" => {
+                let display = bare.to_ascii_lowercase();
+                if display == "none" {
+                    self.style.hidden = true;
+                }
+                if !SIGNATURE_DISPLAY.contains(&display.as_str()) {
+                    return Err(self.removed(&lower));
+                }
+                self.style.display = Some(display);
+            }
+            "white-space" => self.style.white_space = Some(bare.to_ascii_lowercase()),
+            // Generators often write the background colour as the shorthand.
+            "background" => {
+                if !is_plain_color(bare) {
+                    return Err(self.removed(&lower));
+                }
+                property = "background-color".to_owned();
+                self.style.has_colors = true;
+            }
+            "color" | "background-color" => self.style.has_colors = true,
+            _ => {}
+        }
+        Ok(format!("{property}:{value};"))
+    }
+}
+
+impl<'i> AtRuleParser<'i> for SignatureDeclarations {
+    type Prelude = ();
+    type AtRule = String;
+    type Error = ();
+}
+
+impl<'i> QualifiedRuleParser<'i> for SignatureDeclarations {
+    type Prelude = ();
+    type QualifiedRule = String;
+    type Error = ();
+}
+
+impl<'i> RuleBodyItemParser<'i, String, ()> for SignatureDeclarations {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        false
+    }
 }
 
 /// Sanitises the value of a `style` attribute (a declaration list). Returns an empty string when
@@ -367,6 +595,16 @@ fn write_tokens<'i>(
             {
                 return Err(());
             }
+            Token::Colon
+            | Token::IncludeMatch
+            | Token::DashMatch
+            | Token::PrefixMatch
+            | Token::SuffixMatch
+            | Token::SubstringMatch
+                if context == Context::SignatureValue =>
+            {
+                return Err(());
+            }
             Token::Ident(_)
             | Token::Hash(_)
             | Token::IDHash(_)
@@ -384,14 +622,22 @@ fn write_tokens<'i>(
             }
             Token::Delim(c) => {
                 // A lone backslash would start an escape together with the next token; `<`, `!`
-                // and `@` have no place in a selector.
+                // and `@` have no place in a selector. A signature's value needs only `/`
+                // (`font: 12px/1.4`), `!` (`!important`) and signs.
                 let selector = matches!(context, Context::Selector | Context::AttributeSelector);
-                if c == '\\' || (selector && matches!(c, '<' | '!' | '@')) {
+                if c == '\\'
+                    || (selector && matches!(c, '<' | '!' | '@'))
+                    || (context == Context::SignatureValue
+                        && !matches!(c, '/' | '!' | '+' | '-' | '.'))
+                {
                     return Err(());
                 }
                 out.push(c);
             }
             Token::QuotedString(_) if context == Context::Selector => return Err(()),
+            Token::QuotedString(value) if context == Context::SignatureValue => {
+                write_single_quoted(&value, out);
+            }
             Token::QuotedString(value) => write_string(&value, out),
             Token::UnquotedUrl(url) => {
                 if context != Context::Value {
@@ -418,6 +664,7 @@ fn write_tokens<'i>(
                 let allowed = match context {
                     Context::Value | Context::MediaQuery => SAFE_FUNCTIONS,
                     Context::Selector | Context::AttributeSelector => SELECTOR_FUNCTIONS,
+                    Context::SignatureValue => SIGNATURE_FUNCTIONS,
                 };
                 if !allowed.contains(&lower.as_str()) {
                     return Err(());
@@ -426,6 +673,11 @@ fn write_tokens<'i>(
                 out.push('(');
                 nested(input, context, urls, depth, out)?;
                 out.push(')');
+            }
+            Token::ParenthesisBlock | Token::SquareBracketBlock
+                if context == Context::SignatureValue =>
+            {
+                return Err(());
             }
             Token::ParenthesisBlock => {
                 // `#y(` or `x(` is no function, but reads like one (`expression(`); a bracket
@@ -495,6 +747,28 @@ fn write_url(url: &str, urls: &mut UrlRewriter<'_>, out: &mut String) -> TokenSe
             TokenSerializationType::Ident
         }
     }
+}
+
+/// A single-quoted CSS string for a `style` attribute of an HTML signature (the attribute is
+/// written in double quotes): quotes, backslashes, control characters and `<`/`>` as escapes.
+fn write_single_quoted(value: &str, out: &mut String) {
+    out.push('\'');
+    for ch in value.chars() {
+        match ch {
+            '\'' => out.push_str("\\'"),
+            '"' => out.push_str("\\22 "),
+            '\\' => out.push_str("\\\\"),
+            '<' => out.push_str("\\3c "),
+            '>' => out.push_str("\\3e "),
+            '&' => out.push_str("\\26 "),
+            '\0' => out.push('\u{FFFD}'),
+            c if c.is_control() => {
+                out.push_str(&format!("\\{:x} ", u32::from(c)));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
 }
 
 /// A double-quoted CSS string. Quotes, backslashes, control characters and `<`/`>` are written

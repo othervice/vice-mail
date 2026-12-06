@@ -703,6 +703,45 @@ async fn records_of_a_newer_app_version_are_left_alone() {
     );
 }
 
+/// Stage 28 (decision 0096): an HTML signature from 0.1.7 has payload format 2. A device that
+/// reads only format 1 (0.1.6) leaves it on the server and keeps syncing everything else; a
+/// device that reads format 2 applies it.
+#[tokio::test]
+async fn html_signatures_are_left_alone_by_a_reader_of_format_1() {
+    let (folder, mut a, mut b) = pair().await;
+    b.key.max_format = 1;
+    let card = signature(7);
+    a.put(
+        &card,
+        json!({ "name": "Card", "text": "Alex", "html": "<table>\n</table>\n", "kind": "html" }),
+    );
+    a.put(&theme(), json!("dark"));
+    a.pass().await;
+    let report = b.pass().await;
+    assert!(
+        report.notices.iter().any(|n| matches!(
+            n,
+            Notice::Rejected {
+                error: OpenError::Unsupported(_),
+                ..
+            }
+        )),
+        "{report:?}"
+    );
+    assert_eq!(b.value(&card), None);
+    assert_eq!(b.value(&theme()), Some(json!("dark")));
+    let entries = folder.len();
+    settle(&mut [&mut a, &mut b]).await;
+    assert_eq!(
+        a.value(&card).and_then(|v| v.get("kind").cloned()),
+        Some(json!("html"))
+    );
+    assert!(folder.len() >= entries, "nothing deleted");
+    let mut c = Device::joining(&folder, 3, a.now()).await;
+    c.pass().await;
+    assert_eq!(c.value(&card), a.value(&card));
+}
+
 /// Stage 22 (decision 0072): a contact picture an older version wrote is ignored without a
 /// notice to the user (the status counts no rejected entry), never applied and left on the
 /// server for the devices that still use it.

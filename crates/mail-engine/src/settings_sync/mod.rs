@@ -31,8 +31,8 @@ pub mod transport;
 mod tests;
 
 pub use crypto::{
-    FORMAT_VERSION, KEY_RECORD_PREFIX, OpaqueId, OpenError, RecordHeader, SealedRecord, SyncKey,
-    WorkFactor,
+    FORMAT_VERSION, KEY_RECORD_PREFIX, MAX_FORMAT_VERSION, OpaqueId, OpenError, RecordHeader,
+    SealedRecord, SyncKey, WorkFactor,
 };
 pub use error::{HlcError, RecordError, SettingsSyncError, TransportError};
 pub use hlc::{DeviceId, Hlc, HlcClock, MAX_CLOCK_DRIFT_MS};

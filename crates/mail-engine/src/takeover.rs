@@ -22,10 +22,10 @@ use std::sync::{Mutex, PoisonError};
 
 use mail_content::{TbAccount, TbSecurity, TbServerKind, TbSignature, ThunderbirdProfileEntry};
 use mail_model::{
-    AccountId, CoreError, IdentityInput, MAX_SIGNATURE_FILE_BYTES, MAX_TAKEOVER_FOLDERS, MailboxId,
-    MboxJob, Security, ServerSettings, SignatureInput, TakeoverAccount, TakeoverAccountKind,
-    TakeoverApplied, TakeoverFolder, TakeoverIdentity, TakeoverPreview, TakeoverSignature,
-    TakeoverToken, ThunderbirdProfile,
+    AccountId, CoreError, HtmlSignatureInput, IdentityInput, MAX_SIGNATURE_FILE_BYTES,
+    MAX_TAKEOVER_FOLDERS, MailboxId, MboxJob, Security, ServerSettings, SignatureInput,
+    TakeoverAccount, TakeoverAccountKind, TakeoverApplied, TakeoverFolder, TakeoverIdentity,
+    TakeoverPreview, TakeoverSignature, TakeoverToken, ThunderbirdProfile,
 };
 
 use crate::AppCore;
@@ -170,6 +170,11 @@ fn preview_of(signature: &ReadSignature, from_file: bool) -> TakeoverSignature {
         html: signature.html,
         preview: text.trim().chars().take(PREVIEW_CHARS).collect(),
         from_file,
+        remote_hosts: if signature.html {
+            crate::compose::html_signature_remote_hosts(&signature.text)
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -475,12 +480,16 @@ impl<C: Connector> AppCore<C> {
     /// Stage 19: after the user set up the account (normal setup, with the password, read
     /// only): adds Thunderbird's other identities of account `index` to `account` (its own
     /// address takes Thunderbird's name and Reply-To) and creates their signatures as the
-    /// identities' defaults for new mails and replies.
+    /// identities' defaults for new mails and replies. Stage 28 (decision 0096): an HTML
+    /// signature becomes an HTML signature with its layout; its pictures in the network are
+    /// fetched once and embedded only with `embed_remote_images` (otherwise removed). One that
+    /// the allowlist of HTML signatures refuses (too large) becomes a signature of the editor.
     pub async fn apply_thunderbird_account(
         &self,
         token: TakeoverToken,
         index: u32,
         account: AccountId,
+        embed_remote_images: bool,
     ) -> Result<TakeoverApplied, CoreError> {
         let opened = self.takeover().get(&token)?;
         let position = usize::try_from(index).unwrap_or(usize::MAX);
@@ -515,29 +524,51 @@ impl<C: Connector> AppCore<C> {
             let Some(signature) = signature else {
                 continue;
             };
-            let html = if signature.html {
-                signature.text
-            } else {
-                mail_content::text_to_editor_html(&signature.text)
-            };
             let label = if identity.name.trim().is_empty() {
                 identity.email.clone()
             } else {
                 identity.name.clone()
             };
-            let saved = self
-                .save_signature(SignatureInput {
-                    id: None,
-                    name: format!("{label} (Thunderbird)").chars().take(100).collect(),
-                    html,
-                })
+            let name: String = format!("{label} (Thunderbird)").chars().take(100).collect();
+            let as_html = if signature.html {
+                match self
+                    .save_html_signature(HtmlSignatureInput {
+                        id: None,
+                        name: name.clone(),
+                        source: signature.text.clone(),
+                        embed_remote_images,
+                    })
+                    .await
+                {
+                    Ok(saved) => Some(saved.signature),
+                    Err(CoreError::Signature(err)) => {
+                        tracing::info!(error = %err, "Thunderbird signature kept as editor HTML");
+                        None
+                    }
+                    Err(err) => return Err(err),
+                }
+            } else {
+                None
+            };
+            let saved = match as_html {
+                Some(saved) => saved,
+                None => {
+                    let html = if signature.html {
+                        signature.text
+                    } else {
+                        mail_content::text_to_editor_html(&signature.text)
+                    };
+                    self.save_signature(SignatureInput {
+                        id: None,
+                        name,
+                        html,
+                    })
+                    .await?
+                    .signature
+                }
+            };
+            self.set_identity_signature_defaults(id, Some(saved.id.clone()), Some(saved.id))
                 .await?;
-            self.set_identity_signature_defaults(
-                id,
-                Some(saved.signature.id.clone()),
-                Some(saved.signature.id),
-            )
-            .await?;
             applied.signatures += 1;
         }
         tracing::info!(

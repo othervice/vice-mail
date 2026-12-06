@@ -51,7 +51,7 @@ mod sender_tests;
 #[cfg(test)]
 mod server_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -1287,6 +1287,46 @@ impl<C: MailConnector + 'static> Reading<C> {
             .iter()
             .map(|image| reencoded.get(image).map(str::to_owned))
             .collect()
+    }
+
+    /// Stage 28 (decision 0096): HTML the core put together (an HTML signature in the frame of
+    /// its message) through the reading pipeline, as a mail is shown: sanitised, its `cid:`
+    /// images from `inline` re-encoded (C-4), colours for `scheme`. Nothing is loaded from the
+    /// network (such images stay empty boxes) and no rendering is remembered, so its links open
+    /// nothing.
+    pub(crate) async fn render_local_html(
+        &self,
+        html: String,
+        inline: mail_content::InlineImages,
+        scheme: MailScheme,
+    ) -> Result<(String, mail_model::MailColors), CoreError> {
+        let mut options = RenderOptions::new(Renderings::new_token());
+        options.scheme = scheme;
+        options.inline = inline;
+        options.images = self.images.known(options.inline.images());
+        let (mut rendered, html, mut options) = blocking(move || {
+            let rendered = render_html(&html, &options);
+            (rendered, html, options)
+        })
+        .await?;
+        let wanted = std::mem::take(&mut rendered.pending_images);
+        if !wanted.is_empty() {
+            options.images.extend(self.images.reencode(wanted).await);
+            rendered = blocking(move || render_html(&html, &options)).await?;
+        }
+        Ok((rendered.srcdoc, rendered.colors))
+    }
+
+    /// Stage 28: fetches the images of an HTML signature the user agreed to embed, with the
+    /// rules of external images ([`remote`]); per URL the bytes or why they did not arrive.
+    pub(crate) async fn fetch_signature_images(
+        &self,
+        urls: Vec<String>,
+        max_image: usize,
+        max_total: usize,
+    ) -> std::collections::HashMap<String, Result<mail_content::ImageBytes, remote::FetchFailure>>
+    {
+        self.remote.fetch_each(urls, max_image, max_total).await
     }
 
     /// Batches of mail images re-encoded so far (C-4; a cache hit runs none).

@@ -244,11 +244,14 @@ pub use settings_sync::{
     SyncServerChange, is_settings_sync_folder,
 };
 pub use snippets::{
-    FilledTemplateInfo, IdentitySignatureDefaults, MAX_SIGNATURE_IMAGE_BYTES, MAX_SIGNATURE_IMAGES,
+    FilledTemplateInfo, HtmlSignatureInput, HtmlSignaturePreview, HtmlSignatureReport,
+    IdentitySignatureDefaults, MAX_HTML_SIGNATURE_BYTES, MAX_HTML_SIGNATURE_IMAGE_BYTES,
+    MAX_SIGNATURE_HTML_FILE_BYTES, MAX_SIGNATURE_IMAGE_BYTES, MAX_SIGNATURE_IMAGES,
     MAX_SIGNATURE_IMAGES_BYTES, MAX_SIGNATURES, MAX_SNIPPET_NAME_CHARS, MAX_TEMPLATE_RECIPIENTS,
-    MAX_TEMPLATES, SanitizeReport, SavedSignature, SavedTemplate, SignatureId, SignatureImageData,
-    SignatureImageInfo, SignatureInfo, SignatureInput, TemplateFillProblem, TemplateId,
-    TemplateInfo, TemplateInput,
+    MAX_TEMPLATES, RenderedSignature, SanitizeReport, SavedHtmlSignature, SavedSignature,
+    SavedTemplate, SignatureError, SignatureId, SignatureImageData, SignatureImageInfo,
+    SignatureImageNote, SignatureImageProblem, SignatureInfo, SignatureInput, SignatureKind,
+    TemplateFillProblem, TemplateId, TemplateInfo, TemplateInput,
 };
 pub use source::{
     HeaderField, MAX_HEADER_FIELDS, MAX_HEADER_VALUE_CHARS, MAX_REDIRECT_RECIPIENTS,

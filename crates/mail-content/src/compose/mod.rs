@@ -46,7 +46,8 @@ pub use paste::{PastedHtml, clean_pasted_html};
 pub use redirect::{BuiltRedirect, Redirect, build_redirect};
 // The document model of mail HTML, for signatures and templates (`crate::templates`).
 pub(crate) use html::{
-    Block, Inline, content_id_of, fragment, html_blocks, text_blocks, trim_paragraphs,
+    Block, Inline, SignaturePart, content_id_of, document_parts, fragment, html_blocks,
+    text_blocks, trim_paragraphs,
 };
 pub use reply::{
     MAX_REFERENCES, Original, PreparedDraft, QuoteLanguage, QuoteOptions, ReplyKind,

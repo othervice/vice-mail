@@ -27,8 +27,16 @@ use mail_builder::mime::{BodyPart, MimePart};
 use mail_model::{Address, Envelope};
 
 use super::address::{clean_header_text, is_valid_message_id, normalize_email};
-use super::html::{document, html_blocks, inline_image_ids, is_valid_content_id};
+use super::html::{
+    SignaturePart, document_parts, fragment, html_blocks, inline_image_ids, is_valid_content_id,
+    text_blocks,
+};
 use crate::filename::sanitize_filename;
+use crate::guard;
+use crate::templates::{
+    HtmlSignature, SignatureImageChoice, SignatureImageSource, clean_html_signature,
+    html_signature_content_ids, signature_image_source,
+};
 use crate::text::html_to_text;
 
 /// Everything the composer hands over for one message.
@@ -47,8 +55,20 @@ pub struct OutgoingMessage {
     /// this replaces the text alternative derived from the HTML.
     pub text: Option<String>,
     /// HTML from the editor. Turned into mail HTML (see [`crate::mail_html`]); the message
-    /// becomes `multipart/alternative` with a text version.
+    /// becomes `multipart/alternative` with a text version. With an HTML signature (stage 28),
+    /// only what comes before it.
     pub html: Option<String>,
+    /// Stage 28 (decision 0096): an HTML signature, cleaned by [`crate::clean_html_signature`]
+    /// (it is cleaned again here, which leaves cleaned HTML as it is). It is written into the
+    /// mail HTML as it is, after [`OutgoingMessage::html`] and before
+    /// [`OutgoingMessage::html_after`], and its images go out from
+    /// [`OutgoingMessage::inline_images`]; addresses in the network never do. Only with `html`.
+    /// The parts are kept apart so that nothing in the user's text or a quote can ask for HTML
+    /// to be written as it is.
+    pub html_signature: Option<String>,
+    /// Editor HTML after the HTML signature (the quote of a reply answered above it); read with
+    /// the strict allowlist like `html`. Only with `html_signature`.
+    pub html_after: Option<String>,
     pub attachments: Vec<Attachment>,
     /// Images the HTML shows (`<img src="cid:…">`), as parts of `multipart/related`. Only
     /// those the HTML refers to go out (an image the user deleted from the text is not sent);
@@ -421,12 +441,49 @@ pub(super) fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// An HTML signature as it goes into the message: cleaned again (cleaned HTML stays as it is),
+/// keeping only `cid:` images, never an address in the network. HTML that cannot be cleaned
+/// (never stored so) goes in as its text.
+fn signature_for_message(html: &str) -> HtmlSignature {
+    let mut own_images = |_: usize, src: &str| match signature_image_source(src) {
+        SignatureImageSource::ContentId(id) => SignatureImageChoice::ContentId(id),
+        _ => SignatureImageChoice::Remove,
+    };
+    match clean_html_signature(html, &mut own_images) {
+        Ok((signature, _)) => signature,
+        Err(_) => {
+            let text = guard::strip_tags(html);
+            HtmlSignature {
+                html: fragment(&text_blocks(&text)),
+                text,
+                has_colors: false,
+            }
+        }
+    }
+}
+
 /// The MIME body (root part headers included).
 fn body(message: &OutgoingMessage, message_id: &str) -> Vec<u8> {
-    let html = message
+    let signature = message
         .html
+        .as_ref()
+        .and(message.html_signature.as_deref())
+        .map(signature_for_message);
+    let after = message
+        .html_after
         .as_deref()
-        .map(|editor| document(&html_blocks(editor)));
+        .filter(|_| signature.is_some());
+    let html = message.html.as_deref().map(|editor| {
+        let after = after.map(html_blocks).unwrap_or_default();
+        document_parts(
+            &html_blocks(editor),
+            signature.as_ref().map(|s| SignaturePart {
+                html: &s.html,
+                has_colors: s.has_colors,
+            }),
+            &after,
+        )
+    });
     let text = match (&message.text, &html) {
         (Some(text), _) => text.clone(),
         (None, Some(html)) => html_to_text(html),
@@ -435,17 +492,30 @@ fn body(message: &OutgoingMessage, message_id: &str) -> Vec<u8> {
     let text = crlf(&text);
     // The images the HTML shows, each once, in the order the HTML shows them.
     let inline: Vec<&InlineImage> = match &message.html {
-        Some(editor) => inline_image_ids(editor)
-            .iter()
-            .filter_map(|id| {
-                message.inline_images.iter().find(|image| {
-                    image.content_id == *id
-                        && is_valid_content_id(&image.content_id)
-                        && INLINE_IMAGE_TYPES
-                            .contains(&image.mime.trim().to_ascii_lowercase().as_str())
+        Some(editor) => {
+            let mut ids = inline_image_ids(editor);
+            let later = signature
+                .as_ref()
+                .map(|s| html_signature_content_ids(&s.html))
+                .unwrap_or_default()
+                .into_iter()
+                .chain(after.map(inline_image_ids).unwrap_or_default());
+            for id in later {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            ids.iter()
+                .filter_map(|id| {
+                    message.inline_images.iter().find(|image| {
+                        image.content_id == *id
+                            && is_valid_content_id(&image.content_id)
+                            && INLINE_IMAGE_TYPES
+                                .contains(&image.mime.trim().to_ascii_lowercase().as_str())
+                    })
                 })
-            })
-            .collect(),
+                .collect()
+        }
         None => Vec::new(),
     };
     let html = html.map(|h| crlf(&h));

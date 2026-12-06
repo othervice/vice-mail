@@ -241,6 +241,12 @@ pub fn specta_builder<R: Runtime>() -> Builder<R> {
             commands::snippets::add_uploaded_signature_images,
             commands::snippets::remove_signature_image,
             commands::snippets::signature_image_data,
+            // Stage 28 (decision 0096): HTML signatures from source.
+            commands::snippets::preview_html_signature,
+            commands::snippets::save_html_signature,
+            commands::snippets::pick_signature_html_file::<tauri::Wry>,
+            commands::snippets::read_uploaded_signature_html,
+            commands::snippets::render_signature,
             commands::snippets::list_templates,
             commands::snippets::save_template,
             commands::snippets::delete_template,

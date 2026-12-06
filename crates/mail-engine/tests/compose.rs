@@ -1550,6 +1550,118 @@ async fn an_inline_image_arrives_and_is_shown_at_the_second_account() {
     clean_server(env).await;
 }
 
+/// Stage 28 (decision 0096): an HTML signature from source (table, colours, a logo as a
+/// `data:` picture, a picture in the network the user did not want fetched) goes out as it is
+/// stored: the copy in alice's Sent folder has the table and the colours, the logo as a `cid:`
+/// part, no address in the network, the text part with `-- `, the own text without colour and
+/// `color-scheme: light`.
+#[tokio::test]
+#[ignore = "needs the test server"]
+async fn an_html_signature_goes_out_with_its_layout_and_logo() {
+    let _serial = SERVER.lock().await;
+    let bed = Bed::new(SmtpSender::new(), None).await;
+    let env = &bed.env;
+    let subject = format!("{MARK}HTML signature {}", run_id());
+    let logo = format!(
+        "data:image/png;base64,{}",
+        base64_lines(PNG).replace("\r\n", "")
+    );
+    let saved = bed
+        .core
+        .save_html_signature(mail_model::HtmlSignatureInput {
+            id: None,
+            name: "Card".into(),
+            source: format!(
+                "<table cellpadding=\"0\" cellspacing=\"0\" style=\"font-family:Arial;\
+                 color:#1f3864\"><tr><td style=\"border-right:2px solid #0a66c2\">\
+                 <img src=\"{logo}\" width=\"64\" alt=\"Example Ltd\"></td><td>\
+                 <strong style=\"color:#0a66c2\">Alice Example</strong><br>\
+                 <a href=\"tel:+41440000000\">+41 44 000 00 00</a>\
+                 <img src=\"https://cdn.example.net/badge.png\" width=\"16\"></td></tr>\
+                 </table>"
+            ),
+            embed_remote_images: false,
+        })
+        .await
+        .expect("HTML signature");
+    assert_eq!(saved.signature.images.len(), 1);
+    let content_id = saved.signature.images[0].content_id.clone();
+    let identity = bed
+        .core
+        .list_identities(bed.alice)
+        .await
+        .expect("identities")[0]
+        .id;
+    bed.core
+        .set_identity_signature_defaults(
+            identity,
+            Some(saved.signature.id.clone()),
+            Some(saved.signature.id.clone()),
+        )
+        .await
+        .expect("default");
+
+    let draft = bed.new_draft(bed.alice).await;
+    let draft = bed
+        .write(
+            &draft,
+            vec![person("Bob", &env.bob.address)],
+            Vec::new(),
+            &subject,
+            "<p>Hallo Bob, <span style=\"color:red\">bitte</span> lesen.</p>",
+        )
+        .await;
+    let outgoing = bed
+        .core
+        .send_draft(draft.id.clone(), uuid_like("htmlsig"))
+        .await
+        .expect("send");
+    bed.sent(bed.alice, outgoing.operation_id).await;
+    bed.arrived(bed.bob, MailboxRole::Inbox, &subject).await;
+    bed.arrived(bed.alice, MailboxRole::Sent, &subject).await;
+
+    let (_, raw) = server_message(env, &env.alice, "Sent", &subject)
+        .await
+        .expect("in alice's Sent folder");
+    let parsed = mail_content::parse(&raw);
+    let html = parsed.html.clone().expect("html").replace("\r\n", "\n");
+    assert!(html.contains(&saved.signature.html), "as stored: {html}");
+    assert!(
+        html.contains("<table cellpadding=\"0\" cellspacing=\"0\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("color:#1f3864;") && html.contains("color:#0a66c2;"),
+        "{html}"
+    );
+    assert!(
+        html.contains(&format!("src=\"cid:{content_id}\"")),
+        "{html}"
+    );
+    assert!(
+        html.contains("<meta name=\"color-scheme\" content=\"light\">"),
+        "{html}"
+    );
+    assert!(
+        !html.contains("color:red"),
+        "the own text stays colourless: {html}"
+    );
+    let raw_text = String::from_utf8_lossy(&raw);
+    assert!(
+        !raw_text.contains("cdn.example.net"),
+        "no address in the network"
+    );
+    assert_eq!(parsed.inline.len(), 1, "{:?}", parsed.inline);
+    assert_eq!(parsed.inline[0].content_id, content_id);
+    assert_eq!(&*parsed.inline[0].bytes, PNG);
+    let text = parsed.text.expect("text");
+    assert!(
+        text.contains("-- \nAlice Example\n+41 44 000 00 00"),
+        "{text}"
+    );
+    clean_server(env).await;
+}
+
 /// Base64 in lines of 76 characters, as mail programs write attachments.
 fn base64_lines(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

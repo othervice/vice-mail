@@ -126,6 +126,8 @@ fn outgoing() -> OutgoingMessage {
         subject: "Hello".to_owned(),
         text: None,
         html: Some("<p>Hello <strong>Bob</strong></p>".to_owned()),
+        html_signature: None,
+        html_after: None,
         attachments: Vec::new(),
         inline_images: Vec::new(),
         message_id: "0123456789abcdef0123456789abcdef@example.org".to_owned(),
@@ -1511,4 +1513,205 @@ fn a_reply_quotes_the_original_not_the_dark_rendering() {
             "{mail}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Stage 28 (decision 0096): HTML signatures in a message
+
+/// A generator-shaped HTML signature (names invented), cleaned as it is stored.
+fn html_signature() -> crate::Signature {
+    let (cleaned, _) = crate::clean_html_signature(
+        "<table cellpadding=\"0\" cellspacing=\"0\" style=\"font-family:Arial,sans-serif;\
+         color:#1f3864\"><tr><td style=\"padding-right:12px;border-right:2px solid #0a66c2\">\
+         <img src=\"cid:sig-logo@signature\" width=\"64\" alt=\"Example Ltd\"></td>\
+         <td><strong style=\"color:#0a66c2\">Alex Example</strong><br>\
+         <a href=\"tel:+41440000000\">+41 44 000 00 00</a> | \
+         <a href=\"mailto:alex@example.com\">alex@example.com</a></td></tr></table>",
+        &mut |_, src| match crate::signature_image_source(src) {
+            crate::SignatureImageSource::ContentId(id) => {
+                crate::SignatureImageChoice::ContentId(id)
+            }
+            _ => crate::SignatureImageChoice::Remove,
+        },
+    )
+    .expect("cleaned");
+    crate::Signature::html_kind(cleaned.html, cleaned.text)
+}
+
+const QUOTE_HTML: &str = "<p>Am 23.11.2026 schrieb Bob:</p><blockquote><p>Can you send the \
+     chart? <span style=\"color:red\">urgent</span></p></blockquote>";
+const QUOTE_TEXT: &str = "Am 23.11.2026 schrieb Bob:\n> Can you send the chart? urgent";
+
+fn html_signature_message(position: crate::ReplyPosition) -> (OutgoingMessage, crate::DraftBody) {
+    let signature = html_signature();
+    let assembled = crate::assemble_draft(&crate::DraftParts {
+        body_html: "<p>Hi Bob,</p><p>here it is.</p>",
+        signature: Some(&signature),
+        quote: Some(crate::Quote {
+            html: QUOTE_HTML,
+            text: QUOTE_TEXT,
+        }),
+        position,
+    });
+    let mut message = outgoing();
+    message.html = Some(assembled.html.clone());
+    message.html_signature = assembled.signature_html.clone();
+    message.html_after = assembled.html_after.clone();
+    message.text = Some(assembled.text.clone());
+    message.inline_images = vec![
+        png("sig-logo@signature", "logo.png"),
+        // Not shown by any part: does not go out.
+        png("unused@signature", "unused.png"),
+    ];
+    (message, assembled)
+}
+
+#[test]
+fn an_html_signature_goes_out_as_it_is_between_the_text_and_the_quote() {
+    let (message, assembled) = html_signature_message(crate::ReplyPosition::AboveQuote);
+    let signature = html_signature();
+    assert_eq!(
+        assembled.signature_html.as_deref(),
+        Some(signature.html.as_str())
+    );
+    assert!(
+        assembled
+            .html_after
+            .as_deref()
+            .is_some_and(|a| a.contains("blockquote"))
+    );
+    assert!(!assembled.html.contains("blockquote") && !assembled.html.contains("<table"));
+    let built = build_message(&message).expect("build");
+    let parsed = parse(&built.for_sending);
+    let html = parsed.html.clone().expect("html");
+    snapshot("html_signature_above_quote_mail", &html);
+    let html = html.replace("\r\n", "\n");
+    // The signature, byte for byte, after the own text and before the quote.
+    let at = html.find(&signature.html).expect("signature as it is");
+    assert!(
+        html.find("here it is.").is_some_and(|own| own < at),
+        "{html}"
+    );
+    assert!(
+        html.find("<blockquote").is_some_and(|quote| quote > at),
+        "{html}"
+    );
+    // Only the signature brings colours; the quote's colour is gone (0067).
+    assert!(
+        !html.contains("color:red") && !html.contains("urgent</span>"),
+        "{html}"
+    );
+    assert!(
+        html.contains("<meta name=\"color-scheme\" content=\"light\">"),
+        "{html}"
+    );
+    assert!(html.contains("<meta name=\"supported-color-schemes\" content=\"light\">"));
+    // Its picture goes out as a related part; the unused one does not.
+    assert_eq!(parsed.inline.len(), 1);
+    assert_eq!(parsed.inline[0].content_id, "sig-logo@signature");
+    let raw = String::from_utf8_lossy(&built.for_sending).into_owned();
+    assert!(!raw.contains("unused@signature"), "{raw}");
+    // The text part: the separator and the signature's text, tables row by row.
+    let text = parsed.text.expect("text");
+    assert_eq!(
+        text,
+        "Hi Bob,\n\nhere it is.\n\n-- \nAlex Example\n+41 44 000 00 00 | alex@example.com\n\n\
+         Am 23.11.2026 schrieb Bob:\n> Can you send the chart? urgent\n"
+    );
+    // Building again gives the same bytes.
+    assert_eq!(
+        build_message(&message).expect("again").for_sending,
+        built.for_sending
+    );
+}
+
+#[test]
+fn an_html_signature_below_the_quote_comes_last() {
+    let (message, assembled) = html_signature_message(crate::ReplyPosition::BelowQuote);
+    assert!(assembled.html_after.is_none());
+    assert!(assembled.html.contains("blockquote"));
+    let html = parse(&build_message(&message).expect("build").for_sending)
+        .html
+        .expect("html");
+    snapshot("html_signature_below_quote_mail", &html);
+    let html = html.replace("\r\n", "\n");
+    let quote = html.find("<blockquote").expect("quote");
+    let own = html.find("here it is.").expect("own text");
+    let signature = html.find("<table").expect("signature");
+    assert!(quote < own && own < signature, "{html}");
+}
+
+#[test]
+fn no_text_or_quote_can_ask_for_html_as_it_is() {
+    // HTML that looks like a signature in what the user wrote, in the quote or in the part
+    // after the signature goes through the strict allowlist like any other.
+    let (mut message, _) = html_signature_message(crate::ReplyPosition::AboveQuote);
+    let hostile = "<table style=\"color:red\"><tr><td bgcolor=\"#ff0000\"><img \
+                   src=\"https://tracker.example/p.gif\"><a href=\"tel:+1\">call</a>\
+                   </td></tr></table><div style=\"background:url(https://x.example/a)\">x</div>";
+    message.html = Some(format!("<p>own</p>{hostile}"));
+    message.html_after = Some(hostile.to_owned());
+    let html = parse(&build_message(&message).expect("build").for_sending)
+        .html
+        .expect("html")
+        .replace("\r\n", "\n");
+    let signature = html_signature();
+    // Exactly one table: the signature's.
+    assert_eq!(html.matches("<table").count(), 1, "{html}");
+    let without_signature = html.replace(&signature.html, "");
+    assert_allowlisted(&without_signature);
+    for bad in [
+        "tracker.example",
+        "x.example",
+        "tel:",
+        "#ff0000",
+        "color:red",
+    ] {
+        assert!(!without_signature.contains(bad), "{bad} in {html}");
+    }
+    // An `html_signature` that was not cleaned is cleaned when the message is built: no
+    // script, no network address, no foreign picture.
+    message.html_signature = Some(
+        "<table><tr><td onclick=\"x()\">Alex<script>alert(1)</script>\
+         <img src=\"https://tracker.example/p.gif\"><img src=\"cid:sig-logo@signature\"></td>\
+         </tr></table>"
+            .to_owned(),
+    );
+    message.html_after = None;
+    let html = parse(&build_message(&message).expect("build").for_sending)
+        .html
+        .expect("html");
+    for bad in ["onclick", "<script", "tracker.example"] {
+        assert!(!html.contains(bad), "{bad} in {html}");
+    }
+    assert!(
+        html.contains("<img src=\"cid:sig-logo@signature\">"),
+        "{html}"
+    );
+    // Without colours the message keeps `light dark`.
+    assert!(html.contains("content=\"light dark\""), "{html}");
+    // `html_after` without a signature is not used.
+    message.html_signature = None;
+    message.html_after = Some("<p>after</p>".to_owned());
+    let html = parse(&build_message(&message).expect("build").for_sending)
+        .html
+        .expect("html");
+    assert!(!html.contains("after"), "{html}");
+}
+
+#[test]
+fn the_text_format_has_only_the_text_of_an_html_signature() {
+    let (mut message, assembled) = html_signature_message(crate::ReplyPosition::AboveQuote);
+    message.html = None;
+    let built = build_message(&message).expect("build");
+    let raw = String::from_utf8_lossy(&built.for_sending).into_owned();
+    assert!(
+        !raw.contains("text/html") && !raw.contains("multipart/related"),
+        "{raw}"
+    );
+    assert!(
+        assembled.text.contains("-- \nAlex Example\n"),
+        "{}",
+        assembled.text
+    );
 }

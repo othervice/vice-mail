@@ -360,7 +360,7 @@ fn text_preview(bytes: &[u8]) -> AttachmentPreview {
 }
 
 /// UTF-8 (BOM removed), UTF-16 with a BOM, else Latin-1 (every byte is a character).
-fn decode_text(bytes: &[u8]) -> String {
+pub(crate) fn decode_text(bytes: &[u8]) -> String {
     if let Some(rest) = bytes.strip_prefix(b"\xEF\xBB\xBF") {
         return String::from_utf8_lossy(rest).into_owned();
     }

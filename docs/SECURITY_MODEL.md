@@ -143,6 +143,21 @@ party, which is advisable before wide distribution.
   `Authentication-Results` above the message's own header (and further ones of the same server)
   count, never fields a sender could write below it; a pass never hides another reason. The rules
   are narrow on purpose (few false alarms); "Trust sender" silences them for one exact address.
+- **HTML signatures** (stage 28, decision 0096) are source text from generators, files, a
+  Thunderbird profile or the settings sync, so the core treats them like mail HTML: an allowlist
+  of their own (`clean_html_signature`: tables, inline CSS for text, colour and box, links
+  `http`/`https`/`mailto`/`tel`, images only the signature's own `cid:`; never scripts, event
+  attributes, `<style>`, classes, `url()`, `expression`, `position`, `behavior`, forms, frames,
+  SVG), cleaned again whenever the signature is shown, previewed or sent, and idempotent, so the
+  saved source is what goes out. Preview and display go through the mail pipeline above (CSP,
+  sandbox, re-encoded images, links that lead nowhere) and never load anything; images in the
+  network are fetched only after a confirmation that names their hosts, re-encoded and stored,
+  so no stored signature and no sent message points at a server. The signature is a separate
+  part of the message, never located by a marker in the HTML, so neither own text nor a quote
+  can pass HTML into the message past the composer's allowlist. Tests: unit tests with generator
+  samples and hostile input, `html_signature_cleaner_never_lets_active_content_through` (fuzz,
+  also idempotence), `the_corpus_as_html_signature_keeps_nothing_hostile` (the hostile corpus
+  pasted as a signature).
 - **Hidden text and invisible characters** are removed from what goes to an AI (MCP or built-in):
   the model gets what the reader sees, including only the summary of a closed `<details>` (C-6).
 
@@ -189,8 +204,10 @@ party, which is advisable before wide distribution.
   user clicks "search online", and shows what it found before anything is saved; a found server
   outside the address's domain or given as an IP address gets its own warning (N-4). No
   third-party directory (no ISPDB).
-- Content fetched on behalf of a mail (allowed remote images, one-click unsubscribe) never goes to
-  private, loopback, link-local, CGNAT, multicast or reserved addresses; names are checked after
+- Content fetched on behalf of a mail (allowed remote images, one-click unsubscribe) or of an
+  HTML signature (its images in the network, only when the user confirms embedding them while
+  saving, stage 28) never goes to private, loopback, link-local, CGNAT, multicast or reserved
+  addresses; names are checked after
   resolution and the connection uses only the checked addresses. No cookies, referrer, proxy or
   retries; neutral user agent; strict size and time limits.
 - AI providers: only the configured base URL, `http` only to local addresses, no redirects,
@@ -400,7 +417,9 @@ party, which is advisable before wide distribution.
   user on a device that has them confirms a code the holder cannot predict, and only for the
   servers that device already uses. A device name in a request is what the requester claims; the
   code is the proof. Someone who sits in the folder can delay or break a transfer (delete or
-  replace entries), not redirect it.
+  replace entries), not redirect it. Since stage 28 such a holder can also give a signature
+  tables, colours and links within the allowlist of HTML signatures (decision 0096); that is
+  what the user's next messages carry, and nothing in it runs or loads anything.
 - **Image decoders in Rust instead of the system's.** The images of mails (and the images the
   composer shows) are decoded by the `image` crate in the helper process and encoded again
   (C-4); the WebView's decoders (WebKit/ImageIO, WebView2) see only PNG, JPEG and GIF the helper
@@ -537,7 +556,8 @@ unlikely preconditions; **info** = hardening or documentation.
 ## 8. Fuzzing
 
 Fuzzing covers the MIME parser binding, the HTML pipeline, text extraction for AI/MCP, the
-composer's HTML cleaners and the attachment-preview decoders. The harness is
+composer's HTML cleaners (since stage 28 also the cleaner of HTML signatures) and the
+attachment-preview decoders. The harness is
 `crates/mail-content/tests/fuzz.rs`: seeded mutation and generation with oracles specific to
 this code, part of every `cargo test` run (a few seconds) and usable as a time-boxed campaign.
 
@@ -550,6 +570,7 @@ this code, part of every `cargo test` run (a few seconds) and usable as a time-b
 | `random_css_is_sanitised` | random style sheets and `style` attributes | checker finds no `url()`, `@import`, expressions …; visible-text rules do not panic |
 | `the_guard_sees_the_nesting_the_parser_builds` | tokenizer-confusing prefixes (comments, quotes, SVG/MathML, raw text, CDATA, integration points) before 1,700–2,300 levels of nesting | differential: whenever the guard lets HTML through, html5ever's tree is not deeper than the guard's limit (finding C-1) |
 | `composer_html_cleaners_never_let_active_content_through` | tag soup through `mail_html` and `clean_pasted_html`, also as `mailto:` | no active elements, event attributes, foreign URLs; images only `cid:` (none when pasted) |
+| `html_signature_cleaner_never_lets_active_content_through` | the hostile tag soup mixed with signature-shaped tables, styles, `tel:` links, `pre` and white space, through `clean_html_signature` | as above, plus only elements of the signature allowlist, no `class`/`id`/`target`, no `url()`, `expression`, `position`, `behavior`, `content`, `filter`, `display:none` or escapes in styles; cleaning the output again changes nothing |
 | `mutated_images_are_refused_or_reencoded` | PNG (RGBA, grey, 16-bit), JPEG (with EXIF rotation), animated GIF, WebP, mutated with format tokens and boundary integers, PNG CRCs repaired | result is a re-encoded PNG/JPEG within 2048 px, or a typed error; as an image of a mail (`reencode_image`, C-4) also an animated GIF within the frame limit; decoder panics are counted (they are contained) |
 | `mutated_pdfs_are_refused_or_rasterised`, `hostile_pdf_structures_are_contained` | PDFs with text, fonts, images, shadings, a self-drawing form, 5,000 nested `q`, a page tree containing itself, mutated with PDF tokens | PNG within the page limit or a typed error; no stack overflow, no escaped panic |
 | `random_bytes_as_text_previews_stay_clean_and_bounded` | random bytes with BOMs, surrogates, escape sequences | text only, no control characters, within 512 KiB |

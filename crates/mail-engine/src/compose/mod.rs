@@ -22,6 +22,8 @@
 pub(crate) mod build;
 pub(crate) mod contacts;
 mod edit_as_new;
+mod html_signature;
+pub(crate) use html_signature::remote_hosts as html_signature_remote_hosts;
 pub mod files;
 mod inline;
 pub(crate) mod outgoing;
@@ -38,6 +40,8 @@ mod stage19_tests;
 mod stage20_tests;
 #[cfg(test)]
 mod stage23_tests;
+#[cfg(test)]
+mod stage28_tests;
 pub(crate) mod uploads;
 
 #[cfg(test)]

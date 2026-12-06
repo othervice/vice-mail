@@ -31,9 +31,17 @@ use super::hlc::Hlc;
 use super::record::{RecordBody, RecordKey, RecordKind, SyncContent, SyncRecord};
 use super::transport::RawHeader;
 
-/// Version of the payload format. A payload with a higher number comes from a newer app; it is
-/// left alone (never deleted, never merged) and reported.
+/// Version of the payload format, written for every record whose content has the first shape
+/// and for key records. A payload with a higher number than this app reads
+/// ([`MAX_FORMAT_VERSION`]) comes from a newer app; it is left alone (never deleted, never
+/// merged) and reported.
 pub const FORMAT_VERSION: u32 = 1;
+
+/// Newest payload format this app reads. Stage 28 (decision 0096): format 2 is a record whose
+/// content has a shape older versions do not read (an HTML signature, `kind: "html"`); it is
+/// written only for such content ([`SyncContent::format`]), so older versions leave just those
+/// records alone and read every other one.
+pub const MAX_FORMAT_VERSION: u32 = 2;
 
 /// Prefix of key record ids; record ids are plain hex and never start with it.
 pub const KEY_RECORD_PREFIX: &str = "key-";
@@ -206,6 +214,9 @@ pub struct SyncKey {
     pub(super) identity: age::x25519::Identity,
     pub(super) recipient: age::x25519::Recipient,
     pub(super) id_key: [u8; 32],
+    /// Newest payload format [`SyncKey::open`] reads: [`MAX_FORMAT_VERSION`]; tests lower it to
+    /// play an older version.
+    pub(super) max_format: u32,
 }
 
 impl fmt::Debug for SyncKey {
@@ -228,6 +239,7 @@ impl SyncKey {
             identity,
             recipient,
             id_key,
+            max_format: MAX_FORMAT_VERSION,
         }
     }
 
@@ -268,12 +280,12 @@ impl SyncKey {
             opaque_id: self.opaque_id(record.key()),
             version: record.version(),
         };
-        let (content, deleted) = match record.body() {
-            RecordBody::Content(content) => (Some(content.value().clone()), None),
-            RecordBody::Tombstone { deleted } => (None, Some(*deleted)),
+        let (format, content, deleted) = match record.body() {
+            RecordBody::Content(content) => (content.format(), Some(content.value().clone()), None),
+            RecordBody::Tombstone { deleted } => (FORMAT_VERSION, None, Some(*deleted)),
         };
         let envelope = Envelope {
-            format: FORMAT_VERSION,
+            format,
             opaque_id: header.opaque_id.to_string(),
             version: header.version,
             kind: record.kind().name().to_owned(),
@@ -306,8 +318,8 @@ impl SyncKey {
             .map_err(|err| OpenError::Malformed(format!("payload JSON: {err}")))?;
         let format = value.get("format").and_then(Value::as_u64);
         match format {
-            Some(f) if f == u64::from(FORMAT_VERSION) => {}
-            Some(f) if f > u64::from(FORMAT_VERSION) => {
+            Some(f) if (u64::from(FORMAT_VERSION)..=u64::from(self.max_format)).contains(&f) => {}
+            Some(f) if f > u64::from(self.max_format) => {
                 return Err(OpenError::Unsupported(format!("payload format {f}")));
             }
             _ => return Err(OpenError::Malformed("payload format missing".to_owned())),
@@ -331,8 +343,19 @@ impl SyncKey {
             return Err(OpenError::HeaderMismatch("kind and id"));
         }
         let record = match (envelope.content, envelope.deleted) {
-            (Some(value), None) => SyncContent::new(kind, value)
-                .and_then(|content| SyncRecord::content(key, envelope.version, content)),
+            (Some(value), None) => {
+                let content = SyncContent::new(kind, value)
+                    .map_err(|e| OpenError::Malformed(e.to_string()))?;
+                // Content of a newer shape in an envelope that claims an older format: a reader
+                // of that format would have choked on it.
+                if u64::from(content.format()) > u64::from(envelope.format) {
+                    return Err(OpenError::Malformed(format!(
+                        "the content needs payload format {}",
+                        content.format()
+                    )));
+                }
+                SyncRecord::content(key, envelope.version, content)
+            }
             (None, Some(deleted)) => SyncRecord::tombstone(key, envelope.version, deleted),
             _ => {
                 return Err(OpenError::Malformed(
@@ -603,7 +626,7 @@ mod tests {
         let seal = |value: Value| {
             age::encrypt(&key.recipient, &serde_json::to_vec(&value).expect("json")).expect("enc")
         };
-        let newer = seal(json!({ "format": 2, "anything": true }));
+        let newer = seal(json!({ "format": MAX_FORMAT_VERSION + 1, "anything": true }));
         assert!(matches!(
             key.open(&header, &newer),
             Err(OpenError::Unsupported(_))
@@ -635,6 +658,83 @@ mod tests {
             key.open(&header, &secret),
             Err(OpenError::Malformed(_))
         ));
+    }
+
+    /// Stage 28 (decision 0096): an HTML signature goes out in format 2, everything else stays
+    /// in format 1; a reader of format 1 (0.1.6) finds the HTML signature unsupported (left on
+    /// the server) instead of damaged, and still reads an editor signature.
+    #[test]
+    fn html_signatures_have_format_2_which_older_readers_leave_alone() {
+        let key = SyncKey::generate();
+        let id = RecordKey::parse(
+            RecordKind::Signature,
+            "00000000-0000-0000-0000-000000000007",
+        )
+        .expect("signature key");
+        let record = |value: Value| {
+            let content = SyncContent::new(RecordKind::Signature, value).expect("content");
+            SyncRecord::content(id.clone(), v(5), content).expect("record")
+        };
+        let html = record(json!({
+            "name": "Card", "text": "Alex", "html": "<table>\n</table>\n", "kind": "html"
+        }));
+        let editor = record(json!({ "name": "Plain", "text": "Alex", "html": "<p>Alex</p>" }));
+        let format_of = |sealed: &SealedRecord| {
+            let plaintext = age::decrypt(&key.identity, &sealed.ciphertext).expect("decrypt");
+            let value: Value = serde_json::from_slice(&plaintext).expect("json");
+            value["format"].as_u64()
+        };
+        let sealed_html = key.seal(&html).expect("seal");
+        let sealed_editor = key.seal(&editor).expect("seal");
+        assert_eq!(format_of(&sealed_html), Some(2));
+        assert_eq!(format_of(&sealed_editor), Some(1));
+        assert_eq!(
+            key.open(&sealed_html.header, &sealed_html.ciphertext),
+            Ok(html)
+        );
+        assert_eq!(
+            key.open(&sealed_editor.header, &sealed_editor.ciphertext),
+            Ok(editor.clone())
+        );
+
+        let mut older = SyncKey::import(&key.export()).expect("same key");
+        older.max_format = 1;
+        assert!(matches!(
+            older.open(&sealed_html.header, &sealed_html.ciphertext),
+            Err(OpenError::Unsupported(_))
+        ));
+        assert_eq!(
+            older.open(&sealed_editor.header, &sealed_editor.ciphertext),
+            Ok(editor)
+        );
+
+        // An HTML signature in an envelope of format 1 is not what any version writes.
+        let header = RecordHeader {
+            opaque_id: key.opaque_id(&id),
+            version: v(5),
+        };
+        let envelope = Envelope {
+            format: 1,
+            opaque_id: header.opaque_id.to_string(),
+            version: v(5),
+            kind: "signature".into(),
+            id: id.id().to_owned(),
+            content: Some(json!({ "name": "Card", "html": "<p>x</p>", "kind": "html" })),
+            deleted: None,
+        };
+        let ciphertext =
+            age::encrypt(&key.recipient, &padded_json(&envelope).expect("json")).expect("enc");
+        assert!(matches!(
+            key.open(&header, &ciphertext),
+            Err(OpenError::Malformed(_))
+        ));
+        // A kind other than `html`, or `html` without HTML, is not a signature.
+        for content in [
+            json!({ "name": "x", "html": "<p>x</p>", "kind": "editor" }),
+            json!({ "name": "x", "text": "x", "kind": "html" }),
+        ] {
+            assert!(SyncContent::new(RecordKind::Signature, content).is_err());
+        }
     }
 
     #[test]

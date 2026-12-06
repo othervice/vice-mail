@@ -21,8 +21,8 @@ use mail_model::{
     IdentitySignatureDefaults, MAX_RECIPIENTS, MAX_SIGNATURE_IMAGE_BYTES, MAX_SIGNATURE_IMAGES,
     MAX_SIGNATURE_IMAGES_BYTES, MAX_SNIPPET_NAME_CHARS, MAX_TEMPLATE_RECIPIENTS, QuoteLanguage,
     SanitizeReport, SavedSignature, SavedTemplate, SignatureId, SignatureImageData,
-    SignatureImageInfo, SignatureInfo, SignatureInput, TemplateFillProblem, TemplateId,
-    TemplateInfo, TemplateInput, UploadId,
+    SignatureImageInfo, SignatureInfo, SignatureInput, SignatureKind, TemplateFillProblem,
+    TemplateId, TemplateInfo, TemplateInput, UploadId,
 };
 use mail_store::{
     SignatureRow, Store, StoreError, StoredDraft, StoredSignature, StoredSignatureImage,
@@ -35,7 +35,7 @@ use crate::AppCore;
 use crate::core::Connector;
 
 /// Raster types a signature image may have (never SVG: it can carry scripts and links).
-const IMAGE_TYPES: [mail_content::ImageType; 4] = [
+pub(super) const IMAGE_TYPES: [mail_content::ImageType; 4] = [
     mail_content::ImageType::Png,
     mail_content::ImageType::Jpeg,
     mail_content::ImageType::Gif,
@@ -50,20 +50,33 @@ pub(crate) struct DraftSignature {
     pub(crate) images: Vec<InlineImage>,
 }
 
-/// A stored signature as editor HTML and text (a stage 5 signature has only text).
-fn signature_parts(stored: &StoredSignature) -> Signature {
-    match &stored.html {
-        Some(html) => Signature {
+/// A stored signature as editor HTML and text (a stage 5 signature has only text), or as a
+/// cleaned HTML signature (stage 28).
+pub(super) fn signature_parts(stored: &StoredSignature) -> Signature {
+    match (&stored.html, stored.kind) {
+        (Some(html), SignatureKind::Html) => {
+            Signature::html_kind(html.clone(), stored.text.clone())
+        }
+        (Some(html), SignatureKind::Editor) => Signature {
             html: html.clone(),
             text: stored.text.clone(),
+            kind: SignatureKind::Editor,
         },
-        None => Signature::from_text(&stored.text).unwrap_or_default(),
+        (None, _) => Signature::from_text(&stored.text).unwrap_or_default(),
+    }
+}
+
+/// The Content-IDs the HTML of a signature shows, in order.
+pub(super) fn shown_images(signature: &Signature) -> Vec<String> {
+    match signature.kind {
+        SignatureKind::Editor => mail_content::inline_image_ids(&signature.html),
+        SignatureKind::Html => mail_content::html_signature_content_ids(&signature.html),
     }
 }
 
 fn draft_signature(stored: &StoredSignature) -> DraftSignature {
     let signature = signature_parts(stored);
-    let shown = mail_content::inline_image_ids(&signature.html);
+    let shown = shown_images(&signature);
     let images = stored
         .images
         .iter()
@@ -169,7 +182,7 @@ pub(crate) fn base64_decode(text: &str) -> Option<Vec<u8>> {
 // ---------------------------------------------------------------------------------------------
 // Checks and conversions
 
-fn clean_name(name: &str, what: &str) -> Result<String, CoreError> {
+pub(super) fn clean_name(name: &str, what: &str) -> Result<String, CoreError> {
     let name: String = name.trim().to_owned();
     if name.is_empty() || name.chars().count() > MAX_SNIPPET_NAME_CHARS {
         return Err(CoreError::InvalidArgument(format!(
@@ -191,11 +204,12 @@ fn report(notes: mail_content::SanitizeNotes) -> SanitizeReport {
     }
 }
 
-fn signature_info(stored: &StoredSignature) -> SignatureInfo {
+pub(super) fn signature_info(stored: &StoredSignature) -> SignatureInfo {
     let parts = signature_parts(stored);
     SignatureInfo {
         id: stored.id.clone(),
         name: stored.name.clone(),
+        kind: parts.kind,
         html: parts.html,
         text: parts.text,
         images: stored
@@ -320,24 +334,25 @@ fn image_bytes(image: &StoredSignatureImage) -> u64 {
     u64::try_from(image.data_base64.len() / 4 * 3).unwrap_or(u64::MAX)
 }
 
-/// Reads an image file for a signature: at most [`MAX_SIGNATURE_IMAGE_BYTES`], a raster type
-/// recognised from the bytes (the extension is not trusted).
-fn read_image(file: &SourceFile) -> Result<(String, &'static str, Vec<u8>), CoreError> {
+/// Reads an image file for a signature: at most `limit` bytes ([`MAX_SIGNATURE_IMAGE_BYTES`],
+/// stage 28: [`mail_model::MAX_HTML_SIGNATURE_IMAGE_BYTES`] for an HTML signature), a raster
+/// type recognised from the bytes (the extension is not trusted).
+fn read_image(file: &SourceFile, limit: u64) -> Result<(String, &'static str, Vec<u8>), CoreError> {
     let path = &file.path;
     let io = |err: std::io::Error| CoreError::InvalidArgument(format!("image unreadable: {err}"));
     let size = std::fs::metadata(path).map_err(io)?.len();
-    if size > MAX_SIGNATURE_IMAGE_BYTES {
+    if size > limit {
         return Err(CoreError::Draft(DraftError::AttachmentTooLarge {
             size,
-            limit: MAX_SIGNATURE_IMAGE_BYTES,
+            limit,
         }));
     }
     let bytes = std::fs::read(path).map_err(io)?;
     let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-    if size > MAX_SIGNATURE_IMAGE_BYTES {
+    if size > limit {
         return Err(CoreError::Draft(DraftError::AttachmentTooLarge {
             size,
-            limit: MAX_SIGNATURE_IMAGE_BYTES,
+            limit,
         }));
     }
     let kind = mail_content::sniff_image(&bytes)
@@ -354,7 +369,7 @@ fn read_image(file: &SourceFile) -> Result<(String, &'static str, Vec<u8>), Core
     ))
 }
 
-fn new_content_id() -> String {
+pub(super) fn new_content_id() -> String {
     format!("sig-{:032x}@signature", uuid::Uuid::new_v4().as_u128())
 }
 
@@ -378,11 +393,14 @@ fn content_language(language: QuoteLanguage) -> mail_content::QuoteLanguage {
 // Commands
 
 impl<C: Connector> AppCore<C> {
-    fn snippet_store(&self) -> Result<&Store, CoreError> {
+    pub(super) fn snippet_store(&self) -> Result<&Store, CoreError> {
         self.store_ref()
     }
 
-    async fn require_signature(&self, id: &SignatureId) -> Result<StoredSignature, CoreError> {
+    pub(super) async fn require_signature(
+        &self,
+        id: &SignatureId,
+    ) -> Result<StoredSignature, CoreError> {
         self.snippet_store()?
             .signature(id.clone())
             .await?
@@ -436,6 +454,8 @@ impl<C: Connector> AppCore<C> {
             .put_signature(SignatureRow {
                 id,
                 name,
+                // Saving from the editor makes (or keeps) it a signature of the editor.
+                kind: SignatureKind::Editor,
                 html: Some(signature.html),
                 text: signature.text,
                 images,
@@ -518,8 +538,15 @@ impl<C: Connector> AppCore<C> {
                 "a signature has at most {MAX_SIGNATURE_IMAGES} images"
             )));
         }
+        let limit = match stored.kind {
+            SignatureKind::Editor => MAX_SIGNATURE_IMAGE_BYTES,
+            SignatureKind::Html => u64::from(mail_model::MAX_HTML_SIGNATURE_IMAGE_BYTES),
+        };
         let read = tokio::task::spawn_blocking(move || {
-            paths.iter().map(read_image).collect::<Result<Vec<_>, _>>()
+            paths
+                .iter()
+                .map(|path| read_image(path, limit))
+                .collect::<Result<Vec<_>, _>>()
         })
         .await
         .map_err(|err| CoreError::Internal(format!("reading images failed: {err}")))??;
@@ -552,6 +579,7 @@ impl<C: Connector> AppCore<C> {
             .put_signature(SignatureRow {
                 id: stored.id.clone(),
                 name: stored.name.clone(),
+                kind: stored.kind,
                 html: stored.html.clone(),
                 text: stored.text.clone(),
                 images,
@@ -583,6 +611,7 @@ impl<C: Connector> AppCore<C> {
             .put_signature(SignatureRow {
                 id: stored.id.clone(),
                 name: stored.name.clone(),
+                kind: stored.kind,
                 html: stored.html.clone(),
                 text: stored.text.clone(),
                 images,

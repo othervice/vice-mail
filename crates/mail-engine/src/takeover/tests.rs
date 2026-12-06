@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use mail_model::{
-    ErrorCode, MailboxRole, MboxJobState, Security, TakeoverAccountKind, TakeoverToken,
+    ErrorCode, MailboxRole, MboxJobState, Security, SignatureKind, TakeoverAccountKind,
+    TakeoverToken,
 };
 use tempfile::TempDir;
 use tokio::time::Instant;
@@ -94,6 +95,7 @@ async fn the_fixture_profile_lists_accounts_identities_signatures_and_local_fold
         html.html && html.preview.contains("Example Ltd."),
         "{html:?}"
     );
+    assert!(html.remote_hosts.is_empty(), "{html:?}");
     let file = imap.identities[1]
         .signature
         .as_ref()
@@ -111,7 +113,7 @@ async fn the_fixture_profile_lists_accounts_identities_signatures_and_local_fold
     // The account was set up by the user (normal setup); now its identities and signatures.
     let applied = bed
         .core
-        .apply_thunderbird_account(preview.token.clone(), imap.index, bed.account)
+        .apply_thunderbird_account(preview.token.clone(), imap.index, bed.account, false)
         .await
         .expect("apply");
     assert_eq!((applied.identities, applied.signatures), (2, 2));
@@ -132,6 +134,15 @@ async fn the_fixture_profile_lists_accounts_identities_signatures_and_local_fold
     assert!(defaults.new_signature.is_some() && defaults.reply_signature.is_some());
     let signatures = bed.core.list_signatures().await.expect("signatures");
     assert_eq!(signatures.len(), 2);
+    // Stage 28 (decision 0096): the HTML signature keeps its layout as an HTML signature, the
+    // text file becomes a signature of the editor.
+    let kinds: Vec<SignatureKind> = signatures.iter().map(|s| s.kind).collect();
+    assert!(kinds.contains(&SignatureKind::Html) && kinds.contains(&SignatureKind::Editor));
+    let html = signatures
+        .iter()
+        .find(|s| s.kind == SignatureKind::Html)
+        .expect("html");
+    assert_eq!(html.html, "<b>Alice</b><br>\nExample Ltd.\n");
 
     // A local folder into the Archive folder, through the outbox.
     let archive = bed
@@ -166,7 +177,7 @@ async fn the_fixture_profile_lists_accounts_identities_signatures_and_local_fold
 
     let unknown = bed
         .core
-        .apply_thunderbird_account(TakeoverToken::from_random(1), 0, bed.account)
+        .apply_thunderbird_account(TakeoverToken::from_random(1), 0, bed.account, false)
         .await
         .expect_err("unknown token");
     assert_eq!(unknown.code(), ErrorCode::NotFound);

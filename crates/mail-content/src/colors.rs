@@ -801,7 +801,7 @@ fn hex_color(digits: &str) -> Option<Color> {
 /// A colour attribute (`bgcolor`, `<font color>`): a named colour, `#rgb`, `#rrggbb`, or six or
 /// three hex digits without `#` (as HTML's legacy colour parsing reads them). Anything else is
 /// left to the web view.
-fn legacy_color(value: &str) -> Option<[u8; 3]> {
+pub(crate) fn legacy_color(value: &str) -> Option<[u8; 3]> {
     let value = value.trim();
     if let Some(rgb) = named_color(value) {
         return Some(rgb);
@@ -1055,6 +1055,11 @@ const NAMED_COLORS: &[(&str, u32)] = &[
     ("yellow", 0xffff00),
     ("yellowgreen", 0x9acd32),
 ];
+
+/// Whether `name` is a CSS named colour (any case).
+pub(crate) fn is_named_color(name: &str) -> bool {
+    named_color(name).is_some()
+}
 
 fn named_color(name: &str) -> Option<[u8; 3]> {
     if name.len() > 20 {

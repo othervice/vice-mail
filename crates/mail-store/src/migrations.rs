@@ -74,6 +74,8 @@ pub(crate) const MIGRATIONS: &[M<'static>] = &[
     // Stage 27: a draft deleted as a message keeps its row, marked, until the delete is final
     // (decision 0095).
     M::up(include_str!("../migrations/0034_deleted_drafts.sql")),
+    // Stage 28: a signature's kind, editor or HTML (decision 0096).
+    M::up(include_str!("../migrations/0035_signature_kind.sql")),
 ];
 
 /// All migrations this build knows.

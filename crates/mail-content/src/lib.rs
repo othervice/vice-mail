@@ -145,10 +145,13 @@ pub use spam::{
     token_probability,
 };
 pub use templates::{
-    DraftBody, DraftParts, FilledTemplate, LocalDate, MAX_SIGNATURE_BYTES, MAX_SNIPPET_INPUT_BYTES,
-    MAX_TEMPLATE_BYTES, MAX_TEMPLATE_SUBJECT_CHARS, Placeholder, Quote, ReplyPosition,
-    SIGNATURE_SEPARATOR, SanitizeNotes, Signature, SnippetError, Template, TemplateProblem,
-    TemplateValues, assemble_draft, fill_template,
+    DraftBody, DraftParts, FilledTemplate, HtmlSignature, HtmlSignatureNotes, LocalDate,
+    MAX_SIGNATURE_BYTES, MAX_SNIPPET_INPUT_BYTES, MAX_TEMPLATE_BYTES, MAX_TEMPLATE_SUBJECT_CHARS,
+    Placeholder, Quote, ReplyPosition, SIGNATURE_SEPARATOR, SanitizeNotes, Signature,
+    SignatureImageChoice, SignatureImageSource, SnippetError, Template, TemplateProblem,
+    TemplateValues, assemble_draft, clean_html_signature, fill_template,
+    html_signature_content_ids, html_signature_document, signature_file_text,
+    signature_image_label, signature_image_source,
 };
 pub use text::{
     MAX_TEXT_BYTES, RenderedText, TextLine, TextSpan, html_to_text, html_to_visible_text,

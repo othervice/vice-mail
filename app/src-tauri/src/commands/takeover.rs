@@ -89,7 +89,9 @@ pub async fn choose_thunderbird_profile<R: Runtime>(
     Ok(TakeoverOpen::Opened { preview })
 }
 
-/// After the account was set up: Thunderbird's other identities and the signatures.
+/// After the account was set up: Thunderbird's other identities and the signatures. Stage 28:
+/// `embed_remote_images` fetches the pictures in the network of its HTML signatures once and
+/// embeds them (otherwise they are removed).
 #[tauri::command]
 #[specta::specta]
 pub async fn apply_thunderbird_account(
@@ -97,9 +99,10 @@ pub async fn apply_thunderbird_account(
     token: TakeoverToken,
     index: u32,
     account_id: AccountId,
+    embed_remote_images: bool,
 ) -> Result<TakeoverApplied, IpcError> {
     let token = checked(&token).map_err(to_ipc("apply_thunderbird_account"))?;
-    core.apply_thunderbird_account(token, index, account_id)
+    core.apply_thunderbird_account(token, index, account_id, embed_remote_images)
         .await
         .map_err(to_ipc("apply_thunderbird_account"))
 }

@@ -110,6 +110,9 @@ impl<C: Connector> AppCore<C> {
                     "pasted content of {bytes} bytes; at most {max}"
                 )))
             }
+            Err(mail_content::SnippetError::TooComplex) => Err(CoreError::InvalidArgument(
+                "pasted content is nested too deeply".to_owned(),
+            )),
         }
     }
 }

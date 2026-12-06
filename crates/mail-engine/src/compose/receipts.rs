@@ -283,6 +283,8 @@ impl<C: Connector> Compose<C> {
                 language,
             )),
             html: None,
+            html_signature: None,
+            html_after: None,
             attachments: Vec::new(),
             inline_images: Vec::new(),
             message_id: message_id.clone(),

@@ -744,6 +744,17 @@ impl SyncContent {
         self.kind
     }
 
+    /// The payload format a record with this content is written in
+    /// ([`super::crypto::FORMAT_VERSION`] unless it has a newer shape). Stage 28 (decision
+    /// 0096): an HTML signature (`kind: "html"`) has format 2, which older versions leave alone
+    /// instead of reading an editor signature from it or reporting it as damaged.
+    pub fn format(&self) -> u32 {
+        match self.kind {
+            RecordKind::Signature if self.value.get("kind").is_some() => 2,
+            _ => super::crypto::FORMAT_VERSION,
+        }
+    }
+
     pub const fn value(&self) -> &Value {
         &self.value
     }
@@ -898,6 +909,12 @@ fn check_structure(kind: RecordKind, value: &Value) -> Result<(), RecordError> {
                 SignatureContent::deserialize(value).map_err(|err| invalid(err.to_string()))?;
             if signature.text.is_none() && signature.html.is_none() {
                 return Err(invalid("a signature needs text or html".into()));
+            }
+            // Stage 28: only an HTML signature names its kind, and it has HTML.
+            match signature.kind.as_deref() {
+                None => {}
+                Some("html") if signature.html.is_some() => {}
+                Some(_) => return Err(invalid("a signature's kind is \"html\" with html".into())),
             }
         }
         RecordKind::Template => {
@@ -1172,7 +1189,9 @@ pub struct MailboxPrefContent {
 
 /// Content of a signature record: a signature of the pool (stage 10, decision 0023). `html` is
 /// the allowlisted editor HTML (absent for a stage 5 text signature), `images` the pictures it
-/// shows as `cid:<contentId>`. A record of stage 11 (`{text}` only) still reads.
+/// shows as `cid:<contentId>`. A record of stage 11 (`{text}` only) still reads. Stage 28
+/// (decision 0096): `kind: "html"` marks an HTML signature (`html` cleaned with the allowlist of
+/// HTML signatures); absent for a signature of the editor. Its record has payload format 2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SignatureContent {
@@ -1184,6 +1203,8 @@ pub struct SignatureContent {
     pub html: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<SignatureImageContent>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
 }
 
 /// An image of a signature record.

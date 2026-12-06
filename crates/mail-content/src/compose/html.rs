@@ -1085,17 +1085,58 @@ enum Context {
 /// A complete mail HTML document: doctype, charset, the colour schemes it suits (stage 21), a
 /// wrapper with the font, the blocks.
 pub(crate) fn document(blocks: &[Block]) -> String {
+    document_parts(blocks, None, &[])
+}
+
+/// An HTML signature (stage 28, decision 0096) in a message: its cleaned HTML, written as it is,
+/// and whether it brings colours of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SignaturePart<'a> {
+    pub(crate) html: &'a str,
+    pub(crate) has_colors: bool,
+}
+
+/// [`document`] with an HTML signature between the blocks before it and after it (stage 28,
+/// decision 0096). The signature is written as it is, in a `div` of its own inside the font
+/// wrapper. A signature with colours of its own makes the document declare only the `light`
+/// scheme: a program that honours it shows the signature on a light canvas as designed, instead
+/// of keeping its dark text on a dark one.
+pub(crate) fn document_parts(
+    before: &[Block],
+    signature: Option<SignaturePart<'_>>,
+    after: &[Block],
+) -> String {
+    let schemes = if signature.is_some_and(|s| s.has_colors) {
+        "light"
+    } else {
+        "light dark"
+    };
     let mut out = String::from(
         "<!DOCTYPE html>\n<html>\n<head>\n\
-         <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n\
-         <meta name=\"color-scheme\" content=\"light dark\">\n\
-         <meta name=\"supported-color-schemes\" content=\"light dark\">\n\
-         </head>\n<body>\n",
+         <meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\">\n",
     );
-    out.push_str("<div style=\"");
+    for name in ["color-scheme", "supported-color-schemes"] {
+        out.push_str("<meta name=\"");
+        out.push_str(name);
+        out.push_str("\" content=\"");
+        out.push_str(schemes);
+        out.push_str("\">\n");
+    }
+    out.push_str("</head>\n<body>\n<div style=\"");
     out.push_str(FONT);
     out.push_str("\">\n");
-    write_blocks(blocks, Context::Flow, true, &mut out);
+    write_blocks(before, Context::Flow, true, &mut out);
+    if let Some(signature) = signature {
+        out.push_str("<div style=\"");
+        out.push_str(STYLE_P);
+        out.push_str("\">\n");
+        out.push_str(signature.html);
+        if !signature.html.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str("</div>\n");
+    }
+    write_blocks(after, Context::Flow, true, &mut out);
     out.push_str("</div>\n</body>\n</html>\n");
     out
 }

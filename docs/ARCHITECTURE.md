@@ -155,7 +155,7 @@ server cannot do is not faked but hidden or given a clear notice.
 | `contact` | one row per address: key, spelling, counter, last used, rank (REAL with index), names, `user_name`, folded search words, `contact_group` for merged contacts (0016, 0018, 0023); from stage 17 (0050) `seen`/`last_seen` (copied, Reply-To), `personal`, `kind` (person, list, system) and the user's `note` | Cache; name, merging and note sync |
 | `contact_dismissed` | rejected duplicate pairs (stage 10, 0023) | Device |
 | `contact_list`, `contact_list_member` | stage 19 (0056): contact groups: UUID, name, folded name words; members by normalised address key with the address as added, the name given with it and their order (at most 500 groups, 1,000 members each). Members need no contact row | sync (kind `contactList`) |
-| `signature` | pool of all signatures: name, editor HTML, text, small images (Base64, sent as `cid:`) (stage 10, 0023) | sync |
+| `signature` | pool of all signatures: name, editor HTML, text, small images (Base64, sent as `cid:`) (stage 10, 0023); stage 28 (0096, migration 0035) `kind`: `editor` (default) or `html` (cleaned HTML source with its own images, "HTML signatures" under "Security boundaries") | sync |
 | `template`, `rule`, `saved_view` | as named; `template` with subject and editor HTML with placeholders (0023), from stage 16 with To/CC/BCC for prefilling (0033); `rule` are the local rules (conditions and actions as JSON, order); `saved_view` are the saved searches of the bar: UUID, name, query in the search language (searches in all accounts), position (stage 7, 0026) | sync |
 | `recent_search` | recent searches of this device: query, last used; at most 10 (stage 7, 0026) | Device |
 | `sender_rule` | correction "always as …" and important marker per address, domain or list (stage 9) | sync |
@@ -634,6 +634,64 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   `supported-color-schemes`. Quotes are built from the stored original, never from the reading
   pane's rendering.
 
+**HTML signatures (stage 28, 0096)**
+- A signature is of the editor (`signature.kind = editor`, the composer's allowlist above) or of
+  HTML source (`html`: typed or pasted into a source field with a live preview, or read from a
+  `.html`/`.htm` file the user picked in the system dialog: `pickSignatureHtmlFile`, the shell
+  shows the dialog, the core reads at most 2 MiB as text, `null` when cancelled). `saveSignature`
+  always stores an editor signature (saving an HTML signature there switches it back);
+  `saveHtmlSignature` stores an HTML one; `SignatureInfo.kind` tells the UI which editor to open.
+- The source goes through an allowlist of its own, wider than the composer's and written
+  separately (`mail_content::clean_html_signature`, `templates/html_signature.rs`): tables
+  (`table` … `col`, with `border`, `cellpadding`, `cellspacing`, `bgcolor`, `colspan`, `rowspan`,
+  `nowrap`), `div`, `span`, `p`, `br`, `hr`, `h1`–`h6`, lists, `blockquote`, `pre`, `code`,
+  emphasis, `small`/`big`/`sub`/`sup`, `font` (`color`, `face`, `size`), `center`; on every kept
+  element `style`, `align`, `valign`, `width`, `height`, `dir`, `title`, `alt`. Inline CSS only
+  for text, colour and box (`color`, `background-color` and `background` as a plain colour,
+  `font*`, `text-*`, `line-height`, `letter-spacing`, `vertical-align`, `white-space`, `width`,
+  `height` and their minimum and maximum, `margin*`, `padding*`, `border*`, `display` among the
+  block, inline and table values), each value re-serialised from cssparser tokens with only
+  `rgb()`, `rgba()`, `hsl()`, `hsla()` as functions. Links only `http`, `https`, `mailto`, `tel`.
+  Images only as `cid:` of the signature's own images. Never scripts, event attributes,
+  `<style>`, classes, ids, `url()`, `expression`, at-rules, `position`, `behavior`,
+  `-moz-binding`, `content`, `filter`, CSS escapes, forms, frames, objects, media, SVG, MathML,
+  `base`, `meta`, `link`. Removed with their content: these active elements, `head`, and
+  elements hidden by `display:none`; other unknown elements (`section`, `address`, `dl`, …)
+  become `div`, the rest keeps only its content. The result is pretty-printed (two spaces per
+  level) and idempotent (cleaning again changes nothing; the cleaner repeats itself on its own
+  output until it is stable): what is saved stands in the source field again, and what the
+  preview shows goes out. Limits: 2 MiB of source, 48 KiB of cleaned HTML, the pre-check of
+  mail HTML (`TooComplex`); elements nested deeper than 64 levels keep only their content. What
+  was removed comes back as a report (elements, attributes, styles, links, images with their
+  reason).
+- Images (`SignatureImageProblem`): `cid:` stays only for the signature's own images; a `data:`
+  image (PNG, JPEG, GIF, WebP by its bytes) becomes an image of the signature without any
+  network; an `http`/`https` image is listed with its host in the preview and embedded only when
+  the user confirmed it when saving (`embedRemoteImages`): the core fetches it with the rules of
+  external mail images (`reading/remote.rs`, at most 1 MiB each and 4 MiB together), re-encodes
+  it, stores it and points `src` at a new `cid:`. Declined, unreachable, unsupported and foreign
+  images are removed and named. At most 8 images, each 96 KiB, together 128 KiB (no
+  downscaling): a `data:` image over a limit, or one too many, refuses the save with its name,
+  size and limit (`signature_image_refused`); a fetched image over a limit is removed and named
+  (`tooLarge`, `tooMany`). The whole record must stay under the 256 KiB of a sync record
+  (`signature_too_large`). No stored signature contains an address of an image in the network.
+- In a message (`compose/build.rs`) the signature is a part of its own, never found by a marker
+  in the HTML: `OutgoingMessage.html` (own text, and the quote when answering below it),
+  `html_signature`, `html_after` (the quote when answering above it); a local draft keeps them
+  apart (`DraftBody`). The builder cleans the signature once more (only `cid:` images stay) and
+  inserts it verbatim, in a `div` of its own, after the own text: before the quote when
+  answering above it, after everything when answering below it. Own text and quote still go
+  through `mail_html` and lose their colours (0067). Text part: `-- ` and the signature's text.
+  Its images go into `multipart/related` with the inline images. A signature with colours makes
+  the message declare `color-scheme: light` (and `supported-color-schemes`) instead of
+  `light dark`. A text-only message carries only the text. A draft saved to the server has the
+  signature inside its HTML; opened from there again it becomes text of the draft and loses its
+  layout (the composer's allowlist).
+- Preview (`previewHtmlSignature`) and display (`renderSignature`) render the cleaned signature
+  through the mail pipeline below (`Reading::render_local_html`): own images re-encoded, no
+  network, remote images listed (`remoteImages`, `remoteHosts`) and not loaded, links lead
+  nowhere; `scheme` chooses light or Vice Mail's dark adaptation.
+
 **HTML from mails**
 0. A linear pre-check rejects HTML that would make html5ever quadratically slow or inflate the
    output (more than 150,000 tags, depth over 1500, too many open formatting tags);
@@ -898,6 +956,11 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   profile stays in memory under a random token; the UI sees no path. Accounts go through the normal
   setup (password typed by the user, read-only start); a plain connection in Thunderbird becomes
   STARTTLS.
+- Stage 28 (0096): a signature Thunderbird marks as HTML (`htmlSigFormat`, or an HTML file)
+  becomes an HTML signature through `saveHtmlSignature`; the preview lists the hosts of its
+  remote images (`TakeoverSignature.remoteHosts`), which are embedded only with
+  `embedRemoteImages` (default off). A signature the HTML allowlist refuses (too large, an image
+  too large) is taken over as an editor signature.
 
 **vCard (stage 19, 0056)**
 - Read and written by the app's own reader in `mail-content` (no new dependency). Since stage 22
@@ -1004,6 +1067,13 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   feature `e2e`). Limit: the `From` address can be forged; whoever forges an approved sender
   gets their images loaded, nothing more (tracking pixels and known tracking services stay blocked
   while `reading.block_trackers` is on, stage 20)
+- Images of an HTML signature (stage 28, 0096), only after confirmation when saving: the
+  preview names the hosts, and only with "embed" (`HtmlSignatureInput.embedRemoteImages`, in the
+  Thunderbird takeover `applyThunderbirdAccount(…, embedRemoteImages)`, default off) the core
+  fetches the `http`/`https` images of the signature once with the client and rules of external
+  mail images above (never private, loopback or link-local addresses), at most 1 MiB each and
+  4 MiB per save. The images are stored in the signature; sending, previewing and showing it
+  never connects anywhere
 - Links and attachments are opened not by the app but by the system (browser, mail program, default app),
   only after a click and a check, links only `http`, `https`, `mailto`
 - AI endpoints the user has set up and approved (stage 13, 0024): only the base URL
@@ -1243,6 +1313,7 @@ Until the UI has been switched over, these values are still kept in the marked f
 
 | Decision | Reason | Way back |
 |---|---|---|
+| HTML signatures from source with an allowlist of their own (0096): tables, inline CSS for text, colour and box, `tel:` links, own `cid:` images; remote images embedded when saving after one confirmation naming the hosts; a signature with colours keeps them and the message declares `color-scheme: light`; the signature is a separate part of the message, never found by a marker; synced as format 2 | signatures from generators and companies are tables with colours and a logo in the network; the composer's allowlist (0023) and 0067 made paragraphs of them; an embedded logo shows without "load external content" and cannot track; format 2 keeps 0.1.6 from overwriting an HTML signature | `saveHtmlSignature` unused (the UI offers only the editor); existing HTML signatures still send as stored |
 | Mail only in Trash or Junk leaves its conversation in every other view, counted by the core (0095); a draft whose copy is deleted as a message is marked, no longer listed or saved, kept until the delete is final (undo clears the mark), and an open composer says so; writing on makes it a new draft with its own Message-ID | the user expected a deleted draft to be gone; Gmail and Thunderbird do the same; the local row keeps unsaved text while undo is possible; one Message-ID for two copies would merge them (0003) | drop the condition from the four thread statements and the mark in `Recorder::record` |
 | Notifications and newsletters look quieter than people's mail in every list of an account's inbox and of the unified inbox, rows and table, while categories are on (0089): the category's icon (bell, newspaper) before the sender, sender muted and regular, subject never bold, unread on the dot; people's mail, unsorted mail and important senders stay strong; the bundle row alike; the row's name says the category. The UI adds it to the rows' decoration from `MessageListItem.category` and `getInboxSettings`; a conversation row takes its row message's category, the one the core bundles it by | the user could not tell a single notification from a person's mail; the stage 9 categories only bundled. No new data or command | `useRowCategories` off in `MailView` and `UnifiedInbox`: the rows draw as before |
 | No category chip ("In … · Why here?") in the reading pane while "Sort the inbox" is off or not known yet; the contact panel closes with its own X; a click on the new-mail popup card's surface reads it (0093) | with sorting off nothing else shows a category; the panel's close sits where the eye is; the popup card is one target for the mouse while keyboard and screen readers keep "Read" (no control inside another, the card stays an `article`) | render `CategoryPanel` unconditionally; drop `CloseButton` from the panel; drop the card's `onClick` |

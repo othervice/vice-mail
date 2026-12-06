@@ -4,7 +4,7 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use mail_model::{Address, DraftKind, SignatureId, TemplateId};
+use mail_model::{Address, DraftKind, SignatureId, SignatureKind, TemplateId};
 use serde_json::{Value, json};
 
 use crate::migrations::MIGRATIONS;
@@ -78,6 +78,7 @@ fn row(
     SignatureRow {
         id: id.clone(),
         name: name.into(),
+        kind: SignatureKind::Editor,
         html: Some(html.into()),
         text: name.into(),
         images,
@@ -388,6 +389,126 @@ async fn templates_are_stored_captured_and_applied() {
             .version,
         "1764000000000-00000000-x"
     );
+}
+
+/// Stage 28 (decision 0096): a signature's kind is stored, captured (`kind` only for an HTML
+/// signature, so an editor signature's record keeps its shape) and applied; a signature stored
+/// before migration 0035 is an editor signature.
+#[tokio::test]
+async fn the_kind_of_a_signature_is_stored_captured_and_applied() {
+    let dir = tempfile::TempDir::new().expect("dir");
+    let path = db_path(&dir);
+    let before = Schema::from_vec(MIGRATIONS[..MIGRATIONS.len() - 1].to_vec());
+    let store = Store::open_with(&path, StoreOptions::default(), &before).expect("before 0035");
+    let old = sig(20);
+    store
+        .write({
+            let old = old.as_str().to_owned();
+            move |tx| {
+                tx.execute(
+                    "INSERT INTO signature (uuid, name, html, text, images, position, created_at,
+                                            updated_at)
+                     VALUES (?1, 'Old', '<p>Old</p>', 'Old', '[]', 0, 0, 0)",
+                    [&old],
+                )?;
+                Ok(())
+            }
+        })
+        .await
+        .expect("old signature");
+    drop(store);
+
+    let store = Store::open(&path, StoreOptions::default()).expect("migrated");
+    store.set_sync_capture(Arc::new(Recorder::default()) as Arc<dyn SyncCapture>);
+    let migrated = store
+        .signature(old.clone())
+        .await
+        .expect("read")
+        .expect("old");
+    assert_eq!(migrated.kind, SignatureKind::Editor);
+
+    let html = sig(21);
+    let mut new = row(
+        &html,
+        "Card",
+        "<table>\n  <tbody></tbody>\n</table>\n",
+        vec![image(1)],
+    );
+    new.kind = SignatureKind::Html;
+    let stored = store
+        .put_signature(new.clone())
+        .await
+        .expect("html signature");
+    assert_eq!(stored.kind, SignatureKind::Html);
+    let record = store
+        .sync_record("signature", html.as_str())
+        .await
+        .expect("read")
+        .expect("captured");
+    assert_eq!(
+        record.content.as_ref().and_then(|c| c.get("kind")),
+        Some(&json!("html"))
+    );
+    let editor = sig(22);
+    store
+        .put_signature(row(&editor, "Plain", "<p>Plain</p>", Vec::new()))
+        .await
+        .expect("editor signature");
+    let record = store
+        .sync_record("signature", editor.as_str())
+        .await
+        .expect("read")
+        .expect("captured");
+    assert_eq!(
+        record.content,
+        Some(json!({ "name": "Plain", "text": "Plain", "html": "<p>Plain</p>" }))
+    );
+    // Back to the editor: the kind goes with the save.
+    new.kind = SignatureKind::Editor;
+    let stored = store.put_signature(new).await.expect("editor again");
+    assert_eq!(stored.kind, SignatureKind::Editor);
+
+    // From another device: `kind: "html"` and a record without `kind`.
+    let put = |id: &SignatureId, value: Value| SyncApply {
+        kind: "signature".into(),
+        id: id.as_str().into(),
+        expected: None,
+        row: Some(SyncRecordRow {
+            kind: "signature".into(),
+            id: id.as_str().into(),
+            version: "1764000000000-00000000-x".into(),
+            synced_version: Some("1764000000000-00000000-x".into()),
+            content: Some(value.clone()),
+            deleted_version: None,
+        }),
+        table: TableWrite::Put(value),
+        rekey_from: None,
+    };
+    let other_html = sig(23);
+    store
+        .apply_sync(
+            vec![
+                put(
+                    &other_html,
+                    json!({ "name": "H", "text": "H", "html": "<p>H</p>\n", "kind": "html" }),
+                ),
+                put(
+                    &html,
+                    json!({ "name": "Card", "text": "C", "html": "<p>C</p>" }),
+                ),
+            ],
+            None,
+        )
+        .await
+        .expect("apply");
+    let applied = store
+        .signature(other_html)
+        .await
+        .expect("read")
+        .expect("applied");
+    assert_eq!(applied.kind, SignatureKind::Html);
+    let applied = store.signature(html).await.expect("read").expect("applied");
+    assert_eq!(applied.kind, SignatureKind::Editor);
 }
 
 fn address(name: Option<&str>, email: &str) -> Address {

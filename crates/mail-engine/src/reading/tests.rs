@@ -800,8 +800,9 @@ async fn links_are_checked_and_opened_only_through_the_core() {
     assert!(info.warnings.is_empty());
 }
 
-/// Counts TCP connections and answers every request with a PNG.
-pub(super) async fn counting_image_server() -> (u16, Arc<AtomicUsize>) {
+/// Counts TCP connections and answers every request with a PNG (stage 28: also for the pictures
+/// of HTML signatures).
+pub(crate) async fn counting_image_server() -> (u16, Arc<AtomicUsize>) {
     const PNG: &[u8] = &[
         0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R', 0,
         0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, b'I', b'D',

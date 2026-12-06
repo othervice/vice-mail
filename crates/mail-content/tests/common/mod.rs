@@ -729,3 +729,217 @@ impl Rng {
         &items[self.below(items.len())]
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Composer HTML (stage 10) and HTML signatures (stage 28): shared by `fuzz.rs` and
+// `hostile_corpus.rs`.
+
+/// Element names the composer must never emit.
+pub const COMPOSER_FORBIDDEN: &[&str] = &[
+    "script",
+    "style",
+    "iframe",
+    "frame",
+    "frameset",
+    "object",
+    "embed",
+    "applet",
+    "form",
+    "input",
+    "button",
+    "textarea",
+    "select",
+    "link",
+    "meta",
+    "base",
+    "svg",
+    "math",
+    "video",
+    "audio",
+    "source",
+    "picture",
+    "track",
+    "template",
+    "noscript",
+    "xmp",
+    "plaintext",
+    "title",
+    "portal",
+    "dialog",
+];
+
+/// Problems of composer output (`images`: whether `cid:` images may stay; `tel`: whether `tel:`
+/// links may stay, HTML signatures since stage 28).
+pub fn composer_violations_with(html: &str, images: bool, tel: bool) -> Vec<String> {
+    use html5ever::tendril::TendrilSink;
+    use markup5ever_rcdom::{NodeData, RcDom};
+
+    let dom =
+        html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default()).one(html);
+    let mut found = Vec::new();
+    let mut stack = vec![dom.document.clone()];
+    while let Some(node) = stack.pop() {
+        if let NodeData::Element { name, attrs, .. } = &node.data {
+            let tag = name.local.to_string();
+            // The document's own charset declaration (`mail_html` writes a whole document) and,
+            // since stage 21 (decision 0067), the colour schemes it suits.
+            let charset = tag == "meta"
+                && attrs.borrow().iter().all(|attr| {
+                    let value = attr.value.to_ascii_lowercase();
+                    match &*attr.name.local {
+                        "http-equiv" => value == "content-type",
+                        "content" => {
+                            value == "text/html; charset=utf-8"
+                                || value == "light dark"
+                                // Stage 28: a message whose HTML signature has colours.
+                                || value == "light"
+                        }
+                        "charset" => value == "utf-8",
+                        "name" => value == "color-scheme" || value == "supported-color-schemes",
+                        _ => false,
+                    }
+                });
+            if COMPOSER_FORBIDDEN.contains(&tag.as_str()) && !charset {
+                found.push(format!("element <{tag}>"));
+            }
+            if tag == "img" && !images {
+                found.push("an image in pasted content".into());
+            }
+            for attr in attrs.borrow().iter() {
+                let key = attr.name.local.to_string().to_ascii_lowercase();
+                let value: String = attr
+                    .value
+                    .chars()
+                    .filter(|c| !c.is_whitespace() && !c.is_control())
+                    .collect::<String>()
+                    .to_ascii_lowercase();
+                if charset {
+                    continue;
+                }
+                let bad = key.starts_with("on")
+                    || matches!(
+                        key.as_str(),
+                        "srcset"
+                            | "background"
+                            | "action"
+                            | "formaction"
+                            | "ping"
+                            | "poster"
+                            | "srcdoc"
+                            | "data"
+                            | "xmlns"
+                            | "http-equiv"
+                    )
+                    || (key == "href"
+                        && !(value.starts_with("http:")
+                            || value.starts_with("https:")
+                            || value.starts_with("mailto:")
+                            || (tel && value.starts_with("tel:"))))
+                    || (key == "src" && !(images && tag == "img" && value.starts_with("cid:")))
+                    || (key == "style" && (value.contains("url(") || value.contains("@import")));
+                if bad {
+                    found.push(format!("<{tag} {key}={:?}>", &*attr.value));
+                }
+            }
+        }
+        stack.extend(node.children.borrow().iter().cloned());
+    }
+    found
+}
+
+/// Elements an HTML signature may contain after cleaning (stage 28, decision 0096), besides the
+/// `html`, `head` and `body` the parser of the checker adds.
+pub const SIGNATURE_ELEMENTS: &[&str] = &[
+    "html",
+    "head",
+    "body",
+    "table",
+    "thead",
+    "tbody",
+    "tfoot",
+    "tr",
+    "td",
+    "th",
+    "caption",
+    "colgroup",
+    "col",
+    "div",
+    "span",
+    "p",
+    "br",
+    "hr",
+    "a",
+    "img",
+    "b",
+    "strong",
+    "i",
+    "em",
+    "u",
+    "s",
+    "strike",
+    "small",
+    "big",
+    "sub",
+    "sup",
+    "font",
+    "center",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "ul",
+    "ol",
+    "li",
+    "blockquote",
+    "pre",
+    "code",
+];
+
+/// Problems of a cleaned HTML signature beyond [`composer_violations_with`]: elements and CSS
+/// outside its allowlist.
+pub fn signature_violations(html: &str) -> Vec<String> {
+    use html5ever::tendril::TendrilSink;
+    use markup5ever_rcdom::{NodeData, RcDom};
+
+    let mut found = composer_violations_with(html, true, true);
+    let dom = html5ever::parse_document(RcDom::default(), html5ever::ParseOpts::default())
+        .one(format!("<!DOCTYPE html>{html}"));
+    let mut stack = vec![dom.document.clone()];
+    while let Some(node) = stack.pop() {
+        if let NodeData::Element { name, attrs, .. } = &node.data {
+            let tag = name.local.to_string();
+            if !SIGNATURE_ELEMENTS.contains(&tag.as_str()) {
+                found.push(format!("element <{tag}>"));
+            }
+            for attr in attrs.borrow().iter() {
+                let key = attr.name.local.to_string();
+                if matches!(key.as_str(), "class" | "id" | "target" | "rel") {
+                    found.push(format!("<{tag} {key}>"));
+                }
+                if key == "style" {
+                    let value = attr.value.to_ascii_lowercase();
+                    for bad in [
+                        "url(",
+                        "expression",
+                        "@",
+                        "position",
+                        "behavior",
+                        "binding",
+                        "content",
+                        "filter",
+                        "display:none",
+                        "\\",
+                    ] {
+                        if value.contains(bad) {
+                            found.push(format!("<{tag} style={:?}>", &*attr.value));
+                        }
+                    }
+                }
+            }
+        }
+        stack.extend(node.children.borrow().iter().cloned());
+    }
+    found
+}

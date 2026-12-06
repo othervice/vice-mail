@@ -8,6 +8,10 @@
 //!
 //! Positive control: the raw HTML of every file must fail the same checker, otherwise the file
 //! (or the checker) proves nothing.
+//!
+//! Stage 28 (decision 0096): the same files are pasted as HTML signatures. The wider allowlist
+//! of signatures may keep layout, but nothing of the corpus that is active, loads from the
+//! network or is styled from outside.
 
 mod common;
 
@@ -15,10 +19,13 @@ use std::collections::HashMap;
 use std::fs;
 use std::sync::Arc;
 
-use common::{Mode, eml_files, file_name, raw_header, violations, visible_text};
+use common::{
+    Mode, eml_files, file_name, raw_header, signature_violations, violations, visible_text,
+};
 use mail_content::{
-    LinkWarning, MAIL_CSP, ParseProblem, RemotePolicy, RenderOptions, check_link, parse,
-    render_text,
+    LinkWarning, MAIL_CSP, ParseProblem, RemotePolicy, RenderOptions, SignatureImageChoice,
+    SignatureImageSource, SnippetError, check_link, clean_html_signature, parse, render_text,
+    signature_image_source,
 };
 use mail_model::MailScheme;
 
@@ -258,6 +265,70 @@ fn sanitised_corpus_contains_nothing_forbidden() {
         files.len()
     );
     assert_eq!(forbidden, 0);
+}
+
+#[test]
+fn the_corpus_as_html_signature_keeps_nothing_hostile() {
+    let mut files = eml_files("hostile");
+    let hostile = files.len();
+    files.extend(
+        eml_files("seed")
+            .into_iter()
+            .filter(|p| file_name(p).starts_with("html_")),
+    );
+    let mut raw_hostile = 0;
+    let mut cleaned = 0;
+    let mut refused = 0;
+    let mut kept_text = 0;
+    for (index, path) in files.iter().enumerate() {
+        let name = file_name(path);
+        let raw = fs::read(path).expect("read corpus file");
+        let Some(html) = parse(&raw).html else {
+            continue;
+        };
+        // Positive control: the raw HTML fails the checker (deceptive link texts, for example,
+        // are no matter of the signature allowlist and do not count).
+        if index < hostile && !signature_violations(&html).is_empty() {
+            raw_hostile += 1;
+        }
+        // As the core decides without network: own images stay, everything else goes.
+        let mut choose = |_: usize, src: &str| match signature_image_source(src) {
+            SignatureImageSource::ContentId(id) => SignatureImageChoice::ContentId(id),
+            _ => SignatureImageChoice::Remove,
+        };
+        let (signature, _) = match clean_html_signature(&html, &mut choose) {
+            Ok(result) => result,
+            // Larger than a signature may be: refused, nothing kept.
+            Err(SnippetError::TooLarge { .. }) => {
+                refused += 1;
+                continue;
+            }
+            Err(err) => panic!("{name}: {err}"),
+        };
+        cleaned += 1;
+        let found = signature_violations(&signature.html);
+        assert!(found.is_empty(), "{name}: {found:#?}\n{}", signature.html);
+        let (again, _) = clean_html_signature(&signature.html, &mut choose)
+            .unwrap_or_else(|err| panic!("{name}: cleaning again failed: {err}"));
+        assert_eq!(again, signature, "{name}: not idempotent");
+        if let Some(marker) = checks(&raw).get("text")
+            && visible_text(&signature.html).contains(marker.as_str())
+        {
+            kept_text += 1;
+        }
+    }
+    eprintln!(
+        "corpus as HTML signature: {raw_hostile} of {hostile} hostile to the checker, {cleaned} cleaned, {refused} refused as too large, benign text kept in {kept_text}"
+    );
+    assert!(
+        raw_hostile >= 20,
+        "positive control: only {raw_hostile} files hostile"
+    );
+    assert!(cleaned >= 24, "only {cleaned} files cleaned");
+    assert!(
+        kept_text >= 10,
+        "benign content lost in most files: {kept_text}"
+    );
 }
 
 #[test]

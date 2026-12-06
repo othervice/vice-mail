@@ -159,6 +159,14 @@ pub enum ErrorCode {
     /// 9208; JMAP `overQuota`): saving to Drafts or Sent failed. Deleting large messages
     /// (search `larger:10M`) makes room.
     OverQuota,
+    /// Stage 28 (decision 0096): the HTML signature (its cleaned HTML, the source, or the file
+    /// it comes from) is larger or more complex than allowed; nothing was saved.
+    SignatureTooLarge,
+    /// Stage 28: an image of the HTML signature is too large, or there are too many; nothing
+    /// was saved. The detail names the image, its size and the limit.
+    SignatureImageRefused,
+    /// Stage 28: the chosen HTML file is missing, not text, or could not be read.
+    SignatureFileUnreadable,
 }
 
 /// Error of a mail backend (IMAP adapter). Variants hold plain text so the type stays free of
@@ -432,6 +440,10 @@ pub enum CoreError {
     /// Signing in with Microsoft or Google failed, or its permission ended (stage 14, 0042).
     #[error(transparent)]
     OAuth(crate::OAuthError),
+
+    /// An HTML signature was refused (stage 28, decision 0096); nothing was saved.
+    #[error(transparent)]
+    Signature(#[from] crate::SignatureError),
 }
 
 impl CoreError {
@@ -456,6 +468,7 @@ impl CoreError {
             Self::Update(err) => err.code(),
             Self::Diagnostics(err) => err.code(),
             Self::OAuth(err) => err.code(),
+            Self::Signature(err) => err.code(),
         }
     }
 
@@ -493,6 +506,7 @@ impl CoreError {
             Self::Update(err) => err.message(),
             Self::Diagnostics(err) => err.message(),
             Self::OAuth(err) => err.message(),
+            Self::Signature(err) => err.message(),
         }
     }
 
@@ -520,6 +534,7 @@ impl CoreError {
             Self::Update(err) => err.detail(),
             Self::Diagnostics(err) => err.detail(),
             Self::OAuth(err) => err.detail(),
+            Self::Signature(err) => err.detail(),
         }
     }
 }
@@ -661,6 +676,12 @@ mod tests {
             (ErrorCode::OauthFailed, "oauth_failed"),
             (ErrorCode::OauthSignInRequired, "oauth_sign_in_required"),
             (ErrorCode::OverQuota, "over_quota"),
+            (ErrorCode::SignatureTooLarge, "signature_too_large"),
+            (ErrorCode::SignatureImageRefused, "signature_image_refused"),
+            (
+                ErrorCode::SignatureFileUnreadable,
+                "signature_file_unreadable",
+            ),
         ];
         for (code, wire) in codes {
             assert_eq!(serde_json::to_value(code).expect("serialize"), wire);

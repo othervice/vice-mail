@@ -478,6 +478,8 @@ fn the_sent_message_carries_the_signature_in_both_parts() {
         subject: prepared.subject.clone(),
         text: Some(draft.text.clone()),
         html: Some(draft.html.clone()),
+        html_signature: None,
+        html_after: None,
         attachments: Vec::new(),
         inline_images: Vec::new(),
         message_id: "sig-test@vicemail.test".into(),

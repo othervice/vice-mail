@@ -141,8 +141,12 @@ export const commands = {
 	 *  profile, or Thunderbird's own folder with its default profile).
 	 */
 	chooseThunderbirdProfile: (options?: InvokeOptions) => typedError<TakeoverOpen, IpcError>(__TAURI_INVOKE("choose_thunderbird_profile", undefined, options)),
-	/**  After the account was set up: Thunderbird's other identities and the signatures. */
-	applyThunderbirdAccount: (token: TakeoverToken, index: number, accountId: AccountId, options?: InvokeOptions) => typedError<TakeoverApplied, IpcError>(__TAURI_INVOKE("apply_thunderbird_account", { token, index, accountId }, options)),
+	/**
+	 *  After the account was set up: Thunderbird's other identities and the signatures. Stage 28:
+	 *  `embed_remote_images` fetches the pictures in the network of its HTML signatures once and
+	 *  embeds them (otherwise they are removed).
+	 */
+	applyThunderbirdAccount: (token: TakeoverToken, index: number, accountId: AccountId, embedRemoteImages: boolean, options?: InvokeOptions) => typedError<TakeoverApplied, IpcError>(__TAURI_INVOKE("apply_thunderbird_account", { token, index, accountId, embedRemoteImages }, options)),
 	/**  Imports a local folder of the profile into a folder through the outbox (an mbox job). */
 	importThunderbirdFolder: (token: TakeoverToken, index: number, mailboxId: MailboxId, options?: InvokeOptions) => typedError<MboxJob, IpcError>(__TAURI_INVOKE("import_thunderbird_folder", { token, index, mailboxId }, options)),
 	/**  All accounts in the user's order (stage 22), with their live sync status. */
@@ -538,6 +542,32 @@ export const commands = {
 	removeSignatureImage: (signatureId: SignatureId, contentId: string, options?: InvokeOptions) => typedError<SignatureInfo, IpcError>(__TAURI_INVOKE("remove_signature_image", { signatureId, contentId }, options)),
 	/**  The signature's images as `data:` URLs, to show them in the editor in place of `cid:`. */
 	signatureImageData: (signatureId: SignatureId, options?: InvokeOptions) => typedError<SignatureImageData[], IpcError>(__TAURI_INVOKE("signature_image_data", { signatureId }, options)),
+	/**
+	 *  Stage 28 (decision 0096): the live preview of an HTML signature's source, rendered like a
+	 *  mail for `scheme`, with what cleaning removes and the pictures in the network it would load.
+	 *  `signature_id`: the signature being edited (its own pictures may be shown), null for a new
+	 *  one. Saves nothing, loads nothing from the network.
+	 */
+	previewHtmlSignature: (signatureId: SignatureId | null, source: string, scheme: MailScheme, options?: InvokeOptions) => typedError<HtmlSignaturePreview, IpcError>(__TAURI_INVOKE("preview_html_signature", { signatureId, source, scheme }, options)),
+	/**
+	 *  Stage 28: creates or changes an HTML signature. With `embedRemoteImages` its pictures in the
+	 *  network are fetched once and embedded; otherwise they are removed. `signature_too_large`,
+	 *  `signature_image_refused`.
+	 */
+	saveHtmlSignature: (signature: HtmlSignatureInput, options?: InvokeOptions) => typedError<SavedHtmlSignature, IpcError>(__TAURI_INVOKE("save_html_signature", { signature }, options)),
+	/**
+	 *  Stage 28: lets the user pick an `.html`/`.htm` file in the system dialog and returns its
+	 *  text (at most 2 MiB) for the source field; null when the user cancels. Nothing is saved.
+	 *  `signature_too_large`, `signature_file_unreadable`.
+	 */
+	pickSignatureHtmlFile: (options?: InvokeOptions) => typedError<string | null, IpcError>(__TAURI_INVOKE("pick_signature_html_file", undefined, options)),
+	/**
+	 *  Stage 28: the text of an `.html`/`.htm` file dropped on the HTML signature editor (one
+	 *  complete upload, used up either way); nothing is saved.
+	 */
+	readUploadedSignatureHtml: (upload: UploadId, options?: InvokeOptions) => typedError<string, IpcError>(__TAURI_INVOKE("read_uploaded_signature_html", { upload }, options)),
+	/**  Stage 28: a stored signature (either kind) as the message shows it, for the composer. */
+	renderSignature: (signatureId: SignatureId, scheme: MailScheme, options?: InvokeOptions) => typedError<RenderedSignature, IpcError>(__TAURI_INVOKE("render_signature", { signatureId, scheme }, options)),
 	listTemplates: (options?: InvokeOptions) => typedError<TemplateInfo[], IpcError>(__TAURI_INVOKE("list_templates", undefined, options)),
 	saveTemplate: (template: TemplateInput, options?: InvokeOptions) => typedError<SavedTemplate, IpcError>(__TAURI_INVOKE("save_template", { template }, options)),
 	deleteTemplate: (templateId: TemplateId, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("delete_template", { templateId }, options)),
@@ -3119,7 +3149,19 @@ export type ErrorCode = "internal" | "invalid_argument" | "not_found" | "databas
  *  9208; JMAP `overQuota`): saving to Drafts or Sent failed. Deleting large messages
  *  (search `larger:10M`) makes room.
  */
-"over_quota";
+"over_quota" | 
+/**
+ *  Stage 28 (decision 0096): the HTML signature (its cleaned HTML, the source, or the file
+ *  it comes from) is larger or more complex than allowed; nothing was saved.
+ */
+"signature_too_large" | 
+/**
+ *  Stage 28: an image of the HTML signature is too large, or there are too many; nothing
+ *  was saved. The detail names the image, its size and the limit.
+ */
+"signature_image_refused" | 
+/**  Stage 28: the chosen HTML file is missing, not text, or could not be read. */
+"signature_file_unreadable";
 
 /**  `STATUS` of an event. */
 export type EventStatus = "tentative" | "confirmed" | "cancelled";
@@ -3217,6 +3259,75 @@ export type FollowUpTimes = {
 export type HeaderField = {
 	name: string,
 	value: string,
+};
+
+/**
+ *  Stage 28 (decision 0096): an HTML signature to create (`id` null) or change (also a
+ *  signature of the editor, which becomes an HTML signature). `source` is cleaned with the
+ *  allowlist of HTML signatures; `cid:` images must be the signature's own, `data:` images
+ *  (PNG, JPEG, GIF, WebP) become its own images. Images from the network (`http`, `https`) are
+ *  fetched once and become its own images only with `embedRemoteImages`; otherwise, and when
+ *  one does not arrive, they are removed and named in the report.
+ */
+export type HtmlSignatureInput = {
+	id: SignatureId | null,
+	name: string,
+	source: string,
+	embedRemoteImages: boolean,
+};
+
+/**
+ *  Stage 28: the live preview of an HTML signature's source, as it would be saved and sent.
+ *  Nothing is saved and nothing is loaded from the network: images from the network are listed
+ *  and shown as empty boxes.
+ */
+export type HtmlSignaturePreview = {
+	/**
+	 *  For `<iframe sandbox="allow-same-origin" srcdoc>`, like a mail (CSP, no scripts, links
+	 *  as placeholders that open nothing).
+	 */
+	srcdoc: string,
+	/**  How its colours are shown (the canvas behind the frame), as for a mail. */
+	colors: MailColors,
+	report: HtmlSignatureReport,
+	/**
+	 *  Images from the network (absolute `http`/`https` URLs), each once, in the order of the
+	 *  source: saving fetches them only with `embedRemoteImages`.
+	 */
+	remoteImages: string[],
+	/**  Their hosts, each once, for the question before saving. */
+	remoteHosts: string[],
+};
+
+/**  Stage 28: what cleaning an HTML signature removed, for the hint below the source field. */
+export type HtmlSignatureReport = {
+	/**
+	 *  Elements removed with their content (`script`, `style`, `form`, …) or unwrapped (their
+	 *  content stays), by name, each once, in the order found.
+	 */
+	removedElements: string[],
+	/**
+	 *  Attributes removed (`class`, `id`, `onclick`, a value that is not allowed), by name,
+	 *  each once.
+	 */
+	removedAttributes: string[],
+	/**
+	 *  CSS properties removed from `style` attributes (`position`, a value with `url()`, …),
+	 *  by name, each once.
+	 */
+	removedStyles: string[],
+	/**
+	 *  Links whose target is not `http`, `https`, `mailto` or `tel` (`javascript:`, a relative
+	 *  address): the link is gone, its text stays.
+	 */
+	removedLinks: number,
+	/**  Images removed, in the order of the source. */
+	images: SignatureImageNote[],
+	/**
+	 *  The signature has colours of its own (text, background): the message then declares
+	 *  `color-scheme: light` only.
+	 */
+	hasColors: boolean,
 };
 
 /**
@@ -5062,6 +5173,12 @@ export type RemoteContentScope =
  */
 export type RenderToken = string;
 
+/**  Stage 28: a stored signature (either kind) as the message shows it, for the composer. */
+export type RenderedSignature = {
+	srcdoc: string,
+	colors: MailColors,
+};
+
 /**  Why a mailbox has its role. */
 export type RoleSource = 
 /**  The server said so: a SPECIAL-USE attribute (RFC 6154), or the name `INBOX`. */
@@ -5143,6 +5260,12 @@ export type SaveAttachmentResult =
 { kind: "saved"; path: string } | 
 /**  The user closed the dialog. */
 { kind: "cancelled" };
+
+/**  Stage 28: a saved HTML signature and what cleaning removed. */
+export type SavedHtmlSignature = {
+	signature: SignatureInfo,
+	report: HtmlSignatureReport,
+};
 
 /**  A saved search, as the sidebar shows it. */
 export type SavedSearch = {
@@ -5675,11 +5798,57 @@ export type SignatureImageInfo = {
 	size: number,
 };
 
+/**  An image of an HTML signature that is removed (or, in a preview, would be). */
+export type SignatureImageNote = {
+	/**  The image's place among the `<img>` elements of the source, from 1. */
+	index: number,
+	/**
+	 *  Its address for people: a URL from the network, `cid:…`, or the type of a `data:` image
+	 *  (`data:image/png`); shortened to 200 characters.
+	 */
+	source: string,
+	problem: SignatureImageProblem,
+};
+
+/**
+ *  Why an image of an HTML signature is not in the cleaned signature (or, in a preview, would
+ *  not be kept by saving).
+ */
+export type SignatureImageProblem = 
+/**  `cid:` of an image this signature does not have. */
+{ kind: "notOwn" } | 
+/**
+ *  Not a picture the signature can keep: not PNG, JPEG, GIF or WebP (SVG never), a
+ *  damaged `data:` URL, an address of another kind (`file:`, a relative one), no address.
+ */
+{ kind: "unsupported" } | 
+/**  From the network, and saving was asked not to fetch it. */
+{ kind: "declined" } | 
+/**
+ *  From the network, and it did not arrive (not reachable, refused, not a picture, time
+ *  limit).
+ */
+{ kind: "unreachable" } | 
+/**
+ *  Larger than the limit for one image, or than what is left of the limit for all images
+ *  together. Saving refuses a `data:` image that is too large (`signature_image_refused`)
+ *  and removes an image from the network.
+ */
+{ kind: "tooLarge"; size: number; limit: number } | 
+/**  More images than a signature may have. */
+{ kind: "tooMany"; limit: number };
+
 /**  A signature of the pool. */
 export type SignatureInfo = {
 	id: SignatureId,
 	name: string,
-	/**  Allowlisted editor HTML; images as `cid:` (see [`SignatureImageData`] for showing them). */
+	/**  Stage 28: `editor` or `html`. */
+	kind: SignatureKind,
+	/**
+	 *  `editor`: allowlisted editor HTML; images as `cid:` (see [`SignatureImageData`] for
+	 *  showing them). `html`: the cleaned HTML source, exactly what is sent (formatted, images
+	 *  as `cid:` of its own images; show it with `renderSignature`).
+	 */
 	html: string,
 	/**  The plain text (without the `-- ` separator, added when the message is put together). */
 	text: string,
@@ -5697,6 +5866,13 @@ export type SignatureInput = {
 	name: string,
 	html: string,
 };
+
+/**
+ *  Stage 28 (decision 0096): how a signature is written. `editor`: the signature editor (the
+ *  allowlist of outgoing mail, no colours); `html`: HTML source with tables, colours and fonts,
+ *  cleaned with the wider allowlist of HTML signatures and sent as it is.
+ */
+export type SignatureKind = "editor" | "html";
 
 /**
  *  When a snoozed message comes back. Times are computed in the user's time zone; daylight
@@ -6084,12 +6260,21 @@ export type TakeoverPreview = {
 
 /**  A signature of an identity, as text for the preview. */
 export type TakeoverSignature = {
-	/**  HTML (cleaned when it is saved) or plain text. */
+	/**
+	 *  HTML (since stage 28 an HTML signature with its layout, cleaned when it is saved) or
+	 *  plain text.
+	 */
 	html: boolean,
 	/**  The signature's text for the preview, at most 2,000 characters. */
 	preview: string,
 	/**  Read from a file the profile names (`sig_file`). */
 	fromFile: boolean,
+	/**
+	 *  Stage 28 (decision 0096): hosts of the images an HTML signature loads from the network,
+	 *  each once. Taking the account over fetches and embeds them only when asked
+	 *  (`embedRemoteImages`); otherwise they are removed.
+	 */
+	remoteHosts: string[],
 };
 
 /**

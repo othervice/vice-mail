@@ -353,8 +353,9 @@ pub(crate) fn content_of(
             })
             .optional()?,
         // Stage 10: a signature of the pool (decision 0023); `html` and `images` only when set.
+        // Stage 28: `kind` only for an HTML signature (decision 0096; its record has format 2).
         "signature" => conn
-            .prepare_cached("SELECT name, html, text, images FROM signature WHERE uuid = ?1")?
+            .prepare_cached("SELECT name, html, text, images, kind FROM signature WHERE uuid = ?1")?
             .query_row([id], |r| {
                 let mut value = json!({
                     "name": r.get::<_, String>(0)?,
@@ -370,6 +371,10 @@ pub(crate) fn content_of(
                             "images".to_owned(),
                             Value::Array(images.iter().map(|i| i.to_json()).collect()),
                         );
+                    }
+                    let kind = r.get::<_, String>(4)?;
+                    if kind != mail_model::SignatureKind::Editor.as_str() {
+                        map.insert("kind".to_owned(), Value::String(kind));
                     }
                 }
                 Ok(value)
@@ -859,14 +864,18 @@ fn put_table(
                 .filter_map(crate::signatures::StoredSignatureImage::from_json)
                 .collect();
             let text = opt_text(value, "text").unwrap_or_default();
+            // Stage 28: without `kind` (format 1) a signature of the editor.
+            let kind = opt_text(value, "kind")
+                .and_then(mail_model::SignatureKind::parse)
+                .unwrap_or_default();
             conn.prepare_cached(
                 "INSERT INTO signature (uuid, name, html, text, images, position, created_at,
-                                        updated_at)
+                                        updated_at, kind)
                  VALUES (?1, ?2, ?3, ?4, ?5, (SELECT coalesce(max(position), -1) + 1 FROM signature),
-                         ?6, ?6)
+                         ?6, ?6, ?7)
                  ON CONFLICT (uuid) DO UPDATE SET name = excluded.name, html = excluded.html,
                    text = excluded.text, images = excluded.images,
-                   updated_at = excluded.updated_at",
+                   updated_at = excluded.updated_at, kind = excluded.kind",
             )?
             .execute(params![
                 id,
@@ -874,7 +883,8 @@ fn put_table(
                 opt_text(value, "html"),
                 text,
                 crate::signatures::images_text(&images),
-                now
+                now,
+                kind.as_str()
             ])?;
         }
         "savedView" => {

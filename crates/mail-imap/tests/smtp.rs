@@ -61,6 +61,8 @@ fn message(env: &TestEnv, subject: &str) -> OutgoingMessage {
         subject: subject.to_owned(),
         text: None,
         html: Some("<p>Hallo <strong>Alice</strong>, schöne Grüße 👋</p>".to_owned()),
+        html_signature: None,
+        html_after: None,
         attachments: Vec::new(),
         inline_images: Vec::new(),
         message_id: new_message_id(&env.bob.address, unique()),

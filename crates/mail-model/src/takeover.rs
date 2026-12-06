@@ -64,12 +64,17 @@ pub enum TakeoverAccountKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct TakeoverSignature {
-    /// HTML (cleaned when it is saved) or plain text.
+    /// HTML (since stage 28 an HTML signature with its layout, cleaned when it is saved) or
+    /// plain text.
     pub html: bool,
     /// The signature's text for the preview, at most 2,000 characters.
     pub preview: String,
     /// Read from a file the profile names (`sig_file`).
     pub from_file: bool,
+    /// Stage 28 (decision 0096): hosts of the images an HTML signature loads from the network,
+    /// each once. Taking the account over fetches and embeds them only when asked
+    /// (`embedRemoteImages`); otherwise they are removed.
+    pub remote_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

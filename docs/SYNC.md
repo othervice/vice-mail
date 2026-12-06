@@ -114,7 +114,8 @@ A mismatch (a server that swaps headers, replays an old record under a newer ver
 it) or a failed authentication rejects the entry; it is reported, and the other entries sync as
 usual. Rejected entries never count as a version. Damaged and misplaced ones are deleted once a
 valid winner of their record is stored; entries of another key, of a newer app version
-(`format` > 1 or an unknown kind) or with malformed content stay on the server. Entries of a
+(`format` above the highest the version reads, or an unknown kind) or with malformed content
+stay on the server. Entries of a
 retired kind (`RETIRED_KINDS` in `record.rs`: since stage 22, decision 0072, `contactPicture`)
 are ignored without being reported (they are no rejected entries for the status), never applied,
 never written and never deleted: devices with an older version may still use them. Like every
@@ -126,6 +127,19 @@ pass").
 
 Content shapes are strict (unknown fields are refused). A change of shape therefore needs a
 new `format` or a new kind name; older versions then leave such records alone.
+
+**Formats** (`FORMAT_VERSION`, `MAX_FORMAT_VERSION` in `crypto.rs`):
+
+| Format | Written for | Read by |
+|---|---|---|
+| 1 | every record, the key record and the password exchange | every version |
+| 2 | stage 28 (decision 0096): a `signature` whose content has `kind` (an HTML signature) | from stage 28 (0.1.7 on); 0.1.6 and older leave the entry on the server as one of a newer app version, report it with the other rejected entries and never overwrite the signature with an editor signature |
+
+A record is written with the lowest format its content needs (`SyncContent::format`), so a
+signature of the editor stays format 1 and every version keeps syncing it. A reader refuses an
+entry whose content needs a newer format than the one it is sealed with (malformed, stays on
+the server). Until a device is updated, it does not see the HTML signatures of the others; an
+identity that names one as its default reads it as none there.
 
 ### Kinds
 
@@ -189,7 +203,7 @@ that set "always as newsletter" for the same sender change the same record.
 | Kind | Content |
 |---|---|
 | `setting` | the setting's JSON value (not null) |
-| `signature` | `{name?, text?, html?, images?}`, text or html at least (stage 10: a signature of the pool; `images` are `[{id, contentId, fileName, mime, dataBase64}]`, PNG/JPEG/GIF/WebP, at most 8 and 128 KiB; a stage 11 record `{text}` still reads) |
+| `signature` | `{name?, text?, html?, images?, kind?}`, text or html at least (stage 10: a signature of the pool; `images` are `[{id, contentId, fileName, mime, dataBase64}]`, PNG/JPEG/GIF/WebP, at most 8 and 128 KiB; a stage 11 record `{text}` still reads). Stage 28 (0096): `kind` is `"html"` for an HTML signature (then `html` is required and the record is format 2) and absent for one of the editor; `html` is the cleaned source; the reader stores it as it came and cleans it again wherever it is used (display, preview, sending), so a record written by another program (or a holder of the key) cannot put more into a message than the allowlist of HTML signatures |
 | `identity` | `{account, email, name, replyTo, isDefault, signatureNew?, signatureReply?}` (signatures are records of their own; the identity names its defaults by signature UUID, absent when none is set; a name that points nowhere means none) |
 | `template` | `{name, subject, html, to?, cc?, bcc?}` (stage 10; stage 16: the recipients it prefills as `[{name, email}]`, each field left out when empty, at most 100 valid addresses together; a stage 10 record still reads) |
 | `rule` | `{name, position, enabled, definition: {matchAll, conditions, actions, stop}}` |

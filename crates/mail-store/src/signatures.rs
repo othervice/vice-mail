@@ -11,7 +11,7 @@
 
 use mail_model::{
     AccountId, Address, DraftKind, IdentityId, MAX_SIGNATURES, MAX_TEMPLATES, SignatureId,
-    TemplateId,
+    SignatureKind, TemplateId,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -76,7 +76,10 @@ pub(crate) fn images_from_text(text: &str) -> Vec<StoredSignatureImage> {
 pub struct StoredSignature {
     pub id: SignatureId,
     pub name: String,
-    /// Allowlisted editor HTML; `None` for a stage 5 signature that only has text.
+    /// Stage 28: editor HTML, or a cleaned HTML signature (decision 0096).
+    pub kind: SignatureKind,
+    /// Allowlisted editor HTML (`kind` editor; `None` for a stage 5 signature that only has
+    /// text), or the cleaned HTML signature (`kind` html).
     pub html: Option<String>,
     pub text: String,
     pub images: Vec<StoredSignatureImage>,
@@ -90,6 +93,7 @@ pub struct StoredSignature {
 pub struct SignatureRow {
     pub id: SignatureId,
     pub name: String,
+    pub kind: SignatureKind,
     pub html: Option<String>,
     pub text: String,
     pub images: Vec<StoredSignatureImage>,
@@ -136,16 +140,17 @@ pub struct SignatureDefaults {
 // ---------------------------------------------------------------------------------------------
 // SQL
 
-const SIGNATURE_COLUMNS: &str =
-    "SELECT uuid, name, html, text, images, position, created_at, updated_at FROM signature";
+const SIGNATURE_COLUMNS: &str = "SELECT uuid, name, html, text, images, position, created_at,
+           updated_at, kind FROM signature";
 
 const UPSERT_SIGNATURE: &str = "
-    INSERT INTO signature (uuid, name, html, text, images, position, created_at, updated_at)
+    INSERT INTO signature (uuid, name, html, text, images, position, created_at, updated_at,
+                           kind)
     VALUES (?1, ?2, ?3, ?4, ?5,
-            (SELECT coalesce(max(position), -1) + 1 FROM signature), ?6, ?6)
+            (SELECT coalesce(max(position), -1) + 1 FROM signature), ?6, ?6, ?7)
     ON CONFLICT (uuid) DO UPDATE SET
       name = excluded.name, html = excluded.html, text = excluded.text,
-      images = excluded.images, updated_at = excluded.updated_at";
+      images = excluded.images, updated_at = excluded.updated_at, kind = excluded.kind";
 
 const TEMPLATE_COLUMNS: &str = "SELECT uuid, name, subject, html, position, created_at, updated_at,
            to_addrs, cc_addrs, bcc_addrs FROM template";
@@ -163,7 +168,7 @@ const UPSERT_TEMPLATE: &str = "
 /// The signature a draft of `kind` from `identity` uses when the composer chose `chosen`
 /// (resolved in one statement: the choice if it exists, else the identity's default).
 const SIGNATURE_FOR: &str = "
-    SELECT uuid, name, html, text, images, position, created_at, updated_at FROM signature
+    SELECT uuid, name, html, text, images, position, created_at, updated_at, kind FROM signature
     WHERE uuid = coalesce(
       (SELECT s.uuid FROM signature s WHERE s.uuid = ?1),
       (SELECT CASE WHEN ?3 = 'new' THEN i.signature_new ELSE i.signature_reply END
@@ -185,6 +190,8 @@ fn signature_from_row(r: &Row<'_>) -> rusqlite::Result<StoredSignature> {
     Ok(StoredSignature {
         id: id_at(r, 0, SignatureId::parse)?,
         name: r.get(1)?,
+        // The column's CHECK allows only the two names.
+        kind: SignatureKind::parse(&r.get::<_, String>(8)?).unwrap_or_default(),
         html: r.get(2)?,
         text: r.get(3)?,
         images: images_from_text(&images),
@@ -259,7 +266,8 @@ pub(crate) fn put_signature(
             row.html,
             row.text,
             images_text(&row.images),
-            now
+            now,
+            row.kind.as_str()
         ])
         .map_err(StoreError::sqlite("store signature"))?;
     signature(conn, &row.id)?.ok_or_else(|| StoreError::NotFound(format!("signature {}", row.id)))
@@ -364,6 +372,7 @@ pub(crate) fn set_text_signature(
                 &SignatureRow {
                     id: id.clone(),
                     name,
+                    kind: SignatureKind::Editor,
                     html: html.map(str::to_owned),
                     text: text.to_owned(),
                     images: Vec::new(),
