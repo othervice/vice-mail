@@ -45,6 +45,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 25 | Kalender und Kontakte (Auftrag folgt, 0088) | offen | Termine und Adressbuch mit dem Server abgleichen (CalDAV, CardDAV) |
 | 26 | Verschlüsseln und Signieren (Auftrag folgt, 0088) | offen | S/MIME und/oder PGP |
 | 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | fertig (0.1.6) | Hinweis „Warum hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X schließen, Entwurf im Gespräch löschen, Popup-Karte ganz anklickbar |
+| 28 | [HTML-Signaturen](stages/28-html-signaturen.md) | in Arbeit | Signaturen aus HTML-Quelltext mit Tabellen, Farben und eingebetteten Bildern (0096); ergibt 0.1.7 |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
