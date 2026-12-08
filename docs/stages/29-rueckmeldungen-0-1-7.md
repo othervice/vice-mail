@@ -1,0 +1,34 @@
+# Stufe 29 — Rückmeldungen zu 0.1.7
+
+**Ziel:** Rückmeldungen und Wünsche zu 0.1.7 sammeln und gesammelt als 0.1.8 umsetzen.
+
+**Anlass:** Test von 0.1.7 ab 06.12.2026. Wie bisher: erst alles sammeln, gebaut wird erst, wenn
+der Mensch sagt, dass die Liste vollständig ist („los“).
+
+**Stand:** Sammeln.
+
+## Rückmeldungen
+
+### 1 — Absenderadresse im Composer per Dropdown wählen
+
+- Gewünscht (08.12.): „wenn ich eine neue mail schreibe möchte ich ein dropdown haben wo ich meine
+  absender addresen wählen kann.“
+- Stand: Der Composer hat eine Zeile „Von“ (Stufe 23, 0086). Ihr Menü listet aber nur die
+  Identitäten des Kontos, in dem die Mail angefangen wurde. Hat jedes Konto eine Adresse, steht
+  dort ein fester Chip ohne Menü. Eine neue Mail nimmt das gerade gewählte Konto. Weitere
+  Adressen je Konto gibt es unter Einstellungen → Konten → Identitäten.
+- Vorschlag (Annahme, der Mensch kann korrigieren):
+  - „Von“ ist immer ein Dropdown, sobald es insgesamt mehr als eine Absenderadresse gibt. Es
+    zeigt alle Adressen aller Konten, nach Konto gruppiert mit der Kontofarbe.
+  - Wählt man eine Adresse eines anderen Kontos, wechselt der Entwurf das Konto: Er geht über
+    dessen Server raus, die Kopie landet in dessen Gesendet-Ordner, und der Entwurf zieht in
+    dessen Entwürfe um (der alte Entwurf auf dem bisherigen Server wird entfernt).
+  - Die Signatur folgt der neuen Adresse, außer man hat im Entwurf selbst eine gewählt.
+  - Konten, die nur lesen dürfen, stehen im Menü, sind aber nicht wählbar, mit dem Hinweis, wo
+    man Schreiben erlaubt.
+  - Gilt für neue Mails, Antworten und Weiterleitungen. Eine Antwort nimmt weiter die Adresse,
+    an die die Mail ging.
+
+## Ergebnis
+
+(offen)
