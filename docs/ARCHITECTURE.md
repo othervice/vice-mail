@@ -151,7 +151,7 @@ server cannot do is not faked but hidden or given a clear notice.
 | `message_fts` | FTS5 index over subject, sender, recipients, text, attachment names | Cache |
 | `message_fts_tri` | from stage 22 (0074, migration 0029): the same columns and rowids tokenized into trigrams, for search inside words; written with `message_fts` | Cache |
 | `operation` | outbox: kind, payload, idempotency key, state, attempts, last error; from stage 21 (0063, migration 0027) also `mark_mailbox`: one row per folder marked as read, `mailbox_id` set and `uid` NULL, the UIDs as a sequence set in the payload | Device |
-| `draft` | UUID, account, identity, headers, Message-ID (fixed from creation), text, quote, signature yes/no and chosen signature (stage 10), attachments and inline images (with Content-ID) as references to our own copies under `compose/`, state (`editing`/`sending`), revision, server copy (folder, UIDVALIDITY, UID, revision) (0018, 0023); `kept_original`: Message-ID of another program's draft that stays untouched in the folder because the editor could not take it over completely (0047); `deleted_batch` (stage 27, 0095, migration 0034): the action that deleted the draft's copy as a message (into Trash or Junk, or for good), so the draft is no longer listed nor saved to the server; undo or a failed move clears it, writing on gives the draft a new Message-ID and clears it, the next start drops the row once nothing of that action is pending | Device (reconciled via IMAP) |
+| `draft` | UUID, account, identity, headers, Message-ID (fixed from creation; a new one only when a deleted draft is written on, 0095, or the draft moves to another account, 0097), text, quote, signature yes/no and chosen signature (stage 10), attachments and inline images (with Content-ID) as references to our own copies under `compose/`, state (`editing`/`sending`), revision, server copy (folder, UIDVALIDITY, UID, revision) (0018, 0023); `kept_original`: Message-ID of another program's draft that stays untouched in the folder because the editor could not take it over completely (0047); `deleted_batch` (stage 27, 0095, migration 0034): the action that deleted the draft's copy as a message (into Trash or Junk, or for good), so the draft is no longer listed nor saved to the server; undo or a failed move clears it, writing on gives the draft a new Message-ID and clears it, the next start drops the row once nothing of that action is pending | Device (reconciled via IMAP) |
 | `contact` | one row per address: key, spelling, counter, last used, rank (REAL with index), names, `user_name`, folded search words, `contact_group` for merged contacts (0016, 0018, 0023); from stage 17 (0050) `seen`/`last_seen` (copied, Reply-To), `personal`, `kind` (person, list, system) and the user's `note` | Cache; name, merging and note sync |
 | `contact_dismissed` | rejected duplicate pairs (stage 10, 0023) | Device |
 | `contact_list`, `contact_list_member` | stage 19 (0056): contact groups: UUID, name, folded name words; members by normalised address key with the address as added, the name given with it and their order (at most 500 groups, 1,000 members each). Members need no contact row | sync (kind `contactList`) |
@@ -384,6 +384,22 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   account; the transfer is recorded first, since fetching its bytes can fail. The UI drops with
   no question (Option or Ctrl copies) and undoes each batch on its own: a transfer only while its
   `append` still waits. Server test in `crates/mail-engine/tests/drop.rs`.
+- Stage 29 (0097), **a draft moves to another account** when the composer's "From" picks an
+  address of that account (`setDraftSender(draft, identity)`; `listSenderAddresses` lists every
+  account in the sidebar's order with name, colour, write access and identities, the default
+  first). One store transaction (`Store::move_draft`): the draft takes that account's identity and
+  a new Message-ID in its domain and has no server copy; id, text, recipients, attachments, quote,
+  references, signature choice and send options stay. The old account's queued `append`s are
+  deleted and its copy in Drafts is removed through its outbox (`remove_copy`, action
+  `delete_draft`; kept without write access, like a discarded draft's). A version already in
+  flight is removed when it arrives: `appended` takes a copy only for a draft that is still in
+  that account with the same Message-ID (this also covers a draft moved there and back, and one
+  written on after it was deleted). The target needs write access (`read_only`), the draft must
+  not be frozen (`send_in_progress`: sending or scheduled). Both accounts get `draftsChanged` (as
+  changed, so an open composer stays). An identity of the draft's own account only sets the
+  identity. A reply or forward sent from the new account carries the account of its original
+  (`OriginalRef::account`): `\Answered`/`$Forwarded` and "send and archive" are recorded in that
+  account's outbox (a batch of its own there), and only with its write access.
 - Stage 22 (0078), **accounts:** `reorderAccounts(ids)` gives every account a fresh `position`
   above all earlier ones (so the account records carry the newer order as a whole; stage 23,
   0082: the UI drags accounts in the column and in the narrow rail);
@@ -464,7 +480,9 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   / "Not spam" of accounts that may not write. Measured in `docs/testing/spam-filter.md`.
 
 **Sending**
-- The Message-ID is created when the draft is created and stays the same across all attempts.
+- The Message-ID is created when the draft is created and stays the same across all attempts
+  (before the first one, a move to another account gives the draft a new one in the new
+  sender's domain, 0097).
 - If the connection breaks after the mail was transmitted but before it was confirmed, it is not
   resent automatically. The app searches for the Message-ID in the Sent folder; if it remains unclear, it asks the user.
   Note: the mail is only there if the server itself files a copy (e.g. Gmail); with all
@@ -480,8 +498,9 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   Unclear means `failed` with `send_unclear` and a question to the user (`sendNeedsDecision`);
   it is resent only on their explicit decision. After the acceptance follow, in
   the same transaction, the Sent copy (`append`), removal of the draft copy (`remove_copy`)
-  and `\Answered`/`$Forwarded` on the original. Drafts go as `append` into the Drafts folder
-  (append the new version, remove the old one only if the Message-ID matches). Drafts of other programs
+  and `\Answered`/`$Forwarded` on the original (in the original's account, 0097). Drafts go as
+  `append` into the Drafts folder (append the new version, remove the old one only if the
+  Message-ID matches). Drafts of other programs
   keep their inline images as inline parts; what the editor cannot display leaves the
   original untouched, and the app's version sits next to it with its own Message-ID (0047).
 - From stage 10 (0023), **Send later locally:** a `send` operation with the chosen time as
@@ -1313,6 +1332,7 @@ Until the UI has been switched over, these values are still kept in the marked f
 
 | Decision | Reason | Way back |
 |---|---|---|
+| The composer's "From" lists the addresses of every account, grouped by account in the sidebar's order (0097); an address of another account moves the draft there in one transaction (that account's identity, a new Message-ID, the old account's queued saves cancelled and its Drafts copy removed through its outbox, a version in flight removed on arrival); read-only accounts are listed but refused (`read_only`); the original of a moved reply is flagged and archived in its own account | the user wanted to choose the sender among all addresses; with one address per account there was never a choice; a separate command keeps `saveDraft` from moving drafts by accident; one Message-ID in two accounts could not be told apart | the UI lists only the draft's account again (`useComposeIdentities`); `setDraftSender` unused; `OriginalRef::account` stays absent |
 | HTML signatures from source with an allowlist of their own (0096): tables, inline CSS for text, colour and box, `tel:` links, own `cid:` images; remote images embedded when saving after one confirmation naming the hosts; a signature with colours keeps them and the message declares `color-scheme: light`; the signature is a separate part of the message, never found by a marker; synced as format 2 | signatures from generators and companies are tables with colours and a logo in the network; the composer's allowlist (0023) and 0067 made paragraphs of them; an embedded logo shows without "load external content" and cannot track; format 2 keeps 0.1.6 from overwriting an HTML signature | `saveHtmlSignature` unused (the UI offers only the editor); existing HTML signatures still send as stored |
 | Mail only in Trash or Junk leaves its conversation in every other view, counted by the core (0095); a draft whose copy is deleted as a message is marked, no longer listed or saved, kept until the delete is final (undo clears the mark), and an open composer says so; writing on makes it a new draft with its own Message-ID | the user expected a deleted draft to be gone; Gmail and Thunderbird do the same; the local row keeps unsaved text while undo is possible; one Message-ID for two copies would merge them (0003) | drop the condition from the four thread statements and the mark in `Recorder::record` |
 | Notifications and newsletters look quieter than people's mail in every list of an account's inbox and of the unified inbox, rows and table, while categories are on (0089): the category's icon (bell, newspaper) before the sender, sender muted and regular, subject never bold, unread on the dot; people's mail, unsorted mail and important senders stay strong; the bundle row alike; the row's name says the category. The UI adds it to the rows' decoration from `MessageListItem.category` and `getInboxSettings`; a conversation row takes its row message's category, the one the core bundles it by | the user could not tell a single notification from a person's mail; the stage 9 categories only bundled. No new data or command | `useRowCategories` off in `MailView` and `UnifiedInbox`: the rows draw as before |
