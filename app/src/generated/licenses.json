@@ -4948,7 +4948,7 @@
   },
   {
    "name": "pin-project-lite",
-   "version": "0.2.18",
+   "version": "0.2.19",
    "ecosystem": "rust",
    "license": "MIT",
    "declared": "Apache-2.0 OR MIT",
@@ -5984,7 +5984,7 @@
   },
   {
    "name": "serde",
-   "version": "1.0.229",
+   "version": "1.0.230",
    "ecosystem": "rust",
    "license": "MIT",
    "declared": "MIT OR Apache-2.0",
@@ -6008,7 +6008,7 @@
   },
   {
    "name": "serde_core",
-   "version": "1.0.229",
+   "version": "1.0.230",
    "ecosystem": "rust",
    "license": "MIT",
    "declared": "MIT OR Apache-2.0",
@@ -6020,7 +6020,7 @@
   },
   {
    "name": "serde_json",
-   "version": "1.0.154",
+   "version": "1.0.157",
    "ecosystem": "rust",
    "license": "MIT",
    "declared": "MIT OR Apache-2.0",

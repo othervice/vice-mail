@@ -2134,7 +2134,7 @@ Licence: MIT (declared: Apache-2.0 OR MIT)
 Source: https://github.com/taiki-e/pin-project
 Licence text: MIT
 ==============================================================================
-pin-project-lite 0.2.18 (Rust crate)
+pin-project-lite 0.2.19 (Rust crate)
 Licence: MIT (declared: Apache-2.0 OR MIT)
 Source: https://github.com/taiki-e/pin-project-lite
 Licence text: MIT
@@ -2575,7 +2575,7 @@ Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/dtolnay/semver
 Licence text: MIT
 ==============================================================================
-serde 1.0.229 (Rust crate)
+serde 1.0.230 (Rust crate)
 Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/serde-rs/serde
 Licence text: MIT
@@ -2585,12 +2585,12 @@ Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/dtolnay/serde-untagged
 Licence text: MIT
 ==============================================================================
-serde_core 1.0.229 (Rust crate)
+serde_core 1.0.230 (Rust crate)
 Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/serde-rs/serde
 Licence text: MIT
 ==============================================================================
-serde_json 1.0.154 (Rust crate)
+serde_json 1.0.157 (Rust crate)
 Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/serde-rs/json
 Licence text: MIT
