@@ -46,7 +46,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 26 | Verschlüsseln und Signieren (Auftrag folgt, 0088) | offen | S/MIME und/oder PGP |
 | 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | fertig (0.1.6) | Hinweis „Warum hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X schließen, Entwurf im Gespräch löschen, Popup-Karte ganz anklickbar |
 | 28 | [HTML-Signaturen](stages/28-html-signaturen.md) | fertig (0.1.7) | Signaturen aus HTML-Quelltext mit Tabellen, Farben und eingebetteten Bildern (0096); ergibt 0.1.7 |
-| 29 | [Rückmeldungen zu 0.1.7](stages/29-rueckmeldungen-0-1-7.md) | in Arbeit | Absenderadresse im Composer über alle Konten wählen, alle Menüs im Fenster halten; ergibt 0.1.8 |
+| 29 | [Rückmeldungen zu 0.1.7](stages/29-rueckmeldungen-0-1-7.md) | fertig (0.1.8) | Absenderadresse im Composer über alle Konten wählen, alle Menüs im Fenster halten; ergibt 0.1.8 |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
@@ -115,6 +115,18 @@ Gilt, wenn der Auftrag lautet, die Stufen nacheinander ohne Begleitung abzuarbei
 - Jede Stufe endet mit grünem `scripts/check.sh` und einem Push.
 
 ## Letzter Lauf
+
+**Lauf vom 09.12.2026 (Version 0.1.8).** Rückmeldungen zu 0.1.7 (Stufe 29): Absender im
+Composer aus allen Konten wählen, der Entwurf zieht dabei ins gewählte Konto um (0097); alle Menüs
+liegen über allem und bleiben im Fenster (0098, Ursache: die Kopfleiste schnitt ihre Menüs ab und
+rutschte beim Auswählen nach oben weg). Zwei Subagenten in eigenen Worktrees. Neue Advisories zu
+serde_json, dazu zurückgezogene Versionen von serde und pin-project-lite: aktualisiert.
+Gesamtprüfung: `check.sh` grün (1.760 Rust, 6.680 Vitest), Server-Tests 1.874, Desktop 54/54,
+GitHub-CI grün. 0.1.8 als GitHub-Release „Latest“ und im Gitea.
+
+**Wartet auf den Menschen (neu):** Update auf 0.1.8; Prüfliste 30 auf Windows.
+
+### Lauf vom 06.12.2026 (0.1.7)
 
 **Lauf vom 06.12.2026 (Version 0.1.7).** HTML-Signaturen (Stufe 28, 0096): Signaturen aus
 HTML-Quelltext mit Tabellen, Farben und eingebetteten Bildern, Bilder aus dem Netz nur nach
