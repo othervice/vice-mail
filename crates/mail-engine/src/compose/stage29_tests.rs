@@ -3,7 +3,7 @@
 //! choosing one of another account moves the draft there. Both accounts log in to the same fake
 //! server (it has one set of folders), so these tests check what each account's outbox records
 //! and what is submitted; the test against the local test server
-//! (`crate::outbox::sender_server_tests`) checks the folders of two real accounts.
+//! (`super::stage29_server_tests`) checks the folders of two real accounts.
 
 use std::time::Duration;
 

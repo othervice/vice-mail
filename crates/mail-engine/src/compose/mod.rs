@@ -44,6 +44,8 @@ mod stage23_tests;
 #[cfg(test)]
 mod stage28_tests;
 #[cfg(test)]
+mod stage29_server_tests;
+#[cfg(test)]
 mod stage29_tests;
 pub(crate) mod uploads;
 

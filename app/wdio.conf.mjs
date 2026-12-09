@@ -171,6 +171,10 @@ export const config = {
     // with its preview, in the composer and in the sent copy. Sets up and removes alice itself,
     // deletes the signature again and sends one `S28 signature <run>` message to alice.
     "./tests/e2e/stage28-html-signature.e2e.mjs",
+    // Stage 29, item 1 (decision 0097): "Von" lists the addresses of every account; a draft moves
+    // from alice's account to bob's and is sent from there. Sets up and removes alice and bob, sends
+    // one `S29 sender <run>` message to alice, puts theme, compose settings and window size back.
+    "./tests/e2e/stage29-sender.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
   maxInstances: 1,
