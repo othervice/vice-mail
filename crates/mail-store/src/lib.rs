@@ -197,6 +197,8 @@ mod spam_tests;
 #[cfg(test)]
 mod stage16_tests;
 #[cfg(test)]
+mod stage29_tests;
+#[cfg(test)]
 mod stage7_plan_tests;
 #[cfg(test)]
 mod stage7_tests;

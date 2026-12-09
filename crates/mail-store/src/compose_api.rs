@@ -312,6 +312,29 @@ impl Store {
             .await
     }
 
+    /// Stage 29 (decision 0097): the draft goes out from `identity`. An identity of another
+    /// account moves the draft there, in one transaction: that account's identity and
+    /// `message_id_header`, no server copy yet, a new revision; the old account's queued appends
+    /// are cancelled and its copy in the Drafts folder is removed through its outbox (with
+    /// writes on). Text, recipients, attachments, quote, references, signature choice and send
+    /// options stay. `ReadOnly` for a target account without writes, `Sending` while the draft
+    /// is frozen (sending or scheduled), `NoIdentity` for an unknown identity. An identity of
+    /// the draft's own account only sets it. The change is the old account's; `others` holds
+    /// the new one's.
+    pub async fn move_draft(
+        &self,
+        id: DraftId,
+        identity: IdentityId,
+        message_id_header: String,
+        request: String,
+    ) -> Result<(StoredDraft, OutboxChange), StoreError> {
+        let now = now_millis();
+        self.write(move |tx| {
+            compose::move_draft(tx, &id, identity, &message_id_header, &request, now)
+        })
+        .await
+    }
+
     /// Queues the newest version of the draft for its account's Drafts folder. `None` when
     /// nothing is queued (frozen, writes off, no Drafts folder, nothing new, or a queued append
     /// builds the newest version anyway).

@@ -97,6 +97,7 @@ fn job(draft: &DraftId, server_saves_sent: bool) -> SendJob {
         original: Some(OriginalRef {
             message_id_header: "1@compose".into(),
             forwarded: false,
+            account: None,
         }),
         phase: SendPhase::Submit,
         checks: 0,
@@ -1305,6 +1306,25 @@ fn expected() -> Vec<(
             "write on a deleted draft",
             compose::REVIVE_DRAFT.to_owned(),
             vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        // Stage 29 (decision 0097).
+        (
+            "move a draft to another account",
+            compose::MOVE_DRAFT.to_owned(),
+            vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        (
+            "another identity of the draft's account",
+            compose::SET_DRAFT_IDENTITY.to_owned(),
+            vec!["SEARCH draft USING INTEGER PRIMARY KEY (rowid=?)"],
+            None,
+        ),
+        (
+            "the account of an identity",
+            compose::IDENTITY_ACCOUNT.to_owned(),
+            vec!["SEARCH identity USING INTEGER PRIMARY KEY (rowid=?)"],
             None,
         ),
         (

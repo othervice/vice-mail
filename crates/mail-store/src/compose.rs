@@ -16,8 +16,8 @@ use mail_model::{
     AccountId, ActionError, ActionKind, Address, AppendSource, BatchId, ComposeFormat, DraftError,
     DraftFile, DraftId, DraftKind, DraftState, ErrorCode, Flag, IdentityId, MailAction, MailboxId,
     MailboxRole, MessageId, MessageRef, OperationId, OperationNotice, OperationPayload,
-    OperationState, QuotePosition, SendJob, SendPhase, ServerCopy, TargetMailbox, UidValidity,
-    UnclearDecision,
+    OperationState, OriginalRef, QuotePosition, SendJob, SendPhase, ServerCopy, TargetMailbox,
+    UidValidity, UnclearDecision,
 };
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -113,6 +113,24 @@ pub(crate) const REVIVE_DRAFT: &str = "
         server_mailbox_id = NULL, server_mailbox = NULL, server_uidvalidity = NULL,
         server_uid = NULL, updated_at = ?3
     WHERE id = ?1 AND deleted_batch IS NOT NULL AND state = 'editing'";
+
+/// Stage 29 (decision 0097): the draft moves to another account (its address was chosen in
+/// "From"): that account's identity, a new Message-ID, no copy on the server yet, not deleted any
+/// more (moving writes on), a new revision.
+pub(crate) const MOVE_DRAFT: &str = "
+    UPDATE draft
+    SET account_id = ?2, identity_id = ?3, message_id_hdr = ?4, deleted_batch = NULL,
+        server_revision = NULL, server_mailbox_id = NULL, server_mailbox = NULL,
+        server_uidvalidity = NULL, server_uid = NULL, revision = revision + 1, updated_at = ?5
+    WHERE id = ?1 AND state = 'editing'";
+
+/// Stage 29: another identity of the draft's own account; a new revision.
+pub(crate) const SET_DRAFT_IDENTITY: &str = "
+    UPDATE draft SET identity_id = ?2, revision = revision + 1, updated_at = ?3
+    WHERE id = ?1 AND state = 'editing'";
+
+/// The account (row) an identity belongs to.
+pub(crate) const IDENTITY_ACCOUNT: &str = "SELECT account_id FROM identity WHERE id = ?1";
 
 pub(crate) const INSERT_DRAFT: &str = "
     INSERT INTO draft (uuid, account_id, identity_id, kind, message_id_hdr, original_message_id,
@@ -666,6 +684,76 @@ pub(crate) fn delete_draft(
     Ok((draft, recorder.change))
 }
 
+/// See [`crate::Store::move_draft`]. The returned change is the old account's (its queued
+/// appends cancelled, the removal of its server copy); `others` holds the new account's, so both
+/// accounts' draft lists are told.
+pub(crate) fn move_draft(
+    conn: &Connection,
+    id: &DraftId,
+    identity: IdentityId,
+    message_id_header: &str,
+    request: &str,
+    now: i64,
+) -> Result<(StoredDraft, OutboxChange), StoreError> {
+    let draft = require_editing(conn, id)?;
+    let target_row: i64 = conn
+        .prepare_cached(IDENTITY_ACCOUNT)?
+        .query_row([identity.0], |r| r.get(0))
+        .optional()?
+        .ok_or_else(|| {
+            StoreError::Draft(DraftError::NoIdentity(format!(
+                "identity {} does not exist",
+                identity.0
+            )))
+        })?;
+    if target_row == draft.account_row {
+        // Another address of the same account: the identity only, like a save.
+        conn.prepare_cached(SET_DRAFT_IDENTITY)?
+            .execute(params![draft.row, identity.0, now])
+            .map_err(StoreError::sqlite("set draft identity"))?;
+        let mut change = OutboxChange::new(draft.account);
+        change.draft_changed(id);
+        return Ok((require_draft(conn, id)?, change));
+    }
+    // A read-only account sends nothing and keeps no draft on its server.
+    let target = require_writes(conn, target_row)?;
+    let (source, source_writes) = account_writes(conn, draft.account_row)?;
+    let mut recorder = Recorder::new(
+        conn,
+        draft.account_row,
+        source,
+        ActionKind::DeleteDraft,
+        request,
+        now,
+    );
+    // Versions still waiting for the old Drafts folder never go there; one already on its way is
+    // removed again when it arrives (`appended`: the draft is no longer that account's).
+    cancel_appends(conn, draft.row, &mut recorder.change)?;
+    // The copy in the old Drafts folder goes (with writes on; a draft deleted as a message has
+    // none left there).
+    if source_writes
+        && draft.deleted.is_none()
+        && let Some(copy) = draft.server_copy.clone()
+    {
+        recorder.record(OperationPayload::RemoveCopy { copy })?;
+    }
+    conn.prepare_cached(MOVE_DRAFT)?
+        .execute(params![
+            draft.row,
+            target_row,
+            identity.0,
+            message_id_header,
+            now
+        ])
+        .map_err(StoreError::sqlite("move draft"))?;
+    recorder.change.draft_changed(id);
+    let mut moved_in = OutboxChange::new(target);
+    moved_in.draft_changed(id);
+    let mut change = recorder.change;
+    change.others.push(moved_in);
+    Ok((require_draft(conn, id)?, change))
+}
+
 /// See [`crate::Store::enqueue_draft_save`]. `None` when nothing is queued: the draft is
 /// frozen, writes are off, the account has no Drafts folder, the server has this revision
 /// already, or an append that builds the newest version is still queued.
@@ -929,32 +1017,39 @@ pub(crate) fn send_followups(
             .map_err(StoreError::sqlite("delete sent draft"))?;
         recorder.change.drafts_removed.push(job.draft.clone());
     }
-    if let Some(original) = &job.original {
+    // Stage 29 (decision 0097): the original may lie in another account than the one that sent
+    // (the draft moved there when its address was chosen); its flag and "send and archive" act
+    // there, only with that account's writes on, never failing the accepted send.
+    let original_at = match &job.original {
+        Some(original) => original_account(conn, original, op.account, account_row)?,
+        None => None,
+    };
+    if let Some(original) = &job.original
+        && let Some((original_row, writes)) = original_at
+    {
         let flag = if original.forwarded {
             Flag::Keyword("$Forwarded".into())
         } else {
             Flag::Answered
         };
-        let messages = conn
-            .prepare_cached(MESSAGES_WITH_MSGID)?
-            .query_map(params![account_row, original.message_id_header], |r| {
-                Ok(MessageId(r.get(0)?))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        for message in messages {
-            let mailboxes = conn
-                .prepare_cached(LOCATIONS_OF_MESSAGE)?
-                .query_map([message.0], |r| Ok(MailboxId(r.get(0)?)))?
-                .collect::<Result<Vec<_>, _>>()?;
-            for mailbox in mailboxes {
-                let at = MessageRef {
-                    mailbox_id: mailbox,
-                    message_id: message,
-                };
-                if let Some(planned) = outbox::location_for_plan(conn, at)? {
-                    recorder.record_flag(planned.location.source, flag.clone(), true)?;
-                }
+        let locations = if writes {
+            original_locations(conn, original_row, &original.message_id_header)?
+        } else {
+            Vec::new()
+        };
+        if original_row == account_row {
+            for location in locations {
+                recorder.record_flag(location.source, flag.clone(), true)?;
             }
+        } else if !locations.is_empty() {
+            let (account, _) = account_writes(conn, original_row)?;
+            let request = format!("send-{}-original", op.id);
+            let mut elsewhere =
+                Recorder::new(conn, original_row, account, ActionKind::Send, &request, now);
+            for location in locations {
+                elsewhere.record_flag(location.source, flag.clone(), true)?;
+            }
+            change.others.push(elsewhere.change);
         }
     }
     let recorded = recorder.change;
@@ -965,17 +1060,38 @@ pub(crate) fn send_followups(
     }
     if job.archive_original
         && let Some(original) = &job.original
+        && let Some((original_row, _)) = original_at
     {
         archive_original(
             conn,
             op,
-            account_row,
+            original_row,
             &original.message_id_header,
             now,
             change,
         )?;
     }
     Ok(notice)
+}
+
+/// The account (row) the original of a send lies in and whether it may write: the sending
+/// account, or the one `OriginalRef::account` names (stage 29). `None` when that account is gone.
+fn original_account(
+    conn: &Connection,
+    original: &OriginalRef,
+    sending: AccountId,
+    sending_row: i64,
+) -> Result<Option<(i64, bool)>, StoreError> {
+    let row = match original.account {
+        Some(account) if account != sending => match accounts::row_id(conn, account) {
+            Ok(row) => row,
+            Err(StoreError::NotFound(_)) => return Ok(None),
+            Err(err) => return Err(err),
+        },
+        _ => sending_row,
+    };
+    let (_, writes) = account_writes(conn, row)?;
+    Ok(Some((row, writes)))
 }
 
 fn merge_change(change: &mut OutboxChange, recorded: OutboxChange) {
@@ -1081,11 +1197,19 @@ fn archive_original(
         &request,
         now,
     );
-    recorder.change.batch = Some(op.batch);
+    // Stage 29: in another account than the send's, a batch of its own there.
+    let elsewhere = account != op.account;
+    if !elsewhere {
+        recorder.change.batch = Some(op.batch);
+    }
     for payload in payloads {
         recorder.record(payload)?;
     }
-    merge_change(change, recorder.change);
+    if elsewhere {
+        change.others.push(recorder.change);
+    } else {
+        merge_change(change, recorder.change);
+    }
     Ok(())
 }
 
@@ -1400,12 +1524,19 @@ pub(crate) fn appended(
             draft: id,
             revision,
         },
+        message_id_header,
         ..
     } = &op.payload
     else {
         return Ok(());
     };
-    match draft(conn, id)? {
+    // Stage 29 (decision 0097): a version that arrives in the Drafts folder of an account the
+    // draft has left, or under a Message-ID the draft no longer has (moved, or written on after
+    // it was deleted), is not its copy: it is removed again like one of a discarded draft.
+    let current = draft(conn, id)?.filter(|draft| {
+        draft.account == op.account && draft.message_id_header == *message_id_header
+    });
+    match current {
         Some(draft) => {
             let copy = copy.cloned();
             conn.prepare_cached(SET_DRAFT_SERVER_COPY)?
@@ -1421,7 +1552,7 @@ pub(crate) fn appended(
             change.draft_changed(id);
         }
         None => {
-            // Discarded or sent while this version was on its way: remove it again.
+            // Discarded, sent or moved while this version was on its way: remove it again.
             if let Some(copy) = copy {
                 let account_row = accounts::row_id(conn, op.account)?;
                 let request = format!("orphan-{}", op.id);

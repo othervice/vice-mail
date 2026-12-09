@@ -121,7 +121,8 @@ pub use compose::{
     MAX_UPLOAD_CHUNK_BYTES, MISSED_SEND_GRACE_MS, MissedSendDecision, NewDraft, OriginalRef,
     OutgoingMail, QuoteLanguage, QuotePosition, ReadReceiptAnswer, ReadReceiptInfo,
     ReadReceiptPolicy, ReadReceiptRequest, ReceiptDisposition, ReceivedReadReceipt, SendJob,
-    SendLater, SendPhase, SendState, SentCopyMode, ServerCopy, UnclearDecision, UploadId,
+    SendLater, SendPhase, SendState, SenderAccount, SentCopyMode, ServerCopy, UnclearDecision,
+    UploadId,
 };
 pub use contact_lists::{
     ContactExport, ContactList, ContactListId, ContactListMember, ContactListSummary,

@@ -1894,6 +1894,25 @@ impl<C: Connector> AppCore<C> {
         self.compose()?.identities(account).await
     }
 
+    /// Stage 29 (decision 0097): every account with its sender addresses, in the sidebar's
+    /// order, for the composer's "From" menu.
+    pub async fn list_sender_addresses(&self) -> Result<Vec<mail_model::SenderAccount>, CoreError> {
+        self.compose()?.sender_accounts().await
+    }
+
+    /// Stage 29 (decision 0097): the draft goes out from `identity`; an address of another
+    /// account moves the draft there (sent through that account's server, its copy filed in that
+    /// account's Sent and Drafts folders, the old copy in Drafts removed through the outbox).
+    /// `read_only` for an account without writes, `send_in_progress` while it is being sent or
+    /// scheduled. Emits `draftsChanged` for both accounts.
+    pub async fn set_draft_sender(
+        &self,
+        id: mail_model::DraftId,
+        identity: mail_model::IdentityId,
+    ) -> Result<mail_model::Draft, CoreError> {
+        self.compose()?.set_sender(id, identity).await
+    }
+
     /// Sets or removes (`None`) the identity's text signature. Emits `accountsChanged`.
     pub async fn set_identity_signature(
         &self,
