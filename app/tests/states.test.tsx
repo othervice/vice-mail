@@ -57,7 +57,7 @@ describe("states", () => {
   it("composer: says that the sender addresses and the signatures could not be loaded, with a retry", async () => {
     const account = makeAccount({ writesEnabled: true });
     const draft = makeDraft({ accountId: account.id });
-    const identities = failingUntilRecovered("list_compose_identities");
+    const identities = failingUntilRecovered("list_sender_addresses");
     const signatures = failingUntilRecovered("list_signatures");
     mockCore({
       accounts: [account],

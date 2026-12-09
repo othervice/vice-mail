@@ -153,6 +153,11 @@ export const de: Translation = {
     identityChip: "{{name}} · {{email}}",
     identityMenu: "Von: {{identity}}",
     from: "Von",
+    // Stage 29 (decision 0097): "From" lists the addresses of every account.
+    sender: {
+      readOnly: "Nur lesen. Zum Senden schalte unter Einstellungen → Konten „Änderungen erlauben“ ein.",
+      moveFailed: "Der Entwurf konnte nicht zu dieser Absenderadresse wechseln.",
+    },
     identity: "{{name}} <{{email}}>",
     subject: "Betreff",
     body: "Nachricht",
