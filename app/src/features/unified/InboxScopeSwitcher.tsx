@@ -1,5 +1,5 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
 import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
@@ -107,6 +107,13 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
     if (!buttons || buttons.length === 0) return;
     buttons[(index + buttons.length) % buttons.length]?.focus({ preventScroll: true });
   };
+  // Opened: the current choice takes the focus (the list is placed already, in a layout effect).
+  const focusCurrent = useEffectEvent(() => {
+    focusChoice(Math.max(0, choices.findIndex((c) => c.current)));
+  });
+  useEffect(() => {
+    if (open) focusCurrent();
+  }, [open]);
   const onListKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const at = buttons.findIndex((button) => button === document.activeElement);
@@ -132,7 +139,6 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
         aria-labelledby={labelledBy}
         onClick={() => {
           setOpen(!open);
-          if (!open) window.requestAnimationFrame(() => focusChoice(Math.max(0, choices.findIndex((c) => c.current))));
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && open) {

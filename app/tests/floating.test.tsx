@@ -8,7 +8,7 @@ import { useComposerStore } from "../src/stores/composer";
 import { useUiStore } from "../src/stores/ui";
 import { makeDraft, makeIdentity } from "./support/compose";
 import { menuEntries, menuEntry, openComposerMenu } from "./support/composerMenus";
-import { makeAccount, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
+import { makeAccount, makeMailbox, makeMessages, makeView, mockCore, standardMailboxes } from "./support/core";
 import { renderApp } from "./support/render";
 
 /*
@@ -378,6 +378,39 @@ describe("menus of the column lying over the content", () => {
     fireEvent.pointerDown(document.body);
     await waitFor(() => {
       expect(screen.queryByRole("menu", { name: "Options for Projekte" })).toBeNull();
+    });
+  });
+});
+
+describe("the inbox's scope in the head of the window", () => {
+  it("lists the accounts over everything, on the current one, and closes on Escape or a press outside", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    const ada = makeAccount();
+    const work = makeAccount({ id: "33333333-3333-4333-8333-333333333333", email: "work@example.com", displayName: "Work", color: 3 });
+    mockCore({
+      accounts: [ada, work],
+      mailboxes: [...standardMailboxes(), makeMailbox({ id: 20, accountId: work.id, path: "INBOX", role: "inbox", roleSource: "server" })],
+      messages: { 1: makeMessages(2), 20: [] },
+    });
+    const { user } = renderApp();
+    const button = await screen.findByRole("button", { name: /^Show the inbox of/ });
+    await user.click(button);
+    const choices = await screen.findByRole("list", { name: "Show the inbox of" });
+    // In the body: the toolbar's segment that clips it no longer cuts it off or rolls with it.
+    expect(choices.parentElement).toBe(document.body);
+    expect(choices.className).toContain("fixed");
+    await waitFor(() => {
+      expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
+    });
+    expect(choices.contains(document.activeElement)).toBe(true);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("list", { name: "Show the inbox of" })).toBeNull();
+    expect(document.activeElement).toBe(button);
+    await user.click(button);
+    await screen.findByRole("list", { name: "Show the inbox of" });
+    fireEvent.pointerDown(document.body);
+    await waitFor(() => {
+      expect(screen.queryByRole("list", { name: "Show the inbox of" })).toBeNull();
     });
   });
 });
