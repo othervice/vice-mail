@@ -175,6 +175,11 @@ export const config = {
     // from alice's account to bob's and is sent from there. Sets up and removes alice and bob, sends
     // one `S29 sender <run>` message to alice, puts theme, compose settings and window size back.
     "./tests/e2e/stage29-sender.e2e.mjs",
+    // Stage 29, item 2 (decision 0098): every menu and dropdown at 900×600 and 1440×900, completely
+    // inside the window and not cut off. Sets up alice and bob unless they exist and removes what it
+    // added, appends three `S29 Menüs <run>` messages to alice's INBOX, stores and clears a recent
+    // search, and puts theme, language, window size and the column back.
+    "./tests/e2e/stage29-menus.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
   maxInstances: 1,

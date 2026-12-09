@@ -2,6 +2,7 @@ import { Search, X } from "lucide-react";
 import { useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../../components/floating";
 import { HighlightedText } from "../../../components/HighlightedText";
 import { resolveIndex, searchSettings, type ResolvedEntry } from "./searchSettings";
 
@@ -22,7 +23,8 @@ interface SettingsSearchProps {
  * groups): the arrow keys move through the hits while the focus stays in the field, Enter or a
  * click goes to the row, Escape clears the field, Tab leaves it. A polite status says how many
  * settings were found. The list floats over the page, as wide as a hit needs, never wider than
- * the window.
+ * the window. Stage 29 (decision 0098): it lies over everything and stays inside the window
+ * (`useFloating`); a click outside it and the field closes it.
  */
 export function SettingsSearch({ onChoose, ref }: SettingsSearchProps) {
   const { t, i18n } = useTranslation();
@@ -31,6 +33,7 @@ export function SettingsSearch({ onChoose, ref }: SettingsSearchProps) {
   const statusId = `${id}-status`;
   const input = useRef<HTMLInputElement>(null);
   const root = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
@@ -54,16 +57,14 @@ export function SettingsSearch({ onChoose, ref }: SettingsSearchProps) {
   }));
 
   // A click outside closes the list (the field keeps its text).
-  useEffect(() => {
-    if (!shown) return;
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [shown]);
+  useFloating({
+    open: shown && flat.length > 0,
+    anchor: root,
+    floating: list,
+    onDismiss: () => {
+      setOpen(false);
+    },
+  });
 
   // The active hit stays in view while the arrow keys move through a long list.
   useEffect(() => {
@@ -168,60 +169,66 @@ export function SettingsSearch({ onChoose, ref }: SettingsSearchProps) {
         {typed ? (count > 0 ? t("settings.search.count", { count }) : t("settings.search.none", { query: query.trim() })) : ""}
       </p>
       {/* Always in the document, so `aria-controls` names an element; hidden while there is nothing to show. */}
-      <div
-        id={listId}
-        role="listbox"
-        aria-label={t("settings.search.results")}
-        hidden={!shown || count === 0}
-        className="absolute start-0 top-full z-30 mt-1 max-h-(--ui-settings-search-height) w-(--ui-settings-search-width) max-w-[calc(100vw-var(--ui-space-8))] overflow-y-auto rounded-card border border-border bg-surface-raised p-2 shadow-floating"
-        data-testid="settings-search-results"
-      >
-        {shown &&
-          groups.map((group) => (
-            <div key={group.section} role="group" aria-labelledby={`${id}-group-${group.section}`} className="flex flex-col">
-              <div id={`${id}-group-${group.section}`} role="presentation" className="px-2 pt-2 pb-1 text-12 font-medium text-secondary">
-                {t(`settings.${group.section}.title`)}
-              </div>
-              {group.hits.map((hit) => {
-                const selected = hit === activeHit;
-                return (
-                  <div
-                    key={hit.entry.id}
-                    id={optionId(hit.entry)}
-                    role="option"
-                    aria-selected={selected}
-                    // Keeps the focus in the field.
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                    }}
-                    onClick={() => {
-                      choose(hit.entry);
-                    }}
-                    onMouseMove={() => {
-                      if (!selected) setActive(flat.indexOf(hit));
-                    }}
-                    className={cx("flex min-h-8 cursor-default flex-col justify-center rounded-tile px-2 py-1", selected && "bg-selected")}
-                    data-testid="settings-search-hit"
-                    data-section={hit.entry.section}
-                  >
-                    <span className="truncate text-13 text-primary">
-                      <HighlightedText text={hit.entry.title} ranges={hit.titleRanges} />
-                    </span>
-                    {(hit.entry.isSection || hit.entry.description) && (
-                      <span className="line-clamp-2 text-12 text-secondary">
-                        {hit.entry.isSection ? (
-                          t("settings.search.section")
-                        ) : (
-                          <HighlightedText text={hit.entry.description ?? ""} ranges={hit.descriptionRanges} />
-                        )}
+      {inBody(
+        <div
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={t("settings.search.results")}
+          hidden={!shown || count === 0}
+          className={cx(
+            FLOATING_LAYER,
+            "max-h-(--ui-settings-search-height) w-(--ui-settings-search-width) max-w-[calc(100vw-var(--ui-space-8))] overflow-y-auto rounded-card border border-border bg-surface-raised p-2 shadow-floating",
+          )}
+          data-testid="settings-search-results"
+        >
+          {shown &&
+            groups.map((group) => (
+              <div key={group.section} role="group" aria-labelledby={`${id}-group-${group.section}`} className="flex flex-col">
+                <div id={`${id}-group-${group.section}`} role="presentation" className="px-2 pt-2 pb-1 text-12 font-medium text-secondary">
+                  {t(`settings.${group.section}.title`)}
+                </div>
+                {group.hits.map((hit) => {
+                  const selected = hit === activeHit;
+                  return (
+                    <div
+                      key={hit.entry.id}
+                      id={optionId(hit.entry)}
+                      role="option"
+                      aria-selected={selected}
+                      // Keeps the focus in the field.
+                      onMouseDown={(event) => {
+                        event.preventDefault();
+                      }}
+                      onClick={() => {
+                        choose(hit.entry);
+                      }}
+                      onMouseMove={() => {
+                        if (!selected) setActive(flat.indexOf(hit));
+                      }}
+                      className={cx("flex min-h-8 cursor-default flex-col justify-center rounded-tile px-2 py-1", selected && "bg-selected")}
+                      data-testid="settings-search-hit"
+                      data-section={hit.entry.section}
+                    >
+                      <span className="truncate text-13 text-primary">
+                        <HighlightedText text={hit.entry.title} ranges={hit.titleRanges} />
                       </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-      </div>
+                      {(hit.entry.isSection || hit.entry.description) && (
+                        <span className="line-clamp-2 text-12 text-secondary">
+                          {hit.entry.isSection ? (
+                            t("settings.search.section")
+                          ) : (
+                            <HighlightedText text={hit.entry.description ?? ""} ranges={hit.descriptionRanges} />
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,16 +1,15 @@
-import { renderHook, screen, within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import axe from "axe-core";
-import { useRef } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { useMenuPlacement, visibleBounds } from "../src/features/actions/useMenuPlacement";
+import { visibleBounds } from "../src/components/floating";
 import { makeAccount, mockCore, standardMailboxes } from "./support/core";
 import { renderApp } from "./support/render";
 
 /*
  * Stage 21, item 3 (decision 0063): the menus of the accounts-and-folders column are as wide as the
  * column's rows, never wider, with names that wrap instead of being cut off; the column never
- * scrolls sideways; every menu stays inside what can be seen (above its button when there is no
- * room below, moved back in at the sides, smaller when neither side has room).
+ * scrolls sideways. Stage 29 (decision 0098): every menu lies over everything and stays inside
+ * the window (floating.test.tsx has the placement itself).
  */
 
 beforeEach(() => {
@@ -67,56 +66,19 @@ describe("menus of the column", () => {
   });
 });
 
-/** A box as `getBoundingClientRect` gives it. */
-function rect(left: number, top: number, width: number, height: number): DOMRect {
-  return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) };
-}
-
 describe("menu placement", () => {
-  function place(button: DOMRect, menu: DOMRect, clip?: { element: "x" | "y"; box: DOMRect }) {
-    const outer = document.createElement("div");
-    if (clip) outer.style.setProperty(clip.element === "x" ? "overflow-x" : "overflow-y", "hidden");
-    const anchor = document.createElement("div");
-    const list = document.createElement("div");
-    outer.append(anchor);
-    anchor.append(list);
-    document.body.append(outer);
-    vi.spyOn(anchor, "getBoundingClientRect").mockReturnValue(button);
-    vi.spyOn(list, "getBoundingClientRect").mockReturnValue(menu);
-    if (clip) vi.spyOn(outer, "getBoundingClientRect").mockReturnValue(clip.box);
-    renderHook(() => {
-      const anchorRef = useRef<HTMLElement | null>(anchor);
-      const menuRef = useRef<HTMLElement | null>(list);
-      useMenuPlacement(true, anchorRef, menuRef);
-    });
-    outer.remove();
-    return list;
-  }
-
-  beforeEach(() => {
-    vi.spyOn(document.documentElement, "clientWidth", "get").mockReturnValue(1000);
-    vi.spyOn(document.documentElement, "clientHeight", "get").mockReturnValue(700);
-  });
-
-  it("opens below when there is room, above when there is not and more above", () => {
-    expect(place(rect(100, 100, 32, 32), rect(0, 136, 200, 300)).getAttribute("data-side")).toBe("below");
-    const up = place(rect(100, 600, 32, 32), rect(0, 636, 200, 300));
-    expect(up.getAttribute("data-side")).toBe("above");
-    expect(up.style.getPropertyValue("max-height")).toBe("");
-  });
-
-  it("gets a smaller height when neither side has room for all of it", () => {
-    const tight = place(rect(100, 300, 32, 32), rect(0, 336, 200, 900));
-    expect(tight.getAttribute("data-side")).toBe("below");
-    expect(tight.style.getPropertyValue("max-height")).toBe(`${String(700 - 8 - (332 + 4))}px`);
-  });
-
-  it("moves back inside at the start and the end, within an area that clips it", () => {
-    expect(place(rect(100, 100, 32, 32), rect(-60, 136, 192, 200)).style.getPropertyValue("translate")).toBe("68px");
-    expect(place(rect(900, 100, 32, 32), rect(900, 136, 192, 200)).style.getPropertyValue("translate")).toBe("-100px");
-    // A column 200 px wide that clips sideways: inside the column, not only the window.
-    const column = { element: "x" as const, box: rect(48, 0, 200, 700) };
-    expect(place(rect(200, 100, 32, 32), rect(40, 136, 192, 200), column).style.getPropertyValue("translate")).toBe("16px");
+  it("lies over everything, as wide as the column's rows, and takes the column's width along", async () => {
+    const { user } = setup();
+    await openColumn(user);
+    const column = screen.getByTestId("sidebar-column");
+    column.style.setProperty("--ui-sidebar-width", "13rem");
+    await user.click(await screen.findByRole("button", { name: "Options for Projekte" }));
+    const menu = await screen.findByRole("menu", { name: "Options for Projekte" });
+    // Stage 29 (decision 0098): in the body, not in the column that clips and scrolls.
+    expect(menu.parentElement).toBe(document.body);
+    expect(column.contains(menu)).toBe(false);
+    expect(menu.style.getPropertyValue("--ui-sidebar-width")).toBe("13rem");
+    expect(menu.className).toContain("fixed");
   });
 
   it("knows what can be seen: the window cut down by clipping ancestors", () => {
@@ -125,8 +87,8 @@ describe("menu placement", () => {
     const inner = document.createElement("div");
     outer.append(inner);
     document.body.append(outer);
-    vi.spyOn(outer, "getBoundingClientRect").mockReturnValue(rect(0, 50, 300, 400));
-    expect(visibleBounds(inner)).toEqual({ left: 0, top: 50, right: 1000, bottom: 450 });
+    vi.spyOn(outer, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 50, 300, 400));
+    expect(visibleBounds(inner)).toEqual({ left: 0, top: 50, right: window.innerWidth, bottom: 450 });
     outer.remove();
   });
 });

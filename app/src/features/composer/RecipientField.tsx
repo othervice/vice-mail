@@ -2,6 +2,7 @@ import { UsersRound, X } from "lucide-react";
 import { useId, useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { contactListIpc, toCoreError, type Address, type ContactListSummary, type ContactSuggestion, type CoreError } from "../../services/ipc";
 import { useContactListSuggestions } from "../contacts/groups/queries";
 import { addAddresses, addressFull, addressLabel, looksLikeAddress, parseAddressList, sameAddress } from "./addresses";
@@ -50,7 +51,9 @@ type Option = { kind: "group"; group: ContactListSummary } | { kind: "contact"; 
  * into chips; pasting a list splits it. Backspace in the empty field removes the last chip.
  * Suggestions come from addresses of earlier mail (WAI-ARIA combobox: Up and Down choose, Enter
  * or Tab takes, Escape closes). A chip that cannot be an address is marked; the core checks every
- * address again when the message is sent.
+ * address again when the message is sent. Stage 29 (decision 0098): the suggestions lie over
+ * everything, as wide as the row's content, and stay inside the window (`useFloating`): the
+ * composer's fields scroll, and the list was cut off at their end.
  */
 export function RecipientField({
   label,
@@ -71,6 +74,8 @@ export function RecipientField({
   const listId = useId();
   const invalidId = useId();
   const input = useRef<HTMLInputElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLUListElement>(null);
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const [closed, setClosed] = useState(false);
@@ -84,6 +89,7 @@ export function RecipientField({
       .map((contact): Option => ({ kind: "contact", contact })),
   ];
   const listOpen = !closed && text.trim() !== "" && options.length > 0;
+  useFloating({ open: listOpen, anchor: row, floating: list, width: "content" });
   const invalid = addresses.filter((a) => !looksLikeAddress(a.email) || a.email.toLowerCase() === refused?.toLowerCase());
 
   const commit = (value: string) => {
@@ -157,6 +163,7 @@ export function RecipientField({
   // label, chips and buttons share its middle; further lines of chips go below.
   return (
     <div
+      ref={row}
       className={cx("relative flex min-w-0 items-start gap-2 border-b border-border-subtle py-1", card ? "px-6" : "px-4", FIELD_ROW_FOCUS)}
       data-testid={rest["data-testid"]}
     >
@@ -240,57 +247,61 @@ export function RecipientField({
           {t("composer.recipients.invalid", { addresses: invalid.map((a) => a.email).join(", ") })}
         </p>
       )}
-      <ul
-        id={listId}
-        role="listbox"
-        aria-label={t("composer.recipients.suggestions")}
-        hidden={!listOpen}
-        className={cx(
-          "absolute top-full z-20 mt-1 flex max-h-(--ui-picker-list-height) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised py-1 shadow-floating",
-          card ? "inset-x-6" : "inset-x-4",
-        )}
-        data-testid="recipient-suggestions"
-      >
-        {listOpen &&
-          options.map((option, index) => (
-            <li
-              key={option.kind === "group" ? `group-${option.group.id}` : option.contact.email}
-              id={`${listId}-${String(index)}`}
-              role="option"
-              aria-selected={index === Math.min(active, options.length - 1)}
-              // The input keeps the focus; a click takes the option.
-              onMouseDown={(e) => {
-                e.preventDefault();
-              }}
-              onClick={() => {
-                take(option);
-                input.current?.focus();
-              }}
-              className={cx(
-                "flex cursor-default flex-col px-3 py-1",
-                index === Math.min(active, options.length - 1) ? "bg-selected" : "hover:bg-hover",
-              )}
-              data-testid={option.kind === "group" ? "recipient-group-suggestion" : "recipient-suggestion"}
-            >
-              {option.kind === "group" ? (
-                <>
-                  <span className="flex min-w-0 items-center gap-1 truncate text-13 text-primary">
-                    <UsersRound aria-hidden className="size-(--ui-icon-small) shrink-0 text-secondary" strokeWidth={1.75} />
-                    <span className="truncate">{option.group.name}</span>
-                  </span>
-                  <span className="truncate text-12 text-secondary">
-                    {t("composer.recipients.groupMembers", { count: option.group.memberCount })}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="truncate text-13 text-primary">{option.contact.name ?? option.contact.email}</span>
-                  {option.contact.name && <span className="truncate text-12 text-secondary">{option.contact.email}</span>}
-                </>
-              )}
-            </li>
-          ))}
-      </ul>
+      {/* Always in the document, so `aria-controls` names an element; hidden while closed. */}
+      {inBody(
+        <ul
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={t("composer.recipients.suggestions")}
+          hidden={!listOpen}
+          className={cx(
+            FLOATING_LAYER,
+            "flex max-h-(--ui-picker-list-height) w-(--float-width) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised py-1 shadow-floating",
+          )}
+          data-testid="recipient-suggestions"
+        >
+          {listOpen &&
+            options.map((option, index) => (
+              <li
+                key={option.kind === "group" ? `group-${option.group.id}` : option.contact.email}
+                id={`${listId}-${String(index)}`}
+                role="option"
+                aria-selected={index === Math.min(active, options.length - 1)}
+                // The input keeps the focus; a click takes the option.
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                }}
+                onClick={() => {
+                  take(option);
+                  input.current?.focus();
+                }}
+                className={cx(
+                  "flex cursor-default flex-col px-3 py-1",
+                  index === Math.min(active, options.length - 1) ? "bg-selected" : "hover:bg-hover",
+                )}
+                data-testid={option.kind === "group" ? "recipient-group-suggestion" : "recipient-suggestion"}
+              >
+                {option.kind === "group" ? (
+                  <>
+                    <span className="flex min-w-0 items-center gap-1 truncate text-13 text-primary">
+                      <UsersRound aria-hidden className="size-(--ui-icon-small) shrink-0 text-secondary" strokeWidth={1.75} />
+                      <span className="truncate">{option.group.name}</span>
+                    </span>
+                    <span className="truncate text-12 text-secondary">
+                      {t("composer.recipients.groupMembers", { count: option.group.memberCount })}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="truncate text-13 text-primary">{option.contact.name ?? option.contact.email}</span>
+                    {option.contact.name && <span className="truncate text-12 text-secondary">{option.contact.email}</span>}
+                  </>
+                )}
+              </li>
+            ))}
+        </ul>
+      )}
     </div>
   );
 }

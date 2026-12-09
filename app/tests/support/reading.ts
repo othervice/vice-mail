@@ -1,4 +1,4 @@
-import { within } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import type { UserEvent } from "@testing-library/user-event";
 
 /**
@@ -9,7 +9,8 @@ export async function toolbarAction(user: UserEvent, toolbar: HTMLElement, name:
   const shown = within(toolbar).queryByRole("button", { name });
   if (shown) return shown;
   await user.click(within(toolbar).getByRole("button", { name: "More actions" }));
-  return within(toolbar).getByRole("menuitem", { name });
+  // Stage 29 (decision 0098): the menu lies in the body, over everything.
+  return within(screen.getByRole("menu", { name: "More actions" })).getByRole("menuitem", { name });
 }
 
 /** The message card folds recipients and account into one line; this unfolds the full list. */

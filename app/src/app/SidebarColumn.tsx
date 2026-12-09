@@ -2,6 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type Ref
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { cx } from "../components/cx";
+import { containsAcrossLayers } from "../components/floating";
 import { ResizeHandle } from "../components/ResizeHandle";
 import { useAccountMoveByDrag } from "../features/accounts/accountDrag";
 import { useSelectedAccount } from "../features/accounts/selection";
@@ -107,7 +108,8 @@ function useOverlayDismiss(column: RefObject<HTMLElement | null>, overlay: boole
     const settle = window.setTimeout(() => {
       keepInView.disconnect();
     }, 1000);
-    const inside = (element: EventTarget | null) => element instanceof Node && (node?.contains(element) ?? false);
+    // Its rows' menus lie in the body (stage 29), but belong to the column.
+    const inside = (element: EventTarget | null) => element instanceof Node && containsAcrossLayers(node, element);
     const onPointerDown = (event: globalThis.PointerEvent) => {
       if (!inside(event.target)) close();
     };

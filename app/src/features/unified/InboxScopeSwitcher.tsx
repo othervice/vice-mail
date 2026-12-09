@@ -1,7 +1,8 @@
 import { Check, ChevronDown } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import type { Account, AccountColor, UnifiedView } from "../../services/ipc";
 import { useUiStore } from "../../stores/ui";
 import { accountFill } from "../accounts/accountColor";
@@ -37,7 +38,10 @@ function sameView(a: UnifiedView | null, b: UnifiedView): boolean {
  * Under the Inbox title (docs/DESIGN.md, "Kopf der Liste"): whose inbox the list shows. All
  * accounts, a group, or one account, each account with its colour next to its name. A button
  * that unfolds the choices right below it (no popover: the CSP rules out Radix Popover); arrow
- * keys move between them, Escape folds them away again.
+ * keys move between them, Escape folds them away again, a click outside too. Stage 29 (decision
+ * 0098): the choices lie over everything and stay inside the window (`useFloating`); inside the
+ * toolbar's segment, which clips, they were cut off, and focusing one rolled the segment's
+ * content up out of the window.
  */
 export function InboxScopeSwitcher({ accounts, account, inTitle = false }: InboxScopeSwitcherProps) {
   const { t } = useTranslation();
@@ -46,8 +50,17 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
   const valueId = useId();
   const labelledBy = [labelId, valueId].join(" ");
   const [open, setOpen] = useState(false);
+  const wrapper = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
+  useFloating({
+    open,
+    anchor: wrapper,
+    floating: listRef,
+    onDismiss: () => {
+      setOpen(false);
+    },
+  });
   const unified = useUiStore((state) => state.unifiedInbox);
   const selectAccount = useUiStore((state) => state.selectAccount);
   const showUnifiedInbox = useUiStore((state) => state.showUnifiedInbox);
@@ -92,8 +105,15 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
   const focusChoice = (index: number) => {
     const buttons = listRef.current?.querySelectorAll<HTMLButtonElement>("button");
     if (!buttons || buttons.length === 0) return;
-    buttons[(index + buttons.length) % buttons.length]?.focus();
+    buttons[(index + buttons.length) % buttons.length]?.focus({ preventScroll: true });
   };
+  // Opened: the current choice takes the focus (the list is placed already, in a layout effect).
+  const focusCurrent = useEffectEvent(() => {
+    focusChoice(Math.max(0, choices.findIndex((c) => c.current)));
+  });
+  useEffect(() => {
+    if (open) focusCurrent();
+  }, [open]);
   const onListKey = (event: KeyboardEvent<HTMLUListElement>) => {
     const buttons = [...(listRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const at = buttons.findIndex((button) => button === document.activeElement);
@@ -110,7 +130,7 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
   };
 
   return (
-    <div className="relative flex min-w-0 items-center">
+    <div ref={wrapper} className="relative flex min-w-0 items-center">
       <button
         ref={buttonRef}
         type="button"
@@ -119,7 +139,6 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
         aria-labelledby={labelledBy}
         onClick={() => {
           setOpen(!open);
-          if (!open) window.requestAnimationFrame(() => focusChoice(Math.max(0, choices.findIndex((c) => c.current))));
         }}
         onKeyDown={(event) => {
           if (event.key === "Escape" && open) {
@@ -144,13 +163,16 @@ export function InboxScopeSwitcher({ accounts, account, inTitle = false }: Inbox
         </span>
         <ChevronDown aria-hidden className={cx("shrink-0", inTitle ? "size-(--ui-icon-small)" : "size-3")} strokeWidth={2} />
       </button>
-      {open && (
+      {open && inBody(
         <ul
           ref={listRef}
           id={listId}
           aria-label={t("unified.switcher")}
           onKeyDown={onListKey}
-          className="absolute top-full left-0 z-20 mt-1 flex min-w-(--ui-list-sender-width) flex-col rounded-control border border-border bg-surface-raised p-1 shadow-floating"
+          className={cx(
+            FLOATING_LAYER,
+            "flex min-w-(--ui-list-sender-width) flex-col overflow-y-auto rounded-control border border-border bg-surface-raised p-1 shadow-floating",
+          )}
           data-testid="inbox-scope-choices"
         >
           {choices.map((choice) => (

@@ -1,6 +1,8 @@
 import { UserRound } from "lucide-react";
+import { useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import type { ContactEntry } from "../../services/ipc";
 
 interface ContactSuggestionsProps {
@@ -11,6 +13,8 @@ interface ContactSuggestionsProps {
   active: number;
   optionId: (index: number) => string;
   onPick: (contact: ContactEntry) => void;
+  /** The search field's box: the list stands under it, as wide as it (stage 29). */
+  anchor: RefObject<HTMLElement | null>;
 }
 
 /**
@@ -18,13 +22,17 @@ interface ContactSuggestionsProps {
  * shows all mail from, to and in copy of the person, any of their addresses, over all accounts.
  * The focus stays in the field (combobox): the arrow keys move through the list, Enter chooses,
  * Escape closes it; the full-text results stay below. A click chooses too (the mouse down does
- * not take the focus from the field).
+ * not take the focus from the field). Stage 29 (decision 0098): over everything and inside the
+ * window (`useFloating`).
  */
-export function ContactSuggestions({ id, contacts, active, optionId, onPick }: ContactSuggestionsProps) {
+export function ContactSuggestions({ id, contacts, active, optionId, onPick, anchor }: ContactSuggestionsProps) {
   const { t } = useTranslation();
-  return (
+  const layer = useRef<HTMLDivElement>(null);
+  useFloating({ open: true, anchor, floating: layer, width: "anchor" });
+  return inBody(
     <div
-      className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col overflow-hidden rounded-card border border-border-strong bg-surface-raised shadow-floating"
+      ref={layer}
+      className={cx(FLOATING_LAYER, "flex w-(--float-width) flex-col overflow-y-auto rounded-card border border-border-strong bg-surface-raised shadow-floating")}
       data-testid="search-contacts"
     >
       <p aria-hidden className="px-3 pt-2 pb-1 text-12 font-medium text-secondary">

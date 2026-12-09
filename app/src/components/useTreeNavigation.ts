@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { containsAcrossLayers } from "./floating";
 
 /** One visible row of a tree, in the order shown (children right after their parent). */
 export interface TreeNavItem {
@@ -186,7 +187,8 @@ export function useTreeNavigation({ items, currentKey, onOpen, onExpand, onMenu 
 
   const onBlur = (event: FocusEvent<HTMLElement>) => {
     // Leaving the tree: the next Tab in lands on the current row again.
-    if (!(event.relatedTarget instanceof Node && tree.current?.contains(event.relatedTarget))) setFocusKey(null);
+    // A row's menu lies in the body (stage 29), but belongs to the tree.
+    if (!(event.relatedTarget instanceof Node && containsAcrossLayers(tree.current, event.relatedTarget))) setFocusKey(null);
   };
 
   const ref = useCallback((node: HTMLElement | null) => {

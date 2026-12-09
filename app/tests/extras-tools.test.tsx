@@ -44,12 +44,12 @@ describe("export as .eml", () => {
     const { core, user } = setup({ extras: { exportPath: "/Users/ada/Desktop/Quarterly report.eml" } });
     const pane = await open(user);
     await user.click(within(tools(pane)).getByRole("button", { name: "Save as .eml file" }));
-    const saved = await within(pane).findByTestId("export-saved");
+    const saved = await screen.findByTestId("export-saved");
     expect(saved.getAttribute("role")).toBe("status");
     expect(saved.textContent).toContain("Saved as /Users/ada/Desktop/Quarterly report.eml");
     expect(core.callsOf("export_message")).toEqual([{ messageId: MAIL.id }]);
     await user.click(within(saved).getByRole("button", { name: "Close" }));
-    expect(within(pane).queryByTestId("export-saved")).toBeNull();
+    expect(screen.queryByTestId("export-saved")).toBeNull();
   });
 
   it("a cancelled dialog shows nothing", async () => {
@@ -59,15 +59,15 @@ describe("export as .eml", () => {
     await waitFor(() => {
       expect(core.callsOf("export_message")).toHaveLength(1);
     });
-    expect(within(pane).queryByTestId("export-saved")).toBeNull();
-    expect(within(pane).queryByTestId("tools-error")).toBeNull();
+    expect(screen.queryByTestId("export-saved")).toBeNull();
+    expect(screen.queryByTestId("tools-error")).toBeNull();
   });
 
   it("a failure is shown with title and hint", async () => {
     const { user } = setup({ failures: { export_message: ipcError("connection_lost") } });
     const pane = await open(user);
     await user.click(within(tools(pane)).getByRole("button", { name: "Save as .eml file" }));
-    const error = await within(pane).findByTestId("tools-error");
+    const error = await screen.findByTestId("tools-error");
     expect(error.dataset["errorCode"]).toBe("connection_lost");
     expect(error.textContent).toContain("The message could not be saved");
   });
@@ -117,7 +117,7 @@ describe("printing", () => {
     const { user } = setup({ failures: { print_window: ipcError("internal", "print: no printer support") } });
     const pane = await open(user);
     await user.click(within(tools(pane)).getByRole("button", { name: /Print or save as PDF/ }));
-    expect((await within(pane).findByTestId("tools-error")).textContent).toContain("The print dialog could not be opened");
+    expect((await screen.findByTestId("tools-error")).textContent).toContain("The print dialog could not be opened");
   });
 
   it("marks the message as what is printed, and its controls as not printed", async () => {

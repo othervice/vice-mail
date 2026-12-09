@@ -1,6 +1,8 @@
 import { History } from "lucide-react";
+import { useRef, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import type { RecentSearch } from "../../services/ipc";
 
 interface RecentSearchesProps {
@@ -13,21 +15,27 @@ interface RecentSearchesProps {
   onPick: (query: string) => void;
   onClear: () => void;
   clearing: boolean;
+  /** The search field's box: the list stands under it, as wide as it (stage 29). */
+  anchor: RefObject<HTMLElement | null>;
 }
 
 /**
  * The recent searches of this device under the empty search field (stage 7). The focus stays in
  * the field: the arrow keys move through the list, Enter runs the search, Escape closes the list.
- * A click runs it too (the mouse down does not take the focus from the field).
+ * A click runs it too (the mouse down does not take the focus from the field). Stage 29 (decision
+ * 0098): over everything and inside the window (`useFloating`).
  */
-export function RecentSearches({ id, items, active, optionId, onPick, onClear, clearing }: RecentSearchesProps) {
+export function RecentSearches({ id, items, active, optionId, onPick, onClear, clearing, anchor }: RecentSearchesProps) {
   const { t } = useTranslation();
-  return (
+  const layer = useRef<HTMLDivElement>(null);
+  useFloating({ open: true, anchor, floating: layer, width: "anchor" });
+  return inBody(
     <div
-      className="absolute inset-x-0 top-full z-20 mt-1 flex flex-col overflow-hidden rounded-card border border-border-strong bg-surface-raised shadow-floating"
+      ref={layer}
+      className={cx(FLOATING_LAYER, "flex w-(--float-width) flex-col overflow-hidden rounded-card border border-border-strong bg-surface-raised shadow-floating")}
       data-testid="search-recent"
     >
-      <ul id={id} role="listbox" aria-label={t("savedSearches.recent.label")} className="flex max-h-(--ui-picker-list-height) flex-col overflow-y-auto py-1">
+      <ul id={id} role="listbox" aria-label={t("savedSearches.recent.label")} className="flex max-h-(--ui-picker-list-height) min-h-0 flex-col overflow-y-auto py-1">
         {items.map((item, index) => (
           <li
             key={item.query}
@@ -51,7 +59,7 @@ export function RecentSearches({ id, items, active, optionId, onPick, onClear, c
           </li>
         ))}
       </ul>
-      <div className="border-t border-border-subtle px-2 py-1">
+      <div className="shrink-0 border-t border-border-subtle px-2 py-1">
         <button
           type="button"
           disabled={clearing}

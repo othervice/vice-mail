@@ -704,8 +704,9 @@ und nimmt dem Namen keine Breite. Sein Menü ist seit Stufe 21 (Entscheidung 006
 Zeilen der Spalte, höchstens 16 rem, nie breiter; lange Einträge brechen um statt abgeschnitten zu
 werden (die Zeile wächst: eine Zeile 32 px, zwei 44 px), und es zeigt alle Einträge, wo das
 Fenster Platz hat; das „…“ bleibt sichtbar, solange sein Menü offen ist. Die Spalte rollt nie waagerecht (`overflow-x: clip` im
-Bildlaufbereich). Wie jedes „…“-Menü bleibt es im sichtbaren Bereich: ohne Platz darunter öffnet es
-sich über dem Knopf, an den Seiten wird es zurückgeschoben, und passt es nirgends ganz, rollt es.
+Bildlaufbereich). Wie jedes Menü liegt es seit Stufe 29 (0098) über allem und bleibt im Fenster:
+ohne Platz darunter öffnet es sich über dem Knopf, an den Seiten wird es zurückgeschoben, und
+passt es nirgends ganz, rollt es (siehe „Menüs und Aufklappmenüs“).
 Ein nicht verfügbarer Eintrag nennt seinen Grund als zweite Zeile (12 px, `text-secondary`).
 Ordnerzeilen sind Ziele zum Ablegen gezogener Mails.
 
@@ -1404,6 +1405,33 @@ Tabelle) ein Menü in der Art von Thunderbird:
 | Buchstabe | nächster Eintrag, der so beginnt (derselbe noch einmal: weiter) |
 | Eingabe, Leertaste | Eintrag ausführen (gesperrte tun nichts) |
 
+## Menüs und Aufklappmenüs (Stufe 29, Entscheidung 0098)
+
+Alles, was an einem Bedienelement aufgeht, liegt über allem und bleibt ganz im Fenster, in jeder
+Fenstergröße: die „…“-Menüs (Werkzeugleiste, Kopf der Liste, Lesebereich, Spalte), die Menüs des
+Composers („Von“, Absatzformat, „Weitere Formatierung“, Senden später, Erinnern, „…“), die
+Auswahlmenüs (Ansichtsmenü, Schlagwort im Schnellfilter), die Wahl der Posteingänge („Alle
+Posteingänge ▾“), die Vorschläge unter den Adressfeldern, im Suchfeld und in der Suche der
+Einstellungen, die Karten für Vorlagen und eine eigene Erinnerungszeit und die Hinweise unter
+„Als .eml sichern“ und „Importieren/Exportieren“.
+
+- **Lage.** Unter dem Bedienelement, 4 px Abstand (Karten und Hinweise 8 px), am Anfang oder Ende
+  ausgerichtet wie bisher. Über ihm nur, wenn es darunter nicht ganz passt und darüber mehr Platz
+  ist. An den Seiten zurückgeschoben, 8 px Rand zum Fenster. Ist es höher als der Platz auf seiner
+  Seite, wird es so hoch wie dieser Platz und rollt in sich. Hat keine Seite Platz für drei
+  Einträge (96 px), liegt es über seinem Bedienelement in Fensterhöhe (nur in sehr kleinen
+  Fenstern).
+- **Ebene.** Im Body, `fixed`, per CSSOM gesetzt (CSP), `z-50` wie das Kontextmenü; keine Spalte,
+  die abschneidet oder rollt, schneidet es ab. Die Spalte und die Werkzeugleiste rollen nie mehr
+  mit, wenn ein Eintrag den Fokus bekommt.
+- **Bewegung.** Keine beim Öffnen. Ändert sich die Fenstergröße oder der Inhalt, steht es neu.
+  Rollt der Bereich um seinen Knopf, folgt es ihm; ist der Knopf aus dem Blick gerollt, schließen
+  Menüs und Vorschläge, Hinweise und die Zeitkarte bleiben.
+- **Aussehen und Bedienung** wie bisher: `surface-raised`, Haarlinie, `shadow-floating`, Rundung
+  10; Tastatur, Fokus zurück an den Knopf, Klick außerhalb schließt (seit Stufe 29 auch die Wahl
+  der Posteingänge). Tab schließt ein Menü, der Fokus geht über den Knopf weiter zum nächsten
+  Element; in Karten mit eigenen Knöpfen führt Tab vom Bedienelement hinein und wieder hinaus.
+
 ## Lernender Spamfilter (Stufe 22, Entscheidung 0077)
 
 **Einstellungen → Posteingang → „Spamfilter“** (Unterabschnitt nach „Blockierte Absender“):
@@ -1572,8 +1600,9 @@ mindestens 15 rem, höchstens 22 rem breit, lange Namen brechen um; Gruppen mit 
 halbfett `text-tertiary`) und Haarlinie dazwischen; Häkchen in `accent` für gewählte Auswahlen und
 eingeschaltete Optionen, Symbole in `text-secondary` für Befehle, Zeit oder Kürzel am Ende in
 `text-tertiary`. Eine Regel unter den Einträgen (12 px `text-secondary`, z. B. „Wird nur gesendet,
-wenn …“). Am Fuß der Karte öffnen sie nach oben. Das Feld der Vorlagen und das Feld für eine eigene
-Erinnerungszeit stehen als kleine Karten über ihrem Symbol.
+wenn …“). Sie liegen wie alle Menüs über allem und bleiben im Fenster (Stufe 29, 0098); am Fuß der
+Karte öffnen sie deshalb nach oben. Das Feld der Vorlagen und das Feld für eine eigene
+Erinnerungszeit stehen als kleine Karten an ihrem Symbol, nach denselben Regeln.
 
 Wo jede frühere Bedienung jetzt steht, listet Entscheidung 0086 (Punkt 10).
 

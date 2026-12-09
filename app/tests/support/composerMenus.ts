@@ -26,12 +26,15 @@ export function menuEntry(menu: HTMLElement, name: string | RegExp): HTMLElement
   return found;
 }
 
-/** Opens the menu of the composer's button with this test id; returns the menu. */
+/**
+ * Opens the menu of the composer's button with this test id; returns the menu. Stage 29 (decision
+ * 0098): the menu lies in the body, over everything, not inside the composer.
+ */
 export async function openComposerMenu(user: User, testId: string): Promise<HTMLElement> {
   const composer = screen.getByTestId("composer");
   const button = within(composer).getByTestId(testId);
   if (button.getAttribute("aria-expanded") !== "true") await user.click(button);
-  return within(composer).getByTestId(`${testId}-menu`);
+  return screen.getByTestId(`${testId}-menu`);
 }
 
 /** Opens the menu and chooses the entry named `name`. */

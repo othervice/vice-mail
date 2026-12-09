@@ -63,7 +63,7 @@ describe("composer: send and archive", () => {
     const { core, user } = setup({ compose: { drafts: [draft] } });
     const composer = await openDraft(draft);
     await user.click(within(composer).getByRole("button", { name: "More ways to send" }));
-    const item = within(composer).getByRole("menuitem", { name: /Send and archive/ });
+    const item = screen.getByRole("menuitem", { name: /Send and archive/ });
     expect(item.getAttribute("aria-keyshortcuts")).toBe("Meta+Shift+Enter");
     await user.click(item);
     await waitFor(() => {

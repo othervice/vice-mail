@@ -238,7 +238,8 @@ describe("From with the addresses of every account (decision 0097)", () => {
     // A read-only account's address: nothing happens, the menu stays open.
     await user.click(menuEntry(menu, "Ada (club) · ada@club.test"));
     expect(core.callsOf("set_draft_sender")).toHaveLength(0);
-    expect(within(card).getByTestId("composer-identity-menu")).toBe(menu);
+    // Stage 29 (decision 0098): the menu lies in the body, not in the card.
+    expect(screen.getByTestId("composer-identity-menu")).toBe(menu);
     await user.keyboard("{Escape}");
     menu = await openFrom(user);
     await user.click(menuEntry(menu, "Ada at work · ada@work.test"));

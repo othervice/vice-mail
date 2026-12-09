@@ -1,8 +1,11 @@
 import { useMutation } from "@tanstack/react-query";
 import { Download, Upload } from "lucide-react";
+import { useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../../components/Button";
+import { cx } from "../../../components/cx";
 import { ErrorNotice } from "../../../components/ErrorNotice";
+import { FLOATING_LAYER, inBody, useFloating } from "../../../components/floating";
 import { Notice } from "../../../components/Notice";
 import { contactListIpc, type ContactExport, type VcardVersionChoice } from "../../../services/ipc";
 import { OverflowMenu, type OverflowItem } from "../../actions/OverflowMenu";
@@ -18,7 +21,9 @@ interface ContactsTransferProps {
 
 /**
  * Stage 19 (decision 0056): "Import vCard…" and "Export…" in the head of the contacts page. The
- * core shows the system's dialogs and reads or writes the file; the page shows what happened.
+ * core shows the system's dialogs and reads or writes the file; the page shows what happened, in
+ * a small notice under the buttons, over everything and inside the window (stage 29,
+ * `useFloating`: in the toolbar's segment, which clips, it was cut off).
  */
 export function ContactsTransfer({ contact, group }: ContactsTransferProps) {
   const { t } = useTranslation();
@@ -86,8 +91,11 @@ export function ContactsTransfer({ contact, group }: ContactsTransferProps) {
     exporting.reset();
   };
   const shown = report !== null || saved !== null || importing.isError || exporting.isError;
+  const buttons = useRef<HTMLDivElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  useFloating({ open: shown, anchor: buttons, floating: notice, align: "end", gap: 8 });
   return (
-    <div className="relative flex items-center gap-1" data-testid="contacts-transfer">
+    <div ref={buttons} className="relative flex items-center gap-1" data-testid="contacts-transfer">
       {/* Stage 23 (decision 0084): in the toolbar across the window, as high as its buttons. */}
       <button
         type="button"
@@ -103,8 +111,11 @@ export function ContactsTransfer({ contact, group }: ContactsTransferProps) {
         {t("contactGroups.transfer.import")}
       </button>
       <OverflowMenu label={t("contactGroups.transfer.export")} items={exportItems} look="toolbar" data-testid="contacts-export-menu" />
-      {shown && (
-        <div className="absolute end-0 top-full z-20 mt-2 flex w-(--ui-notice-width) max-w-(--ui-notice-width) flex-col gap-2 rounded-card bg-surface-raised shadow-floating">
+      {shown && inBody(
+        <div
+          ref={notice}
+          className={cx(FLOATING_LAYER, "flex w-(--ui-notice-width) max-w-(--ui-notice-width) flex-col gap-2 overflow-y-auto rounded-card bg-surface-raised shadow-floating")}
+        >
           {report && (
             <Notice tone="success" role="status" title={t("contactGroups.transfer.imported", { count: report.cards })} data-testid="contacts-import-report">
               <p>

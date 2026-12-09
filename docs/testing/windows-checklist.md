@@ -822,6 +822,22 @@ Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue M
   ersten Konto als beantwortet markiert.
 - **Ergebnis:**
 
+**30.2 Menüs bleiben im Fenster (Stufe 29, 0098)**
+- **Tun:** Fenster auf etwa 900 × 600 verkleinern (und einmal mit Skalierung 150 %). Mit zwei
+  Konten im Posteingang oben „Alle Posteingänge ▾“ öffnen, dann das Ansichtsmenü,
+  „Listenoptionen“, „Weitere Aktionen“ über dem Lesebereich und das „…“ der Mail. In der Spalte
+  ganz nach unten rollen und das „…“ des letzten Ordners öffnen. Eine neue Mail: „Von“,
+  Absatzformat, „Weitere Formatierung“, den Pfeil neben „Senden“, „Erinnern“ → „Datum und Uhrzeit
+  wählen …“, „…“ und die Vorlagen öffnen; unter „An“ zwei Buchstaben eines bekannten Kontakts
+  tippen. Dasselbe im großen Fenster und im Composer im eigenen Fenster; zum Schluss bei einem
+  offenen Menü das Fenster mit der Maus kleiner ziehen.
+- **Erwartet:** Jedes Menü geht ganz sichtbar auf, unter seinem Knopf (am Fuß des Composers
+  darüber), nie über den oberen oder unteren Fensterrand hinaus und nie von der Leiste, der Spalte
+  oder Mica abgeschnitten; die Werkzeugleiste rutscht nicht nach oben. Lange Menüs rollen in sich.
+  Ein Klick in ein Menü wählt den Eintrag, der Composer bleibt offen; Escape schließt nur das
+  Menü. Beim Verkleinern bleibt das offene Menü im Fenster.
+- **Ergebnis:**
+
 ## Notizen und „Wartet auf“
 
 _Platz für alles, was nicht in die Schritte passt._
