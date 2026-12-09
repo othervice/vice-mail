@@ -76,7 +76,9 @@ Mehrere Konten gleichzeitig, jedes mit eigener Farbe. Die Herkunft jeder Mail is
 
 ### Verfassen
 - Rich Text und reiner Text; Ausgabe als `multipart/alternative` mit mailtauglichem HTML.
-- Empfänger mit Autovervollständigung, CC, BCC, mehrere Absenderidentitäten.
+- Empfänger mit Autovervollständigung, CC, BCC, mehrere Absenderidentitäten. „Von“ bietet die
+  Adressen aller Konten an; eine Adresse eines anderen Kontos verschiebt den Entwurf in dieses
+  Konto (Versand, Gesendet und Entwürfe dort; Stufe 29, 0097).
 - Anhänge und Inline-Bilder per Auswahl und Drag-and-drop.
 - Entwürfe speichern sich selbst, lokal und im Entwürfe-Ordner des Servers.
 - Signaturen (mehrere, pro Identität): einfach im Editor oder als HTML aus Quelltext mit Tabellen,

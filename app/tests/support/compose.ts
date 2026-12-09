@@ -18,6 +18,7 @@ import type {
   UnclearDecision,
   MissedSendDecision,
   SendLater,
+  SenderAccount,
 } from "../../src/services/ipc";
 
 import { MAX_SCHEDULE_AHEAD_MS } from "../../src/services/ipc";
@@ -186,9 +187,11 @@ export function createComposeFake(options: ComposeFakeOptions, deps: Deps) {
   const identitiesOf = (accountId: string): ComposeIdentity[] => {
     const known = identities.get(accountId);
     if (known) return known;
-    const account = deps.accounts().find((a) => a.id === accountId);
+    const index = deps.accounts().findIndex((a) => a.id === accountId);
+    const account = deps.accounts()[index];
+    // Identity ids are unique across accounts, as the core's (stage 29: "From" lists them all).
     const fallback = account
-      ? [makeIdentity({ id: 1, accountId, email: account.email, name: account.displayName ?? "" })]
+      ? [makeIdentity({ id: index === 0 ? 1 : 1 + index * 100, accountId, email: account.email, name: account.displayName ?? "" })]
       : [];
     identities.set(accountId, fallback);
     return fallback;
@@ -545,6 +548,39 @@ export function createComposeFake(options: ComposeFakeOptions, deps: Deps) {
       }
       case "list_compose_identities":
         return identitiesOf(args["accountId"] as string).map((i) => ({ ...i }));
+      // Stage 29 (decision 0097): every account's addresses for "From", in the accounts' order.
+      case "list_sender_addresses":
+        return deps.accounts().map(
+          (account): SenderAccount => ({
+            accountId: account.id,
+            name: account.displayName || account.email,
+            color: account.color,
+            writesEnabled: account.writesEnabled,
+            identities: identitiesOf(account.id).map((i) => ({ ...i })),
+          }),
+        );
+      case "set_draft_sender": {
+        const draft = get(args["draftId"]);
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        if (!draft) return Promise.reject(composeError("not_found"));
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        if (draft.state === "sending") return Promise.reject(composeError("send_in_progress"));
+        const identityId = args["identityId"] as number;
+        const owner = deps.accounts().find((a) => identitiesOf(a.id).some((i) => i.id === identityId));
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        if (!owner) return Promise.reject(composeError("invalid_argument", `identity ${String(identityId)} does not exist`));
+        // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+        if (owner.id !== draft.accountId && !owner.writesEnabled) return Promise.reject(composeError("read_only", `account ${owner.id}`));
+        return store({
+          ...draft,
+          accountId: owner.id,
+          identityId,
+          revision: draft.revision + 1,
+          server: owner.writesEnabled ? "pending" : "local_only",
+          deleted: false,
+          updatedAt: Date.now(),
+        });
+      }
       case "set_identity_signature": {
         const identityId = args["identityId"] as number;
         const raw = args["signature"] as string | null;

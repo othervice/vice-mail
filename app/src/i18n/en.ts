@@ -158,6 +158,11 @@ export const en = {
     identityChip: "{{name}} · {{email}}",
     identityMenu: "From: {{identity}}",
     from: "From",
+    // Stage 29 (decision 0097): "From" lists the addresses of every account.
+    sender: {
+      readOnly: "Read only. To send from it, turn on “Allow changes” under Settings → Accounts.",
+      moveFailed: "The draft could not change to this sender address.",
+    },
     identity: "{{name}} <{{email}}>",
     subject: "Subject",
     body: "Message",

@@ -736,6 +736,7 @@ import {
   type OutgoingMail,
   type QuoteLanguage,
   type QuotePosition,
+  type SenderAccount,
   type SendState,
   type SentCopyMode,
   type UnclearDecision,
@@ -771,6 +772,7 @@ export type {
   OutgoingMail,
   QuoteLanguage,
   QuotePosition,
+  SenderAccount,
   SendState,
   SentCopyMode,
   UnclearDecision,
@@ -873,6 +875,14 @@ export const composeIpc = {
     call(() => composeCommands.setSentCopyMode(accountId, mode)),
   listComposeIdentities: (accountId: AccountId): Promise<ComposeIdentity[]> =>
     call(() => composeCommands.listComposeIdentities(accountId)),
+  /** Stage 29 (decision 0097): every account with its sender addresses, in the sidebar's order. */
+  listSenderAddresses: (): Promise<SenderAccount[]> => call(() => composeCommands.listSenderAddresses()),
+  /**
+   * Stage 29: the draft goes out from this identity; one of another account moves the draft there
+   * (`read_only` for an account without writes, `send_in_progress` while it is sent or scheduled).
+   */
+  setDraftSender: (draftId: DraftId, identityId: IdentityId): Promise<Draft> =>
+    call(() => composeCommands.setDraftSender(draftId, identityId)),
   /** Plain text without "-- "; null or blank removes it. */
   setIdentitySignature: (identityId: IdentityId, signature: string | null): Promise<ComposeIdentity> =>
     call(() => composeCommands.setIdentitySignature(identityId, signature)),

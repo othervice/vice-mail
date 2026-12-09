@@ -7,7 +7,8 @@
 //! - A **draft** is local first: the composer saves it every few seconds ([`DraftUpdate`]); the
 //!   core puts a copy into the account's Drafts folder after a quiet period and when the composer
 //!   closes (a new version appended, the old one removed). Its Message-ID is fixed when it is
-//!   created and kept for every save and every send attempt.
+//!   created and kept for every save and every send attempt; only a move to another account
+//!   (stage 29, decision 0097) or writing on a deleted draft (stage 27) gives it a new one.
 //! - **Sending** is an outbox operation (`send`): the message is frozen (built once, the bytes
 //!   kept), waits out the undo delay ([`ComposeSettings::send_delay_seconds`]) and is then
 //!   submitted. [`OutgoingMail`] is its state for the UI. An unclear outcome (the connection broke
@@ -871,6 +872,21 @@ pub struct ComposeIdentity {
     pub signature_reply: Option<crate::SignatureId>,
 }
 
+/// Stage 29 (decision 0097): the sender addresses of one account for the composer's "From"
+/// menu, which lists every account's addresses. Accounts come in the order of the sidebar.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SenderAccount {
+    pub account_id: AccountId,
+    /// The account's name in the lists (its list name, else its address).
+    pub name: String,
+    pub color: crate::AccountColor,
+    /// Read-only accounts are listed, but a draft cannot move there (`read_only`).
+    pub writes_enabled: bool,
+    /// Its identities, the default first.
+    pub identities: Vec<ComposeIdentity>,
+}
+
 /// An autocomplete suggestion from addresses of earlier mail.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -1098,6 +1114,11 @@ pub struct ContactNameRecord {
 pub struct OriginalRef {
     pub message_id_header: String,
     pub forwarded: bool,
+    /// Stage 29 (decision 0097): the account the original lies in, where it differs from the
+    /// sending account (a draft moved to another account by choosing its address). `\Answered`,
+    /// `$Forwarded` and "send and archive" act there. Absent: the sending account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<AccountId>,
 }
 
 #[cfg(test)]
