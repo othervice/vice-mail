@@ -171,6 +171,11 @@ export const config = {
     // with its preview, in the composer and in the sent copy. Sets up and removes alice itself,
     // deletes the signature again and sends one `S28 signature <run>` message to alice.
     "./tests/e2e/stage28-html-signature.e2e.mjs",
+    // Stage 29, item 2 (decision 0098): every menu and dropdown at 900×600 and 1440×900, completely
+    // inside the window and not cut off. Sets up alice and bob unless they exist and removes what it
+    // added, appends three `S29 Menüs <run>` messages to alice's INBOX, stores and clears a recent
+    // search, and puts theme, language, window size and the column back.
+    "./tests/e2e/stage29-menus.e2e.mjs",
   ],
   exclude: [...(README_SHOTS ? [] : ["./tests/e2e/readme-shots.e2e.mjs"]), ...(PERF ? [] : ["./tests/e2e/perf.e2e.mjs"])],
   maxInstances: 1,
