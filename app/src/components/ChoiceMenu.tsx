@@ -1,6 +1,7 @@
 import { Check, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "./cx";
+import { FLOATING_LAYER, inBody, useFloating } from "./floating";
 import { Tooltip } from "./Tooltip";
 
 /** One choice of a menu: a radio item of its group, or a checkbox item. */
@@ -53,10 +54,11 @@ const ITEM_ROLES = '[role="menuitemradio"], [role="menuitemcheckbox"]';
 
 /**
  * A button that unfolds a menu of choices (WAI-ARIA menu button with `menuitemradio` and
- * `menuitemcheckbox` items in labelled groups), inline like `OverflowMenu` (the CSP rules out
- * popover libraries). Enter, Space or ↓ open it on the checked item (else the first), ↑ on the
- * last; arrows, Home and End move, Escape and Tab close it, a click outside too. A radio item
- * closes the menu and gives the focus back to the button; a checkbox item stays open.
+ * `menuitemcheckbox` items in labelled groups), like `OverflowMenu` (the CSP rules out popover
+ * libraries). Enter, Space or ↓ open it on the checked item (else the first), ↑ on the last;
+ * arrows, Home and End move, Escape and Tab close it, a click outside too. A radio item closes the
+ * menu and gives the focus back to the button; a checkbox item stays open. Stage 29 (decision
+ * 0098): the menu lies over everything and stays inside the window (`useFloating`).
  */
 export function ChoiceMenu({
   label,
@@ -80,23 +82,22 @@ export function ChoiceMenu({
   const menu = useRef<HTMLDivElement>(null);
   /** Where the focus goes once the menu has opened. */
   const focusOn = useRef<"checked" | "last" | null>(null);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [open]);
+  useFloating({
+    open,
+    anchor: wrapper,
+    floating: menu,
+    align,
+    onDismiss: () => {
+      setOpen(false);
+    },
+  });
 
   useEffect(() => {
     if (!open || !focusOn.current) return;
     const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>(ITEM_ROLES) ?? [])];
     const target = focusOn.current === "last" ? items.at(-1) : (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0]);
-    target?.focus();
+    // Placed already; nothing around the button may scroll to it (the toolbar's segment did).
+    target?.focus({ preventScroll: true });
     focusOn.current = null;
   }, [open]);
 
@@ -120,7 +121,7 @@ export function ChoiceMenu({
     const move = (next: number) => {
       event.preventDefault();
       event.stopPropagation();
-      items[(next + items.length) % items.length]?.focus();
+      items[(next + items.length) % items.length]?.focus({ preventScroll: true });
     };
     switch (event.key) {
       case "ArrowDown":
@@ -141,7 +142,8 @@ export function ChoiceMenu({
         close();
         break;
       case "Tab":
-        setOpen(false);
+        // The browser goes on from the button, as if the menu stood right after it.
+        close();
         break;
       default:
     }
@@ -182,7 +184,7 @@ export function ChoiceMenu({
           {text !== undefined && <span className="max-w-(--ui-row-account-width) truncate">{text}</span>}
         </button>
       </Tooltip>
-      {open && (
+      {open && inBody(
         <div
           ref={menu}
           id={menuId}
@@ -190,9 +192,9 @@ export function ChoiceMenu({
           aria-label={label}
           onKeyDown={onMenuKeyDown}
           className={cx(
-            "absolute top-full z-30 mt-1 flex min-w-(--ui-reading-menu-width) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
+            FLOATING_LAYER,
+            "flex min-w-(--ui-reading-menu-width) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
             tall ? "max-h-[calc(100vh-var(--ui-space-12)*2)]" : "max-h-(--ui-picker-list-height)",
-            align === "end" ? "end-0" : "start-0",
           )}
           data-testid={rest["data-testid"] && `${rest["data-testid"]}-menu`}
         >

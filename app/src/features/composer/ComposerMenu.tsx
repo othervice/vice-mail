@@ -1,8 +1,8 @@
 import { Check, type LucideIcon } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { Tooltip } from "../../components/Tooltip";
-import { useMenuPlacement } from "../actions/useMenuPlacement";
 
 /** One entry of a composer menu: a command, one choice of a group, or an option that is on or off. */
 export type MenuEntry =
@@ -77,12 +77,15 @@ const ITEMS = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbo
  * Stage 23 (decision 0086): the composer's menus (identity, paragraph style, more formatting,
  * "Send later", the reminder and "…"). A WAI-ARIA menu button like `OverflowMenu` and
  * `ChoiceMenu`, but with commands, choices and on/off options in one menu, and with a button the
- * composer draws itself (a chip, an icon, the arrow of the send button). Inline, not a popover
- * library (CSP). Enter, Space or ↓ open it on the checked choice (else the first entry), ↑ on the
- * last; arrows, Home and End move, Escape closes it and gives the focus back to the button (it
- * never reaches the composer, which would close), Tab closes it, a click outside too. A command
- * and a choice close the menu; an option stays open for the next one. It opens above its button
- * when there is no room below (`useMenuPlacement`): the menus at the foot of the composer do.
+ * composer draws itself (a chip, an icon, the arrow of the send button). Not a popover library
+ * (CSP). Enter, Space or ↓ open it on the checked choice (else the first entry), ↑ on the last;
+ * arrows, Home and End move, Escape closes it and gives the focus back to the button (it never
+ * reaches the composer, which would close), Tab closes it, a click outside too. A command and a
+ * choice close the menu; an option stays open for the next one. Stage 29 (decision 0098): the
+ * menu lies over everything in `document.body` and stays inside the window (`useFloating`): below
+ * its button, above it where there is no room below and more above (the menus at the foot of the
+ * composer), and it scrolls where neither side has room for all of it. It still counts as part of
+ * the composer (`containsAcrossLayers`).
  */
 export function ComposerMenu({
   label,
@@ -106,18 +109,15 @@ export function ComposerMenu({
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const focusOn = useRef<"checked" | "last" | null>(null);
-  useMenuPlacement(open, wrapper, menu);
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!wrapper.current?.contains(event.target as Node)) setOpenedAt(null);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [open]);
+  useFloating({
+    open,
+    anchor: wrapper,
+    floating: menu,
+    align,
+    onDismiss: () => {
+      setOpenedAt(null);
+    },
+  });
 
   // Placed already (a layout effect before this one); the focus moves before the next key.
   useLayoutEffect(() => {
@@ -180,7 +180,8 @@ export function ComposerMenu({
         close(true);
         break;
       case "Tab":
-        setOpenedAt(null);
+        // The browser goes on from the button, as if the menu stood right after it.
+        close(true);
         break;
       default:
     }
@@ -211,7 +212,7 @@ export function ComposerMenu({
           {children}
         </button>
       </Tooltip>
-      {open && (
+      {open && inBody(
         <div
           ref={menu}
           id={menuId}
@@ -220,9 +221,8 @@ export function ComposerMenu({
           aria-describedby={note ? noteId : undefined}
           onKeyDown={onMenuKeyDown}
           className={cx(
-            "absolute z-30 flex max-h-[calc(100vh-var(--ui-space-12)*2)] w-max max-w-[min(var(--ui-composer-menu-max-width),calc(100vw-var(--ui-space-4)))] min-w-(--ui-reading-menu-width) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
-            "top-full mt-1 data-[side=above]:top-auto data-[side=above]:bottom-full data-[side=above]:mt-0 data-[side=above]:mb-1",
-            align === "end" ? "end-0" : "start-0",
+            FLOATING_LAYER,
+            "flex max-h-[calc(100vh-var(--ui-space-12)*2)] w-max max-w-[min(var(--ui-composer-menu-max-width),calc(100vw-var(--ui-space-4)))] min-w-(--ui-reading-menu-width) flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
           )}
           data-testid={rest["data-testid"] && `${rest["data-testid"]}-menu`}
         >

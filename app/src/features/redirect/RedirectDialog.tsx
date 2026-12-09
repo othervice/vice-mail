@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { containsAcrossLayers } from "../../components/floating";
 import {
   MAX_REDIRECT_RECIPIENTS,
   redirectIpc,
@@ -62,11 +63,12 @@ function RedirectDialog({ target }: { target: RedirectTarget }) {
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
     panelRef.current?.querySelector<HTMLElement>('[data-testid="redirect-to"] input')?.focus();
+    // The suggestions under its address fields lie in the body (stage 29), but belong to it.
     const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !panelRef.current?.contains(event.target)) close();
+      if (event.target instanceof Node && !containsAcrossLayers(panelRef.current, event.target)) close();
     };
     const onDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || (event.target instanceof Node && panelRef.current?.contains(event.target))) return;
+      if (event.key !== "Escape" || (event.target instanceof Node && containsAcrossLayers(panelRef.current, event.target))) return;
       event.preventDefault();
       event.stopPropagation();
       close();

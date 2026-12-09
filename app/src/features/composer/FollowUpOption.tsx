@@ -3,6 +3,7 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { followUpPresets } from "../comfort/FollowUpPicker";
 import { useFollowUpTimes } from "../comfort/queries";
 import { formatSnoozeTime, parseLocalDateTime, snoozeTimeProblem, toLocalDateTimeValue, type SnoozeTimeProblem } from "../comfort/snooze";
@@ -24,7 +25,9 @@ interface FollowUpOptionProps {
  * time of one's own. Recorded once the server accepted the message; a reply in the conversation
  * ends it. Stage 23 (decision 0086): an icon in the composer's send row with the choices as a
  * menu; the icon shows in the accent while a reminder is set, and its name says when. "Pick a
- * date and time…" opens a small panel above the row (Escape closes it, not the composer).
+ * date and time…" opens a small panel at the icon (Escape closes it, not the composer). Stage 29
+ * (decision 0098): the panel lies over everything and stays inside the window (`useFloating`):
+ * above the row where there is no room below, as it is at the composer's foot.
  */
 export function FollowUpOption({ value, disabled, onChange, className, now = Date.now }: FollowUpOptionProps) {
   const { t, i18n } = useTranslation();
@@ -33,7 +36,9 @@ export function FollowUpOption({ value, disabled, onChange, className, now = Dat
   const panelId = useId();
   const times = useFollowUpTimes();
   const wrapper = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [customOpen, setCustomOpen] = useState(false);
+  useFloating({ open: customOpen, anchor: wrapper, floating: panel, gap: 8 });
   const [custom, setCustom] = useState("");
   const [problem, setProblem] = useState<SnoozeTimeProblem | null>(null);
   const presets = times.data ? followUpPresets(times.data) : [];
@@ -142,13 +147,17 @@ export function FollowUpOption({ value, disabled, onChange, className, now = Dat
         <MailClock aria-hidden className="size-(--ui-icon)" strokeWidth={1.75} />
         {value !== null && <span aria-hidden className="absolute end-1 top-1 size-2 rounded-full bg-accent-fill" />}
       </ComposerMenu>
-      {customOpen && (
+      {customOpen && inBody(
         <div
+          ref={panel}
           id={panelId}
           role="group"
           aria-labelledby={`${panelId}-label`}
           onKeyDown={onPanelKey}
-          className="absolute start-0 bottom-full z-30 mb-2 flex w-max max-w-[calc(100vw-var(--ui-space-4))] flex-col gap-2 rounded-card border border-border bg-surface-raised p-3 shadow-floating"
+          className={cx(
+            FLOATING_LAYER,
+            "flex w-max max-w-[calc(100vw-var(--ui-space-4))] flex-col gap-2 overflow-y-auto rounded-card border border-border bg-surface-raised p-3 shadow-floating",
+          )}
           data-testid="composer-follow-up-panel"
         >
           <label id={`${panelId}-label`} htmlFor={inputId} className="text-13 font-semibold text-primary">

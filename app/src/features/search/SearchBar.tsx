@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "../../components/cx";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { containsAcrossLayers } from "../../components/floating";
 import { splitHighlights } from "../../components/HighlightedText";
 import { IconButton } from "../../components/IconButton";
 import {
@@ -129,6 +130,8 @@ export function SearchBar({ scopes, scope, page, searched, platform, onClose, on
   const [saving, setSaving] = useState(false);
   const [savedFor, setSavedFor] = useState<{ name: string; query: string } | null>(null);
   const saveButton = useRef<HTMLDivElement>(null);
+  /** The field's box: its lists of contacts and recent searches stand under it. */
+  const fieldBox = useRef<HTMLDivElement>(null);
   const recents = recent.data ?? [];
   const showRecent = focused && !dismissed && query === "" && recents.length > 0;
   // Stage 22: contacts for the plain words of the query.
@@ -187,12 +190,14 @@ export function SearchBar({ scopes, scope, page, searched, platform, onClose, on
     >
       <div className="flex items-center gap-2">
         <div
+          ref={fieldBox}
           className="relative flex min-w-0 flex-1"
           onFocus={() => {
             setFocused(true);
           }}
           onBlur={(event) => {
-            if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+            // Its lists lie in the body (stage 29), but belong to the field.
+            if (event.relatedTarget instanceof Node && containsAcrossLayers(event.currentTarget, event.relatedTarget)) return;
             setFocused(false);
             setActive(-1);
           }}
@@ -282,7 +287,7 @@ export function SearchBar({ scopes, scope, page, searched, platform, onClose, on
           )}
         </div>
         {showContacts && (
-          <ContactSuggestions id={contactsId} contacts={contacts} active={activeIndex} optionId={optionId} onPick={pickContact} />
+          <ContactSuggestions id={contactsId} contacts={contacts} active={activeIndex} optionId={optionId} onPick={pickContact} anchor={fieldBox} />
         )}
         {showRecent && (
           <RecentSearches
@@ -296,6 +301,7 @@ export function SearchBar({ scopes, scope, page, searched, platform, onClose, on
               inputRef.current?.focus();
             }}
             clearing={clearRecent.isPending}
+            anchor={fieldBox}
           />
         )}
         </div>

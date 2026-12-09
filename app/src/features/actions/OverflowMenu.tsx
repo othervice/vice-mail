@@ -1,8 +1,8 @@
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { cx } from "../../components/cx";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { Tooltip } from "../../components/Tooltip";
-import { useMenuPlacement } from "./useMenuPlacement";
 
 export interface OverflowItem {
   id: string;
@@ -53,12 +53,13 @@ interface OverflowMenuProps {
 }
 
 /**
- * A "…" button that unfolds a menu below it (WAI-ARIA menu button). Inline, not a Radix popover:
- * the CSP rules those out (see InboxScopeSwitcher). Enter, Space or Arrow Down open it on the first
- * item, Arrow Up on the last; arrows, Home and End move, Escape and Tab close it, a click outside
- * too. Choosing an item closes the menu and gives the focus back to the button first. Stage 21: it
- * stays inside what can be seen (`useMenuPlacement`): above the button when there is no room
- * below, moved back in at the sides.
+ * A "…" button that unfolds a menu below it (WAI-ARIA menu button). Not a Radix popover: the CSP
+ * rules those out (see InboxScopeSwitcher). Enter, Space or Arrow Down open it on the first item,
+ * Arrow Up on the last; arrows, Home and End move, Escape and Tab close it, a click outside too.
+ * Choosing an item closes the menu and gives the focus back to the button first. Stage 29
+ * (decision 0098): the menu lies over everything in `document.body` and stays inside the window
+ * (`useFloating`): below the button, above it where there is no room below and more above, moved
+ * back in at the sides, and it scrolls where neither side has room for all of it.
  */
 export function OverflowMenu({
   label,
@@ -79,19 +80,18 @@ export function OverflowMenu({
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [focusOn, setFocusOn] = useState<"first" | "last" | null>(null);
-  useMenuPlacement(open, wrapper, menu);
+  useFloating({
+    open,
+    anchor: wrapper,
+    floating: menu,
+    align,
+    // The column's width, for the menus of its rows (set on the column, not on the body).
+    inherit: narrow ? ["--ui-sidebar-width"] : undefined,
+    onDismiss: () => {
+      setOpen(false);
+    },
+  });
   const hintIds = useId();
-
-  useEffect(() => {
-    if (!open) return undefined;
-    const onPointerDown = (event: PointerEvent) => {
-      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, [open]);
 
   useEffect(() => {
     if (!open || !focusOn) return;
@@ -145,7 +145,8 @@ export function OverflowMenu({
         close(true);
         break;
       case "Tab":
-        setOpen(false);
+        // The browser goes on from the button (or the row), as if the menu stood right after it.
+        close(true);
         break;
       default:
     }
@@ -183,7 +184,7 @@ export function OverflowMenu({
           <MoreHorizontal aria-hidden className={small || look ? "size-(--ui-icon-small)" : "size-(--ui-icon)"} strokeWidth={1.75} />
         </button>
       </Tooltip>
-      {open && (
+      {open && inBody(
         <div
           ref={menu}
           id={menuId}
@@ -191,16 +192,14 @@ export function OverflowMenu({
           aria-label={label}
           onKeyDown={onMenuKeyDown}
           className={cx(
-            "absolute z-30 flex flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
-            // Below the button; above it when `useMenuPlacement` finds no room below.
-            "top-full mt-1 data-[side=above]:top-auto data-[side=above]:bottom-full data-[side=above]:mt-0 data-[side=above]:mb-1",
+            FLOATING_LAYER,
+            "flex flex-col overflow-y-auto rounded-card border border-border bg-surface-raised p-1 shadow-floating",
             narrow
               ? // The column sets --ui-sidebar-width on itself: the menu never gets wider than its rows.
                 // Wrapped names make it higher: all of it shows where there is room (else the
                 // placement gives it the room there is, and it rolls).
                 "max-h-[calc(100vh-var(--ui-space-8))] w-[min(var(--ui-sidebar-menu-width),calc(var(--ui-sidebar-width)-var(--ui-space-4)))]"
               : "max-h-(--ui-picker-list-height) max-w-[calc(100vw-var(--ui-space-4))] min-w-(--ui-reading-menu-width)",
-            align === "end" ? "end-0" : "start-0",
           )}
           data-testid="overflow-menu"
         >

@@ -1,8 +1,10 @@
 import { FileDown, Printer } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/Button";
+import { cx } from "../../components/cx";
 import { ErrorNotice } from "../../components/ErrorNotice";
+import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { IconButton } from "../../components/IconButton";
 import type { MessageId } from "../../services/ipc";
 import { useAppInfo } from "../app-info/queries";
@@ -32,7 +34,8 @@ interface MessageToolsProps {
  * message where the user picks in the system's dialog; "Print" opens the system's print dialog
  * (which also saves a PDF) while the print styles show only the cleaned message. Cmd/Ctrl+P
  * prints the message too, instead of the whole window, while a message is open. The reading pane
- * keys it by message, so a result never stays with the next message.
+ * keys it by message, so a result never stays with the next message. The result shows as a small
+ * notice under the buttons, over everything and inside the window (stage 29, `useFloating`).
  */
 export function MessageTools({ messageId, beforePrint, shown = false, small = false }: MessageToolsProps) {
   const { t } = useTranslation();
@@ -68,9 +71,12 @@ export function MessageTools({ messageId, beforePrint, shown = false, small = fa
     print.reset();
   };
   const error = exportMessage.isError ? { context: t("extras.tools.exportFailed"), error: exportMessage.error } : print.isError ? { context: t("extras.tools.printFailed"), error: print.error } : null;
+  const group = useRef<HTMLDivElement>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  useFloating({ open: savedPath !== null || error !== null, anchor: group, floating: notice, align: "end", gap: 8 });
 
   return (
-    <div role="group" aria-label={t("extras.tools.label")} className="relative flex items-center gap-1" data-testid="message-tools">
+    <div ref={group} role="group" aria-label={t("extras.tools.label")} className="relative flex items-center gap-1" data-testid="message-tools">
       <IconButton
         icon={FileDown}
         small={small}
@@ -89,8 +95,11 @@ export function MessageTools({ messageId, beforePrint, shown = false, small = fa
           print.mutate();
         }}
       />
-      {(savedPath || error) && (
-        <div className="absolute end-0 top-full z-20 mt-2 flex w-(--ui-notice-width) max-w-(--ui-notice-width) flex-col gap-2 rounded-card bg-surface-raised shadow-floating">
+      {(savedPath || error) && inBody(
+        <div
+          ref={notice}
+          className={cx(FLOATING_LAYER, "flex w-(--ui-notice-width) max-w-(--ui-notice-width) flex-col gap-2 overflow-y-auto rounded-card bg-surface-raised shadow-floating")}
+        >
           {savedPath && (
             <div role="status" className="flex items-start gap-3 rounded-card border border-border px-4 py-3" data-testid="export-saved">
               <p className="min-w-0 flex-1 text-13 break-all text-primary select-text">{t("extras.tools.exported", { path: savedPath })}</p>

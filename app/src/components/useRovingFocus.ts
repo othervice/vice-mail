@@ -1,4 +1,5 @@
 import { useCallback, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { containsAcrossLayers } from "./floating";
 
 interface RovingFocusOptions {
   /** The entries in their order. */
@@ -39,7 +40,7 @@ export function useRovingFocus({ keys, activeKey, orientation = "vertical" }: Ro
   };
 
   const onBlur = (event: FocusEvent<HTMLElement>) => {
-    if (!(event.relatedTarget instanceof Node && group.current?.contains(event.relatedTarget))) setFocusKey(null);
+    if (!(event.relatedTarget instanceof Node && containsAcrossLayers(group.current, event.relatedTarget))) setFocusKey(null);
   };
 
   const ref = useCallback((node: HTMLElement | null) => {

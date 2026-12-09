@@ -137,7 +137,7 @@ describe("stage 20, remind me if no reply", () => {
       const menu = await openComposerMenu(user, "composer-follow-up");
       expect(menuEntry(menu, /^In 3 days/)).toBeTruthy();
     });
-    await user.click(menuEntry(within(composer).getByTestId("composer-follow-up-menu"), /^In 3 days/));
+    await user.click(menuEntry(screen.getByTestId("composer-follow-up-menu"), /^In 3 days/));
     await waitFor(() => {
       expect(core.callsOf("set_draft_send_options").at(-1)?.["options"]).toMatchObject({ followUpAt: FOLLOW_UP_TIMES.inThreeDays });
     });
@@ -145,20 +145,20 @@ describe("stage 20, remind me if no reply", () => {
     expect(button.hasAttribute("data-active")).toBe(true);
     expect(button.getAttribute("aria-label")).toMatch(/^Remind me if no reply: /);
     expect(menuEntry(await openComposerMenu(user, "composer-follow-up"), /^In 3 days/).getAttribute("aria-checked")).toBe("true");
-    await user.click(menuEntry(within(composer).getByTestId("composer-follow-up-menu"), "Don't remind"));
+    await user.click(menuEntry(screen.getByTestId("composer-follow-up-menu"), "Don't remind"));
     await waitFor(() => {
       expect(core.callsOf("set_draft_send_options").at(-1)?.["options"]).toMatchObject({ followUpAt: null });
     });
     // A time of one's own, in a small panel above the row; Escape there closes only the panel.
     await user.click(menuEntry(await openComposerMenu(user, "composer-follow-up"), "Pick a date and time…"));
-    const custom = within(composer).getByTestId("composer-follow-up-custom");
+    const custom = screen.getByTestId("composer-follow-up-custom");
     expect(document.activeElement).toBe(custom);
     await user.keyboard("{Escape}");
-    expect(within(composer).queryByTestId("composer-follow-up-panel")).toBeNull();
+    expect(screen.queryByTestId("composer-follow-up-panel")).toBeNull();
     expect(screen.getByTestId("composer")).toBeTruthy();
     await user.click(menuEntry(await openComposerMenu(user, "composer-follow-up"), "Pick a date and time…"));
-    await user.type(within(composer).getByTestId("composer-follow-up-custom"), "2030-01-02T09:30");
-    await user.click(within(composer).getByTestId("composer-follow-up-set"));
+    await user.type(screen.getByTestId("composer-follow-up-custom"), "2030-01-02T09:30");
+    await user.click(screen.getByTestId("composer-follow-up-set"));
     await waitFor(() => {
       expect(core.callsOf("set_draft_send_options").at(-1)?.["options"]).toMatchObject({ followUpAt: new Date(2030, 0, 2, 9, 30).getTime() });
     });

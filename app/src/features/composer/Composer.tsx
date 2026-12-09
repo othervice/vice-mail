@@ -20,6 +20,7 @@ import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { cx } from "../../components/cx";
 import { ErrorNotice } from "../../components/ErrorNotice";
 import { folderError, useWindowFileDrop } from "../../components/fileDrop";
+import { containsAcrossLayers, FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { Notice } from "../../components/Notice";
 import { Tooltip } from "../../components/Tooltip";
 import {
@@ -455,7 +456,8 @@ function ComposerFrame({ seq, title, heading, onClose, status, actions, children
       }}
       onKeyDown={(event) => {
         // Keys of a dialog this composer opened arrive through the portal; they are the dialog's.
-        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
+        // Its menus are its own (stage 29: they lie in the body too).
+        if (!(event.target instanceof Node) || !containsAcrossLayers(event.currentTarget, event.target)) return;
         onKeyDown?.(event);
         if (!event.defaultPrevented && event.key === "Escape") {
           event.preventDefault();
@@ -648,6 +650,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const [quoteShown, setQuoteShown] = useState(false);
   const [formatBarSlot, setFormatBarSlot] = useState<HTMLDivElement | null>(null);
   const sendArrow = useRef<HTMLDivElement>(null);
+  const templateAnchor = useRef<HTMLDivElement>(null);
 
   // Latest fields for saves that run after a render (debounce, unmount); `dirty` since the last save.
   const latest = useRef(fields);
@@ -1897,7 +1900,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
               </button>
             </Tooltip>
           )}
-          <div className="relative flex">
+          <div ref={templateAnchor} className="relative flex">
             <Tooltip label={t("writing.templates.insert")} disabled={templateOpen}>
               <button
                 type="button"
@@ -1917,6 +1920,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
             {templateOpen && (
               <TemplateMenu
                 id={templateMenuId}
+                anchor={templateAnchor}
                 templates={templates}
                 onChoose={(templateId) => {
                   void insertTemplate(templateId);
@@ -2024,6 +2028,8 @@ function IdentityChip({ identity, color }: { identity: string; color: AccountCol
 
 interface TemplateMenuProps {
   id: string;
+  /** The template button's wrapper: the panel stands at it; a press on it is not outside. */
+  anchor: RefObject<HTMLDivElement | null>;
   templates: ReturnType<typeof useTemplates>;
   onChoose: (templateId: TemplateId) => void;
   onClose: () => void;
@@ -2031,30 +2037,17 @@ interface TemplateMenuProps {
 
 /**
  * The composer's template list. Stage 23 (decision 0086): a panel above the template icon of the
- * send row (inline, no popover library: CSP); Escape or a press outside close it.
+ * send row (no popover library: CSP); Escape or a press outside close it (the template button
+ * toggles it itself). Stage 29 (decision 0098): it lies over everything and stays inside the
+ * window (`useFloating`).
  */
-function TemplateMenu({ id, templates, onChoose, onClose }: TemplateMenuProps) {
+function TemplateMenu({ id, anchor, templates, onChoose, onClose }: TemplateMenuProps) {
   const { t } = useTranslation();
   const showSettings = useUiStore((state) => state.showSettings);
   const list = templates.data ?? [];
   const panel = useRef<HTMLDivElement>(null);
-  const close = useRef(onClose);
-  useEffect(() => {
-    close.current = onClose;
-  });
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      const target = event.target instanceof Node ? event.target : null;
-      // The template button toggles the panel itself.
-      if (target && (panel.current?.contains(target) || panel.current?.parentElement?.contains(target))) return;
-      close.current();
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-    };
-  }, []);
-  return (
+  useFloating({ open: true, anchor, floating: panel, gap: 8, onDismiss: onClose });
+  return inBody(
     <div
       ref={panel}
       id={id}
@@ -2067,7 +2060,10 @@ function TemplateMenu({ id, templates, onChoose, onClose }: TemplateMenuProps) {
           onClose();
         }
       }}
-      className="absolute start-0 bottom-full z-30 mb-2 flex max-h-(--ui-picker-list-height) w-(--ui-picker-width) max-w-[calc(100vw-var(--ui-space-4))] flex-col gap-1 overflow-y-auto rounded-card border border-border bg-surface-raised p-2 shadow-floating"
+      className={cx(
+        FLOATING_LAYER,
+        "flex max-h-(--ui-picker-list-height) w-(--ui-picker-width) max-w-[calc(100vw-var(--ui-space-4))] flex-col gap-1 overflow-y-auto rounded-card border border-border bg-surface-raised p-2 shadow-floating",
+      )}
       data-testid="composer-template-menu"
     >
       {templates.isError ? (

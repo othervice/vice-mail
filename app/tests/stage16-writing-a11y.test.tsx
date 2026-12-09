@@ -143,20 +143,22 @@ describe("stage 16 writing, focus ring", () => {
     await screen.findByRole("menuitem", { name: /Send and archive/ });
     // Stage 23 (decision 0086): the arrow of the send button and its menu (suggestions, a time of
     // one's own, "Send and archive").
-    const menu = await focusRingReport(screen.getByTestId("composer-send-later").parentElement ?? document.body);
+    const menu = await focusRingReport(screen.getByTestId("composer-send-later-menu"));
     expect(menu.findings).toEqual([]);
     expect(menu.checked).toBeGreaterThanOrEqual(5);
     await user.keyboard("{Escape}");
     // The send options in "…" (archive the original, read receipt, the signature, the format).
     await user.click(screen.getByTestId("composer-options"));
-    const options = await focusRingReport(screen.getByTestId("composer-options").parentElement ?? document.body);
-    expect(options.findings).toEqual([]);
-    expect(options.checked).toBeGreaterThanOrEqual(5);
+    // Stage 29 (decision 0098): the menu lies in the body, apart from its button.
+    const options = await focusRingReport(await screen.findByTestId("composer-options-menu"));
+    const optionsButton = await focusRingReport(screen.getByTestId("composer-options").parentElement ?? document.body);
+    expect([...options.findings, ...optionsButton.findings]).toEqual([]);
+    expect(options.checked + optionsButton.checked).toBeGreaterThanOrEqual(5);
     await user.keyboard("{Escape}");
     // Stage 20: and the reminder's choices (decision 0059).
     await user.click(screen.getByTestId("composer-follow-up"));
     await screen.findByTestId("composer-follow-up-menu");
-    const reminder = await focusRingReport(screen.getByTestId("composer-follow-up").parentElement ?? document.body);
+    const reminder = await focusRingReport(screen.getByTestId("composer-follow-up-menu"));
     expect(reminder.findings).toEqual([]);
     expect(reminder.checked).toBeGreaterThanOrEqual(3);
   });
