@@ -5,7 +5,8 @@
 **Anlass:** Test von 0.1.7 ab 06.12.2026. Wie bisher: erst alles sammeln, gebaut wird erst, wenn
 der Mensch sagt, dass die Liste vollständig ist („los“).
 
-**Stand:** Sammeln.
+**Stand:** In Arbeit seit 09.12.2026. Die Liste ist vollständig: „ne das reicht für 0.1.8, bauen
+und live stellen“ (09.12.). Die Vorschläge zu Punkt 1 und 2 gelten damit als entschieden.
 
 ## Rückmeldungen
 
@@ -17,7 +18,7 @@ der Mensch sagt, dass die Liste vollständig ist („los“).
   Identitäten des Kontos, in dem die Mail angefangen wurde. Hat jedes Konto eine Adresse, steht
   dort ein fester Chip ohne Menü. Eine neue Mail nimmt das gerade gewählte Konto. Weitere
   Adressen je Konto gibt es unter Einstellungen → Konten → Identitäten.
-- Vorschlag (Annahme, der Mensch kann korrigieren):
+- Entschieden (09.12., Vorschlag ohne Einwand übernommen; Entscheidung 0097):
   - „Von“ ist immer ein Dropdown, sobald es insgesamt mehr als eine Absenderadresse gibt. Es
     zeigt alle Adressen aller Konten, nach Konto gruppiert mit der Kontofarbe.
   - Wählt man eine Adresse eines anderen Kontos, wechselt der Entwurf das Konto: Er geht über
@@ -47,7 +48,7 @@ der Mensch sagt, dass die Liste vollständig ist („los“).
   - Die Auswahlmenüs (`components/ChoiceMenu.tsx`) gehen immer nach unten auf, ohne Prüfung, und
     können unten aus dem Fenster laufen. Zwei Wähler am Fuß des Composers (Signatur,
     Nachfassen) gehen immer nach oben auf.
-- Vorschlag: Alle Menüs nutzen eine gemeinsame Platzierung wie die Rechtsklick-Menüs. Sie liegen
+- Entschieden (09.12., Entscheidung 0098): Alle Menüs nutzen eine gemeinsame Platzierung wie die Rechtsklick-Menüs. Sie liegen
   über allem, rechnen am Fenster statt an den Spalten und gehen nach unten auf, nach oben nur,
   wenn dort mehr Platz ist. Sie bleiben immer im Fenster, ein langes Menü scrollt in sich. Ein
   Desktop-Test öffnet jedes Menü der App im kleinen (900 × 600) und im großen Fenster und prüft,
