@@ -7,9 +7,10 @@
 // - the accounts-and-folders column: the "…" of the first and the last account, of the last
 //   folder (the column rolled to its end, so the menu has to open above its row), of the views'
 //   label and of a view's row;
-// - the composer: "Von" (three addresses), the paragraph style and "Weitere Formatierung" of the
-//   format bar, the send options, "Erinnern" and its panel for a time of one's own, the "…" with
-//   the signature, the templates, the suggestions under "An";
+// - the composer: "Von" (alice's three addresses and bob's, grouped by account; 0097), the
+//   paragraph style and "Weitere Formatierung" of the format bar, the send options, "Erinnern" and
+//   its panel for a time of one's own, the "…" with the signature, the templates, the suggestions
+//   under "An";
 // - the search: the contacts while typing and the recent searches under the empty field;
 // - the settings: the hits of the settings search; the contacts view's export menu.
 // For each one the spec measures the box of the open menu: inside the window, and at its four
@@ -387,8 +388,10 @@ async function composerMenus(size, shots) {
     await jsClick('[data-testid="composer-identity"]');
     await $(menuOf("composer-identity")).waitForExist({ timeout: 5000 });
     const picked = await browser.execute(() => {
-      const items = [...document.querySelectorAll('[data-testid="composer-identity-menu"] [role="menuitemradio"]')];
-      const other = items.find((item) => item.getAttribute("aria-checked") !== "true");
+      const menu = document.querySelector('[data-testid="composer-identity-menu"]');
+      const items = [...(menu?.querySelectorAll('[role="menuitemradio"]') ?? [])];
+      // Stage 29, item 1 (0097): grouped by account; bob's address is there, but bob may not write.
+      const other = items.find((item) => item.getAttribute("aria-checked") !== "true" && item.getAttribute("aria-disabled") !== "true");
       if (!(other instanceof HTMLElement)) return null;
       other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, composed: true, pointerType: "mouse" }));
       const afterPress = {
@@ -396,7 +399,13 @@ async function composerMenus(size, shots) {
         menu: document.querySelector('[data-testid="composer-identity-menu"]') !== null,
       };
       other.click();
-      return { afterPress, label: other.textContent };
+      return {
+        afterPress,
+        label: other.textContent,
+        groups: menu ? menu.querySelectorAll('[role="group"]').length : 0,
+        entries: items.length,
+        disabled: items.filter((item) => item.getAttribute("aria-disabled") === "true").length,
+      };
     });
     await browser.pause(300);
     const after = await browser.execute(() => ({
@@ -407,6 +416,7 @@ async function composerMenus(size, shots) {
     }));
     report.steps[`fromPress${size.name}`] = { picked, after };
     assert.ok(picked, "no other address in Von");
+    assert.ok(picked.groups >= 2 && picked.disabled >= 1, `Von is not grouped by account: ${JSON.stringify(picked)}`);
     assert.deepEqual(picked.afterPress, { composer: true, menu: true }, "a press inside Von closed the menu or the composer");
     assert.equal(after.composer, true, "the composer closed");
     assert.equal(after.menu, false, "Von stayed open after the choice");
