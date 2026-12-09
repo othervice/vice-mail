@@ -41,6 +41,13 @@ export type MenuEntry =
 export interface MenuSection {
   id: string;
   label?: string | undefined;
+  /** Stage 29 (decision 0097): shown before the label (the account's colour in "From"). */
+  marker?: ReactNode;
+  /**
+   * Stage 29: a line under the label that describes the group, e.g. why its entries cannot be
+   * chosen; its disabled entries are described by it too.
+   */
+  note?: string | undefined;
   entries: readonly MenuEntry[];
 }
 
@@ -228,21 +235,32 @@ export function ComposerMenu({
         >
           {list.map((section, sectionIndex) => {
             const labelId = `${menuId}-${section.id}`;
+            const sectionNoteId = `${noteId}-${section.id}`;
             return (
               <div
                 key={section.id}
                 role="group"
                 aria-labelledby={section.label ? labelId : undefined}
+                aria-describedby={section.note ? sectionNoteId : undefined}
                 className={cx(sectionIndex > 0 && "mt-1 border-t border-border-subtle pt-1")}
+                data-testid={rest["data-testid"] && `${rest["data-testid"]}-group-${section.id}`}
               >
                 {section.label && (
-                  <div id={labelId} className="px-2 pt-1 pb-1 text-12 font-semibold text-tertiary">
-                    {section.label}
+                  <div id={labelId} className="flex items-center gap-2 px-2 pt-1 pb-1 text-12 font-semibold text-tertiary">
+                    {section.marker}
+                    <span className="min-w-0">{section.label}</span>
                   </div>
+                )}
+                {section.note && (
+                  <p id={sectionNoteId} className="px-2 pb-1 text-12 text-secondary" data-testid={rest["data-testid"] && `${rest["data-testid"]}-note-${section.id}`}>
+                    {section.note}
+                  </p>
                 )}
                 {section.entries.map((entry) => {
                   const hint = entry.kind !== "action" ? entry.hint : undefined;
-                  const hintId = hint ? `${hintIds}-${section.id}-${entry.id}` : undefined;
+                  const ownHintId = hint ? `${hintIds}-${section.id}-${entry.id}` : undefined;
+                  // A disabled entry says why: the group's note.
+                  const hintId = [ownHintId, entry.disabled && section.note ? sectionNoteId : undefined].filter(Boolean).join(" ") || undefined;
                   const Icon = entry.kind === "action" ? entry.icon : undefined;
                   return (
                     <button
@@ -276,7 +294,7 @@ export function ComposerMenu({
                       {hint ? (
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span>{entry.label}</span>
-                          <span id={hintId} className="text-12 text-secondary">
+                          <span id={ownHintId} className="text-12 text-secondary">
                             {hint}
                           </span>
                         </span>

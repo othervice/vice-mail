@@ -201,6 +201,8 @@ pub fn specta_builder<R: Runtime>() -> Builder<R> {
             commands::compose::get_send_settings,
             commands::compose::set_sent_copy_mode,
             commands::compose::list_compose_identities,
+            commands::compose::list_sender_addresses,
+            commands::compose::set_draft_sender,
             commands::compose::set_identity_signature,
             commands::compose::search_contacts,
             // Stage 16 (decision 0033): send options, read receipts.

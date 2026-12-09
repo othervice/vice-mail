@@ -98,6 +98,9 @@ export const aliceMessage = (folder, mark) => helper("alice-message", folder, ma
 /** Stage 21: how many of alice's messages in `folder` have `mark` in their subject. */
 export const folderCount = (folder, mark) => helper("folder-count", folder, mark);
 
+/** Stage 29: where alice's and bob's messages with `mark` in their subject lie: `{ alice: [{ folder, from, subject }], bob }`. */
+export const markedMessages = (mark) => helper("marked", mark);
+
 /** Stage 21: appends .eml files unchanged to bob's INBOX. */
 export const appendToBob = (files) => helper("append-bob", ...files);
 

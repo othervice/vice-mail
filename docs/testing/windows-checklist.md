@@ -805,6 +805,23 @@ Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue M
   erscheint beim Empfänger ohne „externe Inhalte laden“.
 - **Ergebnis:**
 
+**30.1 Absender über alle Konten (Stufe 29, 0097)**
+- **Vorbereitung:** Zwei Testkonten, beide mit „Änderungen erlauben“; ein drittes Konto, das nur
+  liest, falls vorhanden.
+- **Tun:** Im ersten Konto „Neue Nachricht“, Empfänger und Betreff eintragen, kurz warten. Auf den
+  Chip „Von“ klicken; das Menü auch mit der Tastatur öffnen (Tab bis „Von“, Pfeil nach unten) und
+  mit Narrator (Strg+Win+Eingabe) durchgehen. Die Adresse des zweiten Kontos wählen, weiterschreiben
+  und senden. Danach in Outlook oder im Webmail beider Konten nachsehen. Dasselbe mit einer Antwort
+  in einem eigenen Composer-Fenster. Hell und dunkel, Skalierung 100 % und 150 %.
+- **Erwartet:** Das Menü zeigt je Konto eine Gruppe mit Namen und Farbquadrat, scharf und nicht
+  abgeschnitten, ganz im Fenster. Das nur lesende Konto ist ausgegraut, darunter der Hinweis auf
+  Einstellungen → Konten; Narrator liest bei seiner Adresse „nicht verfügbar“ und den Hinweis.
+  Nach der Wahl zeigt der Chip die neue Adresse in der Farbe des zweiten Kontos, die Signatur ist
+  dessen Standard. Die Mail kommt vom zweiten Konto, ihre Kopie liegt in dessen Gesendet-Ordner;
+  in den Entwürfen beider Konten bleibt nichts zurück. Bei der Antwort ist die beantwortete Mail im
+  ersten Konto als beantwortet markiert.
+- **Ergebnis:**
+
 **30.2 Menüs bleiben im Fenster (Stufe 29, 0098)**
 - **Tun:** Fenster auf etwa 900 × 600 verkleinern (und einmal mit Skalierung 150 %). Mit zwei
   Konten im Posteingang oben „Alle Posteingänge ▾“ öffnen, dann das Ansichtsmenü,

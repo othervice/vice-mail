@@ -125,6 +125,7 @@ impl<C: Connector> Compose<C> {
                 .map(|message_id_header| OriginalRef {
                     message_id_header,
                     forwarded: true,
+                    account: None,
                 }),
             phase: SendPhase::Submit,
             checks: 0,

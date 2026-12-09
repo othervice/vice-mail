@@ -31,6 +31,7 @@ import {
   snippetsIpc,
   toCoreError,
   type AccountColor,
+  type AccountId,
   type Address,
   type ComposeIdentity,
   type CoreError,
@@ -63,7 +64,7 @@ import { formatSize, htmlToText, invalidAddressIn, textToHtml } from "./addresse
 import { ComposerAttachments } from "./ComposerAttachments";
 import { barEnters, cardEnters, cardLeaves, cardMounted, composerCard } from "./cardMotion";
 import { MailtoNotices } from "../extras/MailtoNotices";
-import { useComposeIdentities, useDraftDeleted } from "./queries";
+import { useDraftDeleted, useSenderAddresses } from "./queries";
 import { RecipientField } from "./RecipientField";
 // Stage 19 (decision 0056): a group with many members suggests Bcc.
 import { MANY_RECIPIENTS } from "../../services/ipc";
@@ -591,7 +592,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const report = useComposerStore((state) => state.report);
   const showAccountsPage = useUiStore((state) => state.showAccountsPage);
   const platform = shortcutPlatform(useAppInfo().data?.platform);
-  const identities = useComposeIdentities(initial.accountId);
+  // Stage 29 (decision 0097): "From" offers the addresses of every account.
+  const senders = useSenderAddresses();
   const [draft, setDraft] = useState(initial);
   // Stage 27 (decision 0095): deleted from a list while open; writing on saves it anew.
   const deleted = useDraftDeleted(initial.id, initial.deleted);
@@ -604,6 +606,9 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const [saveState, setSaveState] = useState<SaveState>("idle");
   const [saveError, setSaveError] = useState<CoreError | null>(null);
   const [sendError, setSendError] = useState<CoreError | null>(null);
+  // Stage 29: the draft moving to another account (an address of it chosen in "From").
+  const [moving, setMoving] = useState(false);
+  const [senderError, setSenderError] = useState<{ error: CoreError; accountId: AccountId } | null>(null);
   const [actionError, setActionError] = useState<{ context: ActionErrorContext; error: CoreError } | null>(null);
   const [sending, setSending] = useState(false);
   const [attaching, setAttaching] = useState(false);
@@ -658,6 +663,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const timer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const finished = useRef(false);
+  /** Stage 29: the draft's account; only a move of the draft changes it. */
+  const draftAccount = useRef(initial.accountId);
   const draftId = initial.id;
   const frozen = draft.state === "sending";
 
@@ -1057,6 +1064,62 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     }
   };
 
+  /**
+   * Stage 29 (decision 0097): another sender address. One of the draft's account is a field like
+   * any other; one of another account moves the draft there (the core takes it out of the old
+   * account's Drafts folder and saves it in the new one's). The move runs in the queue of saves:
+   * what was typed before goes to the old account first, what is typed meanwhile is saved with the
+   * new address once the draft has moved. The signature follows the address unless one was chosen.
+   */
+  const chooseSender = (target: ComposeIdentity) => {
+    setSenderError(null);
+    if (target.id === latest.current.identityId) return;
+    if (target.accountId === draftAccount.current) {
+      change({ identityId: target.id });
+      saveNow();
+      return;
+    }
+    window.clearTimeout(timer.current);
+    setMoving(true);
+    const run = queue.current.then(async () => {
+      setSaveState("saving");
+      try {
+        if (dirty.current) {
+          dirty.current = false;
+          try {
+            setDraft(await composeIpc.saveDraft(draftId, latest.current));
+          } catch (e) {
+            // Not saved: the next save tries again (in the old account).
+            dirty.current = true;
+            throw e;
+          }
+        }
+        const moved = await composeIpc.setDraftSender(draftId, target.id);
+        draftAccount.current = moved.accountId;
+        latest.current = { ...latest.current, identityId: moved.identityId };
+        setFields((current) => ({ ...current, identityId: moved.identityId }));
+        setDraft(moved);
+        setSaveState("saved");
+        setSaveError(null);
+        // The new account's server may take messages of another size.
+        checkSize();
+      } catch (e) {
+        setSaveState("idle");
+        setSenderError({ error: toCoreError(e), accountId: target.accountId });
+      } finally {
+        setMoving(false);
+        // Typed while it moved: saved now, with the new address.
+        if (dirty.current) {
+          window.clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => {
+            void flush().catch(() => undefined);
+          }, DRAFT_SAVE_DELAY_MS);
+        }
+      }
+    });
+    queue.current = run.catch(() => undefined);
+  };
+
   const switchFormat = (format: DraftUpdate["format"]) => {
     if (format === fields.format) return;
     if (format === "text") change({ format, bodyText: htmlToText(latest.current.bodyHtml) });
@@ -1074,29 +1137,44 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     }
   };
 
-  const identityList = identities.data ?? [];
+  // Stage 29 (decision 0097): the addresses of every account, grouped by account in the sidebar's
+  // order (the account's name and colour above its addresses, the default first). A read-only
+  // account's addresses are shown but cannot take the draft; its group says where writing is
+  // allowed. The draft's own account is never refused: its addresses are fields of the draft.
+  const senderAccounts = senders.data ?? [];
+  const ownAccount = senderAccounts.find((a) => a.accountId === draft.accountId);
+  const identityList = senderAccounts.flatMap((a) => a.identities);
+  const ownIdentities = ownAccount?.identities ?? [];
   const identity =
-    identityList.find((i) => i.id === fields.identityId) ?? identityList.find((i) => i.isDefault) ?? identityList[0] ?? null;
+    identityList.find((i) => i.id === fields.identityId) ?? ownIdentities.find((i) => i.isDefault) ?? ownIdentities[0] ?? null;
   const identityText = (i: ComposeIdentity) => (i.name ? t("composer.identityChip", { name: i.name, email: i.email }) : i.email);
   const account = (accounts.data ?? []).find((a) => a.id === draft.accountId);
-  const identitySections: MenuSection[] = [
-    {
-      id: "identities",
-      entries: identityList.map(
-        (i): MenuEntry => ({
-          kind: "radio",
-          id: String(i.id),
-          label: identityText(i),
-          checked: i.id === identity?.id,
-          onSelect: () => {
-            change({ identityId: i.id });
-            saveNow();
-          },
-          "data-testid": `composer-identity-${String(i.id)}`,
-        }),
-      ),
-    },
-  ];
+  const accountColor = ownAccount?.color ?? account?.color;
+  const identitySections: MenuSection[] = senderAccounts
+    .filter((group) => group.identities.length > 0)
+    .map((group) => {
+      const own = group.accountId === draft.accountId;
+      const refused = !group.writesEnabled && !own;
+      return {
+        id: group.accountId,
+        label: group.name,
+        marker: <AccountSwatch color={group.color} />,
+        note: group.writesEnabled ? undefined : t("composer.sender.readOnly"),
+        entries: group.identities.map(
+          (i): MenuEntry => ({
+            kind: "radio",
+            id: String(i.id),
+            label: identityText(i),
+            checked: i.id === identity?.id,
+            disabled: refused || undefined,
+            onSelect: () => {
+              chooseSender(i);
+            },
+            "data-testid": `composer-identity-${String(i.id)}`,
+          }),
+        ),
+      };
+    });
   const kind = draft.kind;
   // Stage 10: the signature pool; the draft takes its kind's default unless the user chose one.
   const pool = signatures.data ?? [];
@@ -1586,7 +1664,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
             </Notice>
           </div>
         )}
-        {/* Stage 23 (decision 0086): "From" as a chip with the account's colour and a menu. */}
+        {/* Stage 23 (decision 0086): "From" as a chip with the account's colour and a menu; stage 29
+            (decision 0097): the menu lists every account's addresses once there is more than one. */}
         {identity && (
           <div className="flex items-center gap-2 border-b border-border-subtle px-6 py-1" data-testid="composer-from">
             <span className="flex h-8 w-12 shrink-0 items-center text-12 text-tertiary">
@@ -1597,29 +1676,52 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
                 label={t("composer.from")}
                 name={t("composer.identityMenu", { identity: identityText(identity) })}
                 tooltip={false}
-                disabled={frozen}
+                disabled={frozen || moving}
                 sections={identitySections}
                 className={(open) => cx(CHIP_BUTTON, open && OPEN)}
                 data-testid="composer-identity"
               >
-                <IdentityChip identity={identityText(identity)} color={account?.color} />
+                <IdentityChip identity={identityText(identity)} color={accountColor} />
                 <ChevronDown aria-hidden className="size-(--ui-icon-small) shrink-0 text-secondary" strokeWidth={1.75} />
               </ComposerMenu>
             ) : (
               <p className="flex h-6 min-w-0 items-center gap-2 rounded-full bg-badge px-3 text-13 text-primary" data-testid="composer-identity-single">
-                <IdentityChip identity={identityText(identity)} color={account?.color} />
+                <IdentityChip identity={identityText(identity)} color={accountColor} />
               </p>
             )}
           </div>
         )}
+        {/* Stage 29: the draft could not move to the address's account; it stays where it was. */}
+        {senderError && (
+          <div className="border-b border-border-subtle px-6 py-2">
+            <ErrorNotice
+              context={t("composer.sender.moveFailed")}
+              error={senderError.error}
+              actions={
+                senderError.error.code === "read_only" ? (
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      showAccountsPage({ kind: "account", accountId: senderError.accountId });
+                    }}
+                    data-testid="composer-sender-allow"
+                  >
+                    {t("actions.readOnly.open")}
+                  </Button>
+                ) : undefined
+              }
+              data-testid="composer-sender-error"
+            />
+          </div>
+        )}
         {/* Stage 8: without the identities there is no From line; say why, at its place. */}
-        {identities.isError && (
+        {senders.isError && (
           <div className="border-b border-border-subtle px-6 py-2">
             <ErrorNotice
               context={t("presentation.composer.identitiesFailed")}
-              error={identities.error}
+              error={senders.error}
               onRetry={() => {
-                void identities.refetch();
+                void senders.refetch();
               }}
               data-testid="composer-identity-error"
             />
@@ -2020,9 +2122,21 @@ const FIELD_LINK = "flex h-8 items-center rounded-control px-1 text-12 text-acce
 function IdentityChip({ identity, color }: { identity: string; color: AccountColor | undefined }) {
   return (
     <>
-      {color !== undefined && <span aria-hidden className={cx("size-(--ui-dot) shrink-0 rounded-(--ui-composer-swatch-radius)", accountFill(color))} data-testid="composer-identity-color" />}
+      {color !== undefined && <AccountSwatch color={color} data-testid="composer-identity-color" />}
       <span className="min-w-0 truncate">{identity}</span>
     </>
+  );
+}
+
+/** The account's colour as a small square (the "From" chip, the account groups of its menu). */
+function AccountSwatch({ color, ...rest }: { color: AccountColor; "data-testid"?: string }) {
+  return (
+    <span
+      aria-hidden
+      className={cx("size-(--ui-dot) shrink-0 rounded-(--ui-composer-swatch-radius)", accountFill(color))}
+      data-color={color}
+      data-testid={rest["data-testid"] ?? "composer-account-color"}
+    />
   );
 }
 

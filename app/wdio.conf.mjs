@@ -171,6 +171,10 @@ export const config = {
     // with its preview, in the composer and in the sent copy. Sets up and removes alice itself,
     // deletes the signature again and sends one `S28 signature <run>` message to alice.
     "./tests/e2e/stage28-html-signature.e2e.mjs",
+    // Stage 29, item 1 (decision 0097): "Von" lists the addresses of every account; a draft moves
+    // from alice's account to bob's and is sent from there. Sets up and removes alice and bob, sends
+    // one `S29 sender <run>` message to alice, puts theme, compose settings and window size back.
+    "./tests/e2e/stage29-sender.e2e.mjs",
     // Stage 29, item 2 (decision 0098): every menu and dropdown at 900×600 and 1440×900, completely
     // inside the window and not cut off. Sets up alice and bob unless they exist and removes what it
     // added, appends three `S29 Menüs <run>` messages to alice's INBOX, stores and clears a recent

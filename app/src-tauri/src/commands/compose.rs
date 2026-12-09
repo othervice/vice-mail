@@ -10,8 +10,8 @@ use mail_engine::AppCore;
 use mail_model::{
     AccountId, AccountSendSettings, ComposeIdentity, ComposeSettings, ContactSuggestion, CoreError,
     Draft, DraftId, DraftSendOptions, DraftSummary, DraftUpdate, IdentityId, IpcError, MessageId,
-    NewDraft, OperationId, OutgoingMail, QuoteLanguage, ReadReceiptInfo, SentCopyMode,
-    UnclearDecision, UploadId,
+    NewDraft, OperationId, OutgoingMail, QuoteLanguage, ReadReceiptInfo, SenderAccount,
+    SentCopyMode, UnclearDecision, UploadId,
 };
 use tauri::{Runtime, State, WebviewWindow};
 
@@ -281,6 +281,33 @@ pub async fn list_compose_identities(
     core.list_compose_identities(account_id)
         .await
         .map_err(to_ipc("list_compose_identities"))
+}
+
+/// Stage 29 (decision 0097): every account with its sender addresses, in the sidebar's order,
+/// for the composer's "From" menu.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_sender_addresses(
+    core: State<'_, AppCore>,
+) -> Result<Vec<SenderAccount>, IpcError> {
+    core.list_sender_addresses()
+        .await
+        .map_err(to_ipc("list_sender_addresses"))
+}
+
+/// Stage 29 (decision 0097): the draft goes out from this identity; one of another account
+/// moves the draft there. `read_only` for an account without writes, `send_in_progress` while
+/// the draft is being sent or scheduled.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_draft_sender(
+    core: State<'_, AppCore>,
+    draft_id: DraftId,
+    identity_id: IdentityId,
+) -> Result<Draft, IpcError> {
+    core.set_draft_sender(draft_id, identity_id)
+        .await
+        .map_err(to_ipc("set_draft_sender"))
 }
 
 /// Sets or removes (null) an identity's text signature.

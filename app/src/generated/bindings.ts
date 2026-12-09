@@ -432,6 +432,17 @@ export const commands = {
 	setSentCopyMode: (accountId: AccountId, mode: SentCopyMode, options?: InvokeOptions) => typedError<AccountSendSettings, IpcError>(__TAURI_INVOKE("set_sent_copy_mode", { accountId, mode }, options)),
 	/**  Identities of an account with their text signatures, the default first. */
 	listComposeIdentities: (accountId: AccountId, options?: InvokeOptions) => typedError<ComposeIdentity[], IpcError>(__TAURI_INVOKE("list_compose_identities", { accountId }, options)),
+	/**
+	 *  Stage 29 (decision 0097): every account with its sender addresses, in the sidebar's order,
+	 *  for the composer's "From" menu.
+	 */
+	listSenderAddresses: (options?: InvokeOptions) => typedError<SenderAccount[], IpcError>(__TAURI_INVOKE("list_sender_addresses", undefined, options)),
+	/**
+	 *  Stage 29 (decision 0097): the draft goes out from this identity; one of another account
+	 *  moves the draft there. `read_only` for an account without writes, `send_in_progress` while
+	 *  the draft is being sent or scheduled.
+	 */
+	setDraftSender: (draftId: DraftId, identityId: IdentityId, options?: InvokeOptions) => typedError<Draft, IpcError>(__TAURI_INVOKE("set_draft_sender", { draftId, identityId }, options)),
 	/**  Sets or removes (null) an identity's text signature. */
 	setIdentitySignature: (identityId: IdentityId, signature: string | null, options?: InvokeOptions) => typedError<ComposeIdentity, IpcError>(__TAURI_INVOKE("set_identity_signature", { identityId, signature }, options)),
 	/**  Autocomplete from addresses of earlier mail. `limit` 1..50. */
@@ -5489,6 +5500,21 @@ export type SendState =
 "missed" | 
 /**  The server accepted it. */
 "sent";
+
+/**
+ *  Stage 29 (decision 0097): the sender addresses of one account for the composer's "From"
+ *  menu, which lists every account's addresses. Accounts come in the order of the sidebar.
+ */
+export type SenderAccount = {
+	accountId: AccountId,
+	/**  The account's name in the lists (its list name, else its address). */
+	name: string,
+	color: AccountColor,
+	/**  Read-only accounts are listed, but a draft cannot move there (`read_only`). */
+	writesEnabled: boolean,
+	/**  Its identities, the default first. */
+	identities: ComposeIdentity[],
+};
 
 /**  The sender check of one message (part of [`crate::MessageView`]). */
 export type SenderCheck = {

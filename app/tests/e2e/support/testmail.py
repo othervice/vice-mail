@@ -19,6 +19,8 @@
                                                stage 28: the newest message in alice's FOLDER whose Subject
                                                contains MARK, as JSON: its parts (type, Content-ID, size,
                                                decoded text of text parts) and its raw bytes in base64
+    python3 testmail.py marked MARK            stage 29: every message of alice and bob whose Subject
+                                               contains MARK, by account: folder, From and Subject
 
 Host, ports, accounts and the CA come from testmail/accounts.env, as for every other client of
 the test server. Nothing here changes alice's mailbox except the delivery, the appended
@@ -352,6 +354,29 @@ def alice_message(folder: str, mark: str) -> dict:
     }
 
 
+def marked(mark: str) -> dict:
+    """Stage 29: where the messages with MARK in their Subject lie in alice's and bob's accounts
+    (EXAMINE, every selectable folder): `{"alice": [{folder, from, subject}], "bob": [...]}`."""
+    env = load_env()
+    out = {}
+    for who in ("ALICE", "BOB"):
+        found = []
+        with imaplib.IMAP4_SSL(
+            env["TESTMAIL_HOST"], int(env["TESTMAIL_IMAPS_PORT"]), ssl_context=tls_context(env), timeout=60
+        ) as imap:
+            imap.login(env[f"TESTMAIL_{who}_ADDRESS"], env[f"TESTMAIL_{who}_PASSWORD"])
+            for folder in selectable_folders(imap):
+                check(*imap.select(f'"{folder}"', readonly=True), f"EXAMINE {folder}")
+                uids = check(*imap.uid("SEARCH", "SUBJECT", f'"{mark}"'), "SEARCH")[0].split()
+                for uid in uids:
+                    typ, data = imap.uid("FETCH", uid, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
+                    raw = next(part[1] for part in check(typ, data, "FETCH") if isinstance(part, tuple))
+                    header = email.message_from_bytes(raw)
+                    found.append({"folder": folder, "from": header.get("From"), "subject": header.get("Subject")})
+        out[who.lower()] = found
+    return out
+
+
 def append_bob(files: list[str]) -> dict:
     """Stage 21: appends .eml files unchanged to bob's INBOX (a second account in the unified inbox)."""
     env = load_env()
@@ -455,6 +480,9 @@ def main() -> int:
         return 0
     if len(sys.argv) == 4 and sys.argv[1] == "folder-count":
         print(json.dumps(folder_count(sys.argv[2], sys.argv[3])))
+        return 0
+    if len(sys.argv) == 3 and sys.argv[1] == "marked":
+        print(json.dumps(marked(sys.argv[2])))
         return 0
     if len(sys.argv) >= 3 and sys.argv[1] == "append-bob":
         print(json.dumps(append_bob(sys.argv[2:])))

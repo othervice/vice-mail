@@ -31,6 +31,14 @@ export const CONTACT_SUGGESTIONS = 8;
 /** Wait after the last key before asking for suggestions (contract: about 150 ms). */
 export const CONTACT_DEBOUNCE_MS = 150;
 
+/** Stage 29 (decision 0097): every account with its sender addresses, for the composer's "From". */
+export const senderAddressesQueryKey = ["senderAddresses"] as const;
+
+/** Stage 29: the composer's "From" lists the addresses of every account, in the sidebar's order. */
+export function useSenderAddresses() {
+  return useQuery({ queryKey: senderAddressesQueryKey, queryFn: composeIpc.listSenderAddresses });
+}
+
 /** Sender choice with signatures, default first. */
 export function useComposeIdentities(accountId: AccountId | null) {
   return useQuery({
@@ -207,6 +215,8 @@ export function handleComposeEvent(queryClient: QueryClient, event: CoreEvent): 
       // Signatures and identities changed (`setIdentitySignature` emits it too); stage 10: the
       // default signatures of each identity come with it.
       void queryClient.invalidateQueries({ queryKey: ["composeIdentities"] });
+      // Stage 29: names, colours, order and write access of the accounts come with them.
+      void queryClient.invalidateQueries({ queryKey: senderAddressesQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["signatureDefaults"] });
       break;
     // Stage 10: the signature pool and the templates (also after the settings sync applied a change).

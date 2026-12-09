@@ -30,6 +30,7 @@ pub(crate) mod outgoing;
 mod receipts;
 mod redirect;
 mod schedule;
+mod sender;
 pub(crate) mod snippets;
 mod stage10;
 #[cfg(test)]
@@ -42,6 +43,10 @@ mod stage20_tests;
 mod stage23_tests;
 #[cfg(test)]
 mod stage28_tests;
+#[cfg(test)]
+mod stage29_server_tests;
+#[cfg(test)]
+mod stage29_tests;
 pub(crate) mod uploads;
 
 #[cfg(test)]
@@ -1742,14 +1747,26 @@ impl<C: Connector> Compose<C> {
             .take(5)
             .cloned()
             .collect();
+        // Stage 29 (decision 0097): a draft moved to another account answers an original that
+        // stays in its own account.
+        let original_account = match draft.original {
+            Some(message) => store
+                .message_summary(message)
+                .await?
+                .map(|m| m.account_id)
+                .filter(|account| *account != draft.account),
+            None => None,
+        };
         let original = match (draft.kind, &draft.original_message_id_header) {
             (DraftKind::Reply | DraftKind::ReplyAll, Some(id)) => Some(OriginalRef {
                 message_id_header: id.clone(),
                 forwarded: false,
+                account: original_account,
             }),
             (DraftKind::Forward, Some(id)) => Some(OriginalRef {
                 message_id_header: id.clone(),
                 forwarded: true,
+                account: original_account,
             }),
             _ => None,
         };

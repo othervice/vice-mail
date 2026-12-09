@@ -1565,8 +1565,11 @@ Innenabstand 16 px oben, 8 px unten, 24 px links, 16 px rechts; Haarlinie darunt
 **Felder.** An, Cc, Bcc und Von je eine Zeile: Etikett 12 px `text-tertiary` (48 px breit), Chips
 13 px auf `badge`, rund, ohne Haarlinie, 24 px hoch; Haarlinie unter jeder Zeile, 24 px Einzug.
 „Cc“ und „Bcc“ als kleine Textlinks (12 px, `accent`) am Ende der An-Zeile. „Von“ unter „An“: Chip
-mit einem Quadrat in der Kontofarbe (8 px, Ecken 2 px) und „Name · Adresse“, bei mehreren
-Identitäten mit ▾ und Menü.
+mit einem Quadrat in der Kontofarbe (8 px, Ecken 2 px) und „Name · Adresse“, bei mehr als einer
+Adresse insgesamt mit ▾ und Menü (Stufe 29, 0097): je Konto eine Gruppe in der Reihenfolge der
+Seitenleiste, darüber der Name des Kontos (12 px fett, `text-tertiary`) mit seinem Quadrat, die
+Standardadresse zuerst. Bei einem Konto, das nur liest, sagt eine Zeile unter dem Namen (12 px,
+`text-secondary`), wo man Änderungen erlaubt; seine Adressen sind ausgegraut und nicht wählbar.
 
 **Text.** Systemschrift (`font-mail`), 14 px, Zeilenhöhe 1,65, 24 px Einzug. Signatur direkt
 darunter wie bisher. Das Zitat eingeklappt hinter einem Chip „··· Zitat anzeigen“ (12 px,
