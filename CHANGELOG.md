@@ -31,6 +31,12 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   above the text.
 - The menus in the accounts-and-folders sidebar are no longer partly covered by its scroll bar.
 
+### Security
+
+- serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659): JSON crafted by a
+  server, for example a JMAP server's reply, could exhaust the stack and end the app. serde 1.0.230
+  and pin-project-lite 0.2.19 replace versions that were withdrawn.
+
 ## [0.1.7] - 2026-12-06
 
 ### Added
