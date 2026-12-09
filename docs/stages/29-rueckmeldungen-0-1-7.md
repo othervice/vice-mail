@@ -29,6 +29,30 @@ der Mensch sagt, dass die Liste vollständig ist („los“).
   - Gilt für neue Mails, Antworten und Weiterleitungen. Eine Antwort nimmt weiter die Adresse,
     an die die Mail ging.
 
+### 2 — Dropdowns gehen nach oben auf und aus dem Fenster raus
+
+- Gemeldet (09.12.): „wenn ich in vicemail oben im header zb die mail addressen auswähle geht ein
+  drop down auf das auf. das geht nach oben auf und aus dem bildschirm raus, check mal die ganzen
+  menüs.“ Welches Menü genau, ist noch offen (Composer „Von“ oder Kopf des Hauptfensters).
+- Stand (Durchsicht des Codes am 09.12., noch nicht nachgestellt): Die Menüs platzieren sich auf
+  drei verschiedene Arten.
+  - Rechtsklick-Menüs (`components/ContextMenu.tsx`, `placeMenu`) liegen fest im Fenster, klappen
+    an den Rändern um und bleiben drin.
+  - Die „…“-Menüs und die Menüs im Composer (`OverflowMenu`, `ComposerMenu`, Hook
+    `useMenuPlacement`) liegen im Seitenfluss unter ihrem Knopf. Den Platz messen sie am Fenster,
+    beschnitten um jede umgebende Spalte, die abschneidet oder scrollt. Ist darunter weniger
+    Platz als darüber, gehen sie nach oben auf. In einem flachen Kopfbereich oder einer kurzen
+    Scrollspalte kann das falsch ausfallen. Die Mindesthöhe von 96 px schiebt das Menü dann über
+    den Fensterrand.
+  - Die Auswahlmenüs (`components/ChoiceMenu.tsx`) gehen immer nach unten auf, ohne Prüfung, und
+    können unten aus dem Fenster laufen. Zwei Wähler am Fuß des Composers (Signatur,
+    Nachfassen) gehen immer nach oben auf.
+- Vorschlag: Alle Menüs nutzen eine gemeinsame Platzierung wie die Rechtsklick-Menüs. Sie liegen
+  über allem, rechnen am Fenster statt an den Spalten und gehen nach unten auf, nach oben nur,
+  wenn dort mehr Platz ist. Sie bleiben immer im Fenster, ein langes Menü scrollt in sich. Ein
+  Desktop-Test öffnet jedes Menü der App im kleinen (900 × 600) und im großen Fenster und prüft,
+  dass es ganz im Fenster liegt.
+
 ## Ergebnis
 
 (offen)
