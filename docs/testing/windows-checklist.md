@@ -805,6 +805,8 @@ Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue M
   erscheint beim Empfänger ohne „externe Inhalte laden“.
 - **Ergebnis:**
 
+## 30. Absender über alle Konten und Menüs im Fenster (Stufe 29, 0097, 0098)
+
 **30.1 Absender über alle Konten (Stufe 29, 0097)**
 - **Vorbereitung:** Zwei Testkonten, beide mit „Änderungen erlauben“; ein drittes Konto, das nur
   liest, falls vorhanden.

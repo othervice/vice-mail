@@ -48,8 +48,8 @@ und live stellen“ (09.12.). Die Vorschläge zu Punkt 1 und 2 gelten damit als 
   - Die Auswahlmenüs (`components/ChoiceMenu.tsx`) gehen immer nach unten auf, ohne Prüfung, und
     können unten aus dem Fenster laufen. Zwei Wähler am Fuß des Composers (Signatur,
     Nachfassen) gehen immer nach oben auf.
-- Entschieden (09.12., Entscheidung 0098): Alle Menüs nutzen eine gemeinsame Platzierung wie die Rechtsklick-Menüs. Sie liegen
-  über allem, rechnen am Fenster statt an den Spalten und gehen nach unten auf, nach oben nur,
+- Entschieden (09.12., Entscheidung 0098): Alle Menüs nutzen eine gemeinsame Platzierung wie die
+  Rechtsklick-Menüs. Sie liegen über allem, rechnen am Fenster statt an den Spalten und gehen nach unten auf, nach oben nur,
   wenn dort mehr Platz ist. Sie bleiben immer im Fenster, ein langes Menü scrollt in sich. Ein
   Desktop-Test öffnet jedes Menü der App im kleinen (900 × 600) und im großen Fenster und prüft,
   dass es ganz im Fenster liegt.

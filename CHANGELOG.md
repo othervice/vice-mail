@@ -7,6 +7,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-09
+
+### Added
+
+- The composer's "From" menu now lists the sender addresses of all your accounts, grouped by
+  account. Choosing an address of another account moves the draft there: it is sent through that
+  account's server, its copy goes to that account's Sent folder, and the draft leaves the old
+  account's Drafts folder. The signature follows the chosen address unless you picked one in the
+  draft. Read-only accounts appear in "From" but can't be chosen; the menu says where to allow
+  changes.
+
+### Fixed
+
+- Menus and dropdowns no longer open out of the window or get cut off. In the toolbar, the inbox
+  choice with your accounts, the view menu, "List options", "More actions" and the contacts' export
+  menu were hidden under the bar, and picking an entry could slide the top of the window out of
+  view. Every menu, suggestion list and small panel now lies above everything else, opens below its
+  button (above it only when there is more room there) and always stays completely inside the
+  window; a long menu scrolls.
+- Composer: in a small window, the panel for your own reminder time and the template list no
+  longer run off the right edge, and the recipient suggestions are no longer cut off by the fields
+  above the text.
+- The menus in the accounts-and-folders sidebar are no longer partly covered by its scroll bar.
+
 ## [0.1.7] - 2026-12-06
 
 ### Added
@@ -491,7 +515,8 @@ were never published. How each part was built and tested is recorded per stage i
 - Not planned for version 1: PGP and S/MIME, calendar and contact sync, POP3, encryption of the
   local database (use FileVault or BitLocker).
 
-[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/othervice/vice-mail/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/othervice/vice-mail/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/othervice/vice-mail/compare/v0.1.5...v0.1.6
 [0.1.5]: https://github.com/othervice/vice-mail/compare/v0.1.4...v0.1.5
