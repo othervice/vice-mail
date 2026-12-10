@@ -27,7 +27,7 @@ der Mensch sagt, dass die Liste vollständig ist.
     geladenes, nicht installiertes Update bleibt genauso stehen.
   - Auf dem Mac ist jede Version nur ad hoc signiert. Nach jedem Update fragt macOS einmal nach
     dem Schlüsselbund. Erst die Apple-Signatur (offen) behebt das.
-- Vorschlag:
+- Entschieden (10.12., Vorschlag angenommen):
   - Ein Schalter „Updates automatisch installieren“ statt „Automatisch nach Updates suchen“. Wer
     das automatische Suchen eingeschaltet hat, hat ihn an. Die App sucht beim Start und dann alle
     6 Stunden.
@@ -54,7 +54,8 @@ der Mensch sagt, dass die Liste vollständig ist.
   - Keinen Ton gibt es in Ruhezeiten, bei Pause, für stumme Konten und beim ersten Abgleich
     eines Kontos.
   - Ob der Ton hörbar ist, wurde nie geprüft (Stufen 16 und 18: ungeprüft).
-- Offen: Kommt das Popup ohne Ton, oder kommt bei neuer Mail gar nichts?
+- Nachgefragt (10.12.): Das Popup kommt. Ob ein Ton kommt, ist unklar; der Mensch achtet
+  darauf. Vor dem Bauen prüfen, ob der Ton beim Popup auf dem Mac wirklich abgespielt wird.
 - Vorschlag:
   - Ein eigener kurzer, leiser Ton der App wird neuer Standard, auf Mac und Windows gleich. Er
     wird selbst erzeugt, es gibt also keine Lizenzfrage. Die Systemtöne bleiben wählbar.
