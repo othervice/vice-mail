@@ -47,6 +47,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 27 | [Rückmeldungen zu 0.1.5](stages/27-rueckmeldungen-0-1-5.md) | fertig (0.1.6) | Hinweis „Warum hier?“ bei ausgeschalteter Sortierung weg, Kontaktspalte mit X schließen, Entwurf im Gespräch löschen, Popup-Karte ganz anklickbar |
 | 28 | [HTML-Signaturen](stages/28-html-signaturen.md) | fertig (0.1.7) | Signaturen aus HTML-Quelltext mit Tabellen, Farben und eingebetteten Bildern (0096); ergibt 0.1.7 |
 | 29 | [Rückmeldungen zu 0.1.7](stages/29-rueckmeldungen-0-1-7.md) | fertig (0.1.8) | Absenderadresse im Composer über alle Konten wählen, alle Menüs im Fenster halten; ergibt 0.1.8 |
+| 30 | [Rückmeldungen zu 0.1.8](stages/30-rueckmeldungen-0-1-8.md) | sammeln | Updates von selbst installieren, kurzer Ton bei neuer Mail; ergibt 0.1.9 |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
