@@ -96,9 +96,9 @@ der Mensch sagt, dass die Liste vollständig ist.
   Internetanschluss wie die Rechner des Menschen, wenn die zu Hause sind:
   - HTTPS (443), POP3 mit TLS (995, „Dovecot ready“), SMTP mit TLS (465, Exim 4.100.3) und IMAP
     ohne TLS (143) antworten sofort.
-  - IMAP mit TLS (993), was Vice Mail nutzt: 3 von 5 Versuchen scheitern. Die
+  - IMAP mit TLS (993), was Vice Mail nutzt: 5 von 6 Versuchen scheitern. Die
     TCP-Verbindung steht, dann bricht der Server mitten im TLS-Aufbau ab („Connection reset by
-    peer“, nach 1 s oder 9 s) oder antwortet 15 s lang nicht. Zwei Versuche gehen durch.
+    peer“, nach 1 s oder 9 s) oder antwortet 15 s bis 60 s lang nicht. Ein Versuch geht durch.
   - Folgerung: Es liegt am Server bzw. seinem IMAP-Dienst, nicht an Vice Mail. Offen ist, ob der
     Dienst allgemein überlastet ist oder Verbindungen je IP begrenzt. Eine Begrenzung je IP würde
     alle Geräte am selben Anschluss treffen (zwei Vice Mail im Hintergrund mit je bis zu drei
