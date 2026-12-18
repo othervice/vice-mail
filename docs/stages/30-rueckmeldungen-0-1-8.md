@@ -65,3 +65,57 @@ der Mensch sagt, dass die Liste vollständig ist.
   - Neben der Auswahl ein Knopf „Anhören“.
   - Ein Desktop-Test prüft, dass der Ton bei neuer Mail abgespielt wird. Ob er hörbar und
     dezent ist, prüft der Mensch.
+
+### 3 — Ständig Verbindungsprobleme
+
+- Gemeldet (18.12.): „vicemail hat ständig verbindungsprobleme zu den servern, warum ist das so?“
+- Stand: Auf dem Mac mini läuft Vice Mail nicht mit echten Konten. Protokolle gibt es nur auf
+  den Rechnern des Menschen. Die Ursache ist deshalb offen. Aus dem Code:
+  - Jeder vorübergehende Abbruch (Timeout, Server schließt die Verbindung, Netzwechsel,
+    Aufwachen aus dem Ruhezustand) setzt das Konto sofort auf „Offline“. Die Fußzeile zeigt das
+    sofort mit Wolkensymbol, auch wenn die App sich nach 1 s, 2 s, 4 s … (höchstens 2 min) von
+    selbst wieder verbindet. Kurze Aussetzer, die sich selbst heilen, sehen so wie ein Problem
+    aus.
+  - Je Konto hält die App bis zu drei IMAP-Verbindungen offen (Abgleich, IDLE, Lesebereich), das
+    Sync-Konto eine vierte. Seit Stufe 21 laufen Mac und Windows im Hintergrund weiter. Viele
+    Server begrenzen die gleichzeitigen Verbindungen je Benutzer und IP, Dovecot zum Beispiel
+    standardmäßig auf 10. Zwei Geräte am selben Anschluss, dazu Telefon oder Thunderbird, können
+    das überschreiten. Dann lehnt der Server neue Anmeldungen ab.
+  - IDLE läuft in Abschnitten von 5 Minuten. Router oder Server, die ruhende Verbindungen früher
+    trennen, erzeugen regelmäßig Abbrüche.
+- Nachgefragt (18.12.):
+  - Mac, Windows oder beide?
+  - Was steht genau da (Fußzeile „Offline“, roter Fehler, welcher Text)?
+  - Alle Konten oder bestimmte Anbieter?
+  - Heilt es sich von selbst?
+  - Bitte Einstellungen → Über → „Diagnose exportieren …“, danach die Datei schicken. Sie enthält
+    das Ende der Protokolle ohne Adressen, Servernamen und Passwörter.
+- Unabhängig von der Ursache vorgeschlagen: Ein Konto gilt erst als „Offline“, wenn der Abbruch
+  anhält (etwa länger als eine Minute oder nach dem zweiten Fehlversuch). Ein Abbruch, den die
+  App in Sekunden selbst behebt, zeigt nichts an.
+
+### 4 — Karte „ungesendeter Entwurf wartet“ unten rechts
+
+- Gemeldet (18.12.): „dann habe ich rechts unten oft ‚ungelesener entwurf wartet‘, wie kann der
+  ungelesen sein? warum kann ich den nicht gleich löschen? oder warum geht der nicht auf wenn ich
+  drauf klicke.“
+- Stand (Code, 18.12.):
+  - Der Text heißt „1 ungesendeter Entwurf wartet.“ Die Karte (`DraftRestore` in
+    `SendNotices.tsx`, Stufe 5) war gedacht für Entwürfe, die nach einem Absturz oder beim
+    Beenden noch im Composer offen waren.
+  - Tatsächlich bietet sie bei jedem Start alle lokalen Entwürfe an, die noch nicht gesendet
+    sind (`listDrafts`, Zustand `editing`), auch die, die man bewusst geschlossen hat. Einen
+    Zustand „geschlossen“ gibt es nicht. Deshalb kommt die Karte bei jedem Start wieder, auch
+    nach jedem Update-Neustart.
+  - Nur „Neuesten öffnen“ öffnet den Entwurf. Ein Klick auf die Karte selbst tut nichts (anders
+    als bei der Popup-Karte seit 0.1.6). Löschen gibt es auf der Karte nicht, nur „Später“ für
+    diese Sitzung.
+- Vorschlag:
+  - Die Karte kommt nur noch für einen Entwurf, der beim Beenden, Absturz oder Neustart für ein
+    Update im Composer offen war. Der Kern merkt sich das pro Entwurf. Bewusst geschlossene
+    Entwürfe liegen in „Entwürfe“ und melden sich nicht mehr.
+  - Neuer Text: „Entwurf vom letzten Mal“ mit dem Betreff.
+  - Ein Klick auf die Karte öffnet ihn.
+  - Knöpfe: „Weiterschreiben“, „Löschen“ (wie im Ordner Entwürfe, auch auf dem Server, mit
+    „Rückgängig“) und ×.
+- Nachgefragt (18.12.): Öffnet „Neuesten öffnen“ den Entwurf, oder geht auch das nicht?
