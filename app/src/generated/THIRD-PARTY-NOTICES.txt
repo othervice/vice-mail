@@ -1767,7 +1767,7 @@ Licence: MIT (declared: MIT OR Apache-2.0)
 Source: https://github.com/rust-lang-nursery/lazy-static.rs
 Licence text: MIT
 ==============================================================================
-lettre 0.11.24 (Rust crate)
+lettre 0.11.26 (Rust crate)
 Licence: MIT
 Source: https://github.com/lettre/lettre
 Copyright (c) 2014-2024 Alexis Mousset <contact@amousset.me>

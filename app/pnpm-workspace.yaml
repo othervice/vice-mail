@@ -20,6 +20,8 @@ overrides:
   "basic-ftp@<6.2.4": 6.2.6
   "glob@<14.0.6": 14.0.7
   "minimatch@>=11.0.6 <11.0.10": 11.0.10
+  "css-what@<8.1.0": 8.1.0
+  "parse5@>=7.0.0 <8.1.1": 8.1.1
 
 # extract-zip (via @puppeteer/browsers) has no fixed version. It only unpacks browser downloads,
 # which the desktop tests never make (browserName "tauri", WebDriver inside the app). Check again
