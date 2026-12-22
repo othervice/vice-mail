@@ -391,7 +391,7 @@ pub fn specta_builder<R: Runtime>() -> Builder<R> {
             commands::updates::set_update_auto_check,
             commands::updates::check_for_updates,
             commands::updates::download_update,
-            commands::updates::install_update,
+            commands::updates::install_update::<tauri::Wry>,
             // Stage 15 (decision 0044): the guided first start.
             commands::first_start::get_first_start,
             commands::first_start::finish_first_start,

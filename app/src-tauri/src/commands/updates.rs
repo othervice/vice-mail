@@ -6,7 +6,7 @@
 
 use mail_engine::AppCore;
 use mail_model::{IpcError, UpdateInfo};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Runtime, State};
 
 use super::to_ipc;
 
@@ -53,8 +53,8 @@ pub async fn download_update(core: State<'_, AppCore>) -> Result<UpdateInfo, Ipc
 /// downloaded, verified update and restarts the app.
 #[tauri::command]
 #[specta::specta]
-pub async fn install_update(
-    app: AppHandle,
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
     core: State<'_, AppCore>,
 ) -> Result<UpdateInfo, IpcError> {
     crate::drafts::flush(&app).await;
