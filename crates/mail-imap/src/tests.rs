@@ -610,18 +610,24 @@ async fn wrong_password_is_auth_failed_and_old_servers_are_refused() {
     assert!(!err.to_string().contains("\"pw\""));
     handle.await.expect("fake server");
 
-    let (backend, handle) = connect(
-        Access::ReadOnly,
-        Duration::from_secs(2),
-        vec![
-            GREETING,
-            LOGIN,
-            Send("{tag} NO [UNAVAILABLE] try later\r\n"),
-        ],
-    )
-    .await;
-    assert!(matches!(backend, Err(BackendError::Rejected(_))));
-    handle.await.expect("fake server");
+    // A busy server is no wrong password: the account retries instead of stopping.
+    for refusal in [
+        "{tag} NO [UNAVAILABLE] try later\r\n",
+        "{tag} NO [LIMIT] connection limit reached\r\n",
+        "{tag} NO [ALERT] Too many simultaneous connections. (Failure)\r\n",
+    ] {
+        let (backend, handle) = connect(
+            Access::ReadOnly,
+            Duration::from_secs(2),
+            vec![GREETING, LOGIN, Send(refusal)],
+        )
+        .await;
+        assert!(
+            matches!(backend, Err(BackendError::Rejected(_))),
+            "{refusal}"
+        );
+        handle.await.expect("fake server");
+    }
 
     let (backend, handle) = connect(
         Access::ReadOnly,

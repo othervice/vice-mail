@@ -206,7 +206,8 @@ pub enum BackendError {
     #[error("server does not offer STARTTLS")]
     StarttlsUnavailable,
 
-    /// LOGIN/AUTHENTICATE answered NO (except `[UNAVAILABLE]`, which is [`Self::Rejected`]).
+    /// LOGIN/AUTHENTICATE answered NO, except when the server clearly says that it is busy or has
+    /// too many connections, which is [`Self::Rejected`].
     /// Holds the server's text, which never contains the password.
     #[error("login rejected: {0}")]
     AuthFailed(String),
