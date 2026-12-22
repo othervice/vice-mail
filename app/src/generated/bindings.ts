@@ -934,7 +934,10 @@ export const commands = {
 	checkForUpdates: (options?: InvokeOptions) => typedError<UpdateInfo, IpcError>(__TAURI_INVOKE("check_for_updates", undefined, options)),
 	/**  Starts the download of the update found; progress and the outcome follow as events. */
 	downloadUpdate: (options?: InvokeOptions) => typedError<UpdateInfo, IpcError>(__TAURI_INVOKE("download_update", undefined, options)),
-	/**  "Restart to install": installs the downloaded, verified update and restarts the app. */
+	/**
+	 *  "Restart to install": saves the open drafts (stage 31, decision 0099), installs the
+	 *  downloaded, verified update and restarts the app.
+	 */
 	installUpdate: (options?: InvokeOptions) => typedError<UpdateInfo, IpcError>(__TAURI_INVOKE("install_update", undefined, options)),
 	/**
 	 *  Whether to show the guided first start: never ended and no account yet. An installation that
