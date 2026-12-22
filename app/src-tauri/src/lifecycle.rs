@@ -5,7 +5,9 @@
 //!   the counter and the tray icon go on. Tauri asks to exit when the last window is gone
 //!   (`ExitRequested` without a code); that request is held back. An exit with a code
 //!   ([`quit`], the updater's restart) and macOS's own Quit (⌘Q, Dock menu) end the app as
-//!   before. With "keep running" off the app quits with its last window, as before stage 21.
+//!   before. With "keep running" off the app quits with its last window, as before stage 21;
+//!   after a start in the background only once a main window was open, so that closing the
+//!   new-mail popup does not end it.
 //! - **The first time** the window is closed that way, it stays open once and its page explains
 //!   how the app keeps running and how to quit ([`CloseToBackgroundAsked`]); the page answers
 //!   with `close_main_window`. Without a page that listens (still loading, or broken), the
@@ -109,6 +111,8 @@ struct State {
     frame: Option<Frame>,
     /// A main window is being built.
     opening: bool,
+    /// There was a main window since the start.
+    was_opened: bool,
 }
 
 /// The shell's part of running in the background (managed state).
@@ -158,7 +162,9 @@ impl Lifecycle {
     /// Whether to hold back an exit request with `code`.
     pub fn keeps_running(&self, code: Option<i32>) -> bool {
         let s = self.state();
-        keeps_running(code, s.settings.keep_running, s.quitting)
+        // Started in the background and never opened: the last window was the new-mail popup.
+        let keep_running = s.settings.keep_running || !s.was_opened;
+        keeps_running(code, keep_running, s.quitting)
     }
 
     /// Holds `event` for the main window's page if it does not listen yet; `false` sends it now.
@@ -200,7 +206,9 @@ impl Lifecycle {
 
     /// The main window was built: its page has yet to say that it listens.
     pub fn main_window_built(&self) {
-        self.state().page_listens = false;
+        let mut s = self.state();
+        s.page_listens = false;
+        s.was_opened = true;
     }
 
     /// The main window is gone: until a new page listens, requests wait.
@@ -453,6 +461,26 @@ mod tests {
         lifecycle.begin_quit();
         assert!(lifecycle.quitting());
         assert_eq!(lifecycle.close_action(), CloseAction::Close);
+        assert!(!lifecycle.keeps_running(None));
+    }
+
+    #[test]
+    fn closing_the_popup_after_a_background_start_does_not_quit() {
+        let lifecycle = Lifecycle::new(
+            BackgroundSettings {
+                keep_running: false,
+                menu_bar_icon: true,
+            },
+            true,
+        );
+        assert!(lifecycle.keeps_running(None), "only the popup was open");
+        assert!(
+            !lifecycle.keeps_running(Some(0)),
+            "the tray's Quit still quits"
+        );
+        // Once the main window was open, the last window ends the app, popup or not.
+        lifecycle.main_window_built();
+        lifecycle.main_window_gone();
         assert!(!lifecycle.keeps_running(None));
     }
 
