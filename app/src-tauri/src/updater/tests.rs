@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use mail_engine::credentials::{Credentials, MemorySecretStore};
 use mail_engine::{AppCore, BuildInfo, CoreConfig, CoreServices, UpdateSchedule};
-use mail_model::{ErrorCode, UpdateStatus};
+use mail_model::{ErrorCode, UpdateError, UpdateStatus};
 use serde_json::{Value, json};
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 use tauri::{App, Url};
@@ -538,4 +538,46 @@ fn only_an_installed_app_replaces_itself() {
         problem(&std::env::current_exe().expect("exe")).is_some(),
         "the test binary"
     );
+}
+
+/// Stage 31 review: a login start's `--background` and a `mailto:` link of the first start came
+/// back after an update.
+#[test]
+fn an_update_restarts_with_a_window_unless_none_was_open() {
+    assert!(super::restart_arguments(true).is_empty());
+    assert_eq!(super::restart_arguments(false), ["--background"]);
+
+    let app = mock_builder()
+        .build(mock_context(noop_assets()))
+        .expect("mock app");
+    let open = |label: &str| {
+        tauri::WebviewWindowBuilder::new(&app, label, tauri::WebviewUrl::default())
+            .build()
+            .expect("window")
+    };
+    assert!(!super::window_open(app.handle()));
+    open(crate::popup::POPUP_WINDOW);
+    assert!(
+        !super::window_open(app.handle()),
+        "the popup does not count"
+    );
+    open(crate::MAIN_WINDOW);
+    assert!(super::window_open(app.handle()));
+}
+
+/// Stage 31 review: Windows did not start the installer after the core was shut down for it, and
+/// the app went on without windows and sync.
+#[test]
+fn a_failed_installer_start_restarts_the_stopped_app() {
+    let restarts = |result: Result<(), UpdateError>, stopped| {
+        let mut restarted = false;
+        let failed = result.is_err();
+        let result = super::after_install(result, stopped, || restarted = true);
+        assert_eq!(result.is_err(), failed, "the outcome is passed on");
+        restarted
+    };
+    let failure = || Err(UpdateError::InstallFailed("blocked".into()));
+    assert!(restarts(Ok(()), false), "installed (macOS)");
+    assert!(restarts(failure(), true), "stopped, not installed");
+    assert!(!restarts(failure(), false), "refused before the shutdown");
 }

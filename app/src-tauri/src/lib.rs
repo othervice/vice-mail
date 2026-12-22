@@ -739,6 +739,7 @@ pub fn run() {
         }
         if let RunEvent::Exit = event {
             before_exit(handle);
+            updater::restart_if_requested(handle);
         }
     });
 }
@@ -777,8 +778,10 @@ fn autostart<R: Runtime>(app: &AppHandle<R>) -> autostart::Autostart {
                 .join("Library/LaunchAgents")
                 .join(format!("{identifier}.plist"));
             let unavailable = development.or_else(|| {
-                autostart::translocated(&exe)
-                    .then_some("the app runs from a translocated copy; move it to Applications")
+                autostart::temporary_place(&exe).then_some(
+                    "the app runs from the disk image or a translocated copy; move it to \
+                     Applications",
+                )
             });
             autostart::Autostart::new(
                 Box::new(autostart::LaunchAgent {

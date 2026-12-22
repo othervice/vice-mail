@@ -3,6 +3,11 @@
 //! private; `markup5ever_rcdom` is published as "unofficial", test-only code. This sink follows
 //! the same structure (reference-counted nodes, weak parent links) and never panics: every
 //! inconsistency the tree builder could ask for is ignored instead.
+//!
+//! This is the only place that starts the HTML parser on mail content. [`parse_document`] runs
+//! the pre-scan of `guard.rs` first, and every parse has a [`Budget`]: once the parser has
+//! created or searched more than that, it gets no further tokens and the result is an error. ammonia, which
+//! parses into its own DOM, only sees HTML that passed [`check_ammonia_input`].
 
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
@@ -10,10 +15,16 @@ use std::mem;
 use std::rc::{Rc, Weak};
 
 use html5ever::interface::{
-    Attribute, ElementFlags, ExpandedName, NodeOrText, QuirksMode, TreeSink,
+    Attribute, ElementFlags, ExpandedName, NodeOrText, QuirksMode, TreeSink, create_element,
 };
-use html5ever::tendril::{StrTendril, TendrilSink};
-use html5ever::{ParseOpts, QualName, local_name, ns};
+use html5ever::tendril::StrTendril;
+use html5ever::tokenizer::{
+    BufferQueue, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
+};
+use html5ever::tree_builder::{TreeBuilder, TreeBuilderOpts};
+use html5ever::{LocalName, QualName, TokenizerResult, local_name, ns};
+
+use crate::guard::{self, Budget, TooComplex};
 
 pub(crate) type Handle = Rc<Node>;
 
@@ -88,15 +99,49 @@ pub(crate) struct Dom {
     quirks: Cell<QuirksMode>,
     /// Returned by `elem_name` for nodes that are not elements (never asked by html5ever).
     fallback_name: QualName,
+    budget: Budget,
+    /// Used so far; nodes count whether still in the tree or not.
+    created: Cell<Budget>,
 }
 
-impl Default for Dom {
-    fn default() -> Self {
+impl Dom {
+    fn new(budget: Budget) -> Self {
         Self {
             document: Node::new(NodeData::Document),
             quirks: Cell::new(QuirksMode::NoQuirks),
             fallback_name: QualName::new(None, ns!(html), local_name!("div")),
+            budget,
+            created: Cell::new(Budget {
+                nodes: 0,
+                attributes: 0,
+                attribute_bytes: 0,
+                steps: 0,
+            }),
         }
+    }
+
+    /// Counts a new node with its attributes.
+    fn count(&self, attrs: &[Attribute]) {
+        let mut created = self.created.get();
+        created.nodes += 1;
+        created.attributes += attrs.len();
+        created.attribute_bytes += attrs.iter().map(|a| a.value.len()).sum::<usize>();
+        self.created.set(created);
+    }
+
+    /// Counts a look at an element: the tree builder's searches ask for its name or identity.
+    fn step(&self) {
+        let mut created = self.created.get();
+        created.steps += 1;
+        self.created.set(created);
+    }
+
+    fn over_budget(&self) -> bool {
+        let created = self.created.get();
+        created.nodes > self.budget.nodes
+            || created.attributes > self.budget.attributes
+            || created.attribute_bytes > self.budget.attribute_bytes
+            || created.steps > self.budget.steps
     }
 }
 
@@ -148,6 +193,7 @@ impl TreeSink for Dom {
     }
 
     fn elem_name<'a>(&'a self, target: &'a Handle) -> ExpandedName<'a> {
+        self.step();
         match &target.data {
             NodeData::Element { name, .. } => name.expanded(),
             _ => self.fallback_name.expanded(),
@@ -155,6 +201,7 @@ impl TreeSink for Dom {
     }
 
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Handle {
+        self.count(&attrs);
         Node::new(NodeData::Element {
             name,
             attrs: RefCell::new(attrs),
@@ -164,10 +211,12 @@ impl TreeSink for Dom {
     }
 
     fn create_comment(&self, _text: StrTendril) -> Handle {
+        self.count(&[]);
         Node::new(NodeData::Comment)
     }
 
     fn create_pi(&self, _target: StrTendril, _data: StrTendril) -> Handle {
+        self.count(&[]);
         Node::new(NodeData::ProcessingInstruction)
     }
 
@@ -182,6 +231,7 @@ impl TreeSink for Dom {
                     contents.borrow_mut().push_tendril(&text);
                     return;
                 }
+                self.count(&[]);
                 append_node(parent, text_node(text));
             }
         }
@@ -222,6 +272,7 @@ impl TreeSink for Dom {
     }
 
     fn same_node(&self, x: &Handle, y: &Handle) -> bool {
+        self.step();
         Rc::ptr_eq(x, y)
     }
 
@@ -244,6 +295,7 @@ impl TreeSink for Dom {
                     contents.borrow_mut().push_tendril(&text);
                     return;
                 }
+                self.count(&[]);
                 text_node(text)
             }
             NodeOrText::AppendNode(node) => node,
@@ -300,21 +352,98 @@ impl TreeSink for Dom {
     }
 }
 
-/// Parses a whole document (`<html>`, `<head>`, `<body>` are created as a browser would).
-pub(crate) fn parse_document(html: &str) -> Dom {
-    html5ever::parse_document(Dom::default(), ParseOpts::default()).one(html)
+/// The tree builder, cut off from further tokens once the [`Budget`] is used up. Checked per
+/// token: one token re-creates each active formatting element at most twice, so a parse ends at
+/// a small multiple of the budget at worst.
+struct Limited(TreeBuilder<Handle, Dom>);
+
+impl TokenSink for Limited {
+    type Handle = Handle;
+
+    fn process_token(&self, token: Token, line_number: u64) -> TokenSinkResult<Handle> {
+        if self.0.sink.over_budget() {
+            return TokenSinkResult::Continue;
+        }
+        self.0.process_token(token, line_number)
+    }
+
+    fn end(&self) {
+        self.0.end();
+    }
+
+    fn adjusted_current_node_present_but_not_in_html_namespace(&self) -> bool {
+        self.0
+            .adjusted_current_node_present_but_not_in_html_namespace()
+    }
 }
 
-/// Parses HTML as the content of a `<body>`, as the browser does with our sanitised body.
-pub(crate) fn parse_body_fragment(html: &str) -> Dom {
-    html5ever::parse_fragment(
-        Dom::default(),
-        ParseOpts::default(),
-        QualName::new(None, ns!(html), local_name!("body")),
-        Vec::new(),
-        false,
-    )
-    .one(html)
+/// Parses `html` within its [`Budget`], as a document or as the content of a `context` element
+/// (one with ordinary content, such as `body` or `div`).
+fn parse(html: &str, context: Option<LocalName>) -> Result<Dom, TooComplex> {
+    let dom = Dom::new(Budget::for_input(html));
+    let options = TreeBuilderOpts::default();
+    let builder = match context {
+        None => TreeBuilder::new(dom, options),
+        Some(name) => {
+            let context = create_element(&dom, QualName::new(None, ns!(html), name), Vec::new());
+            TreeBuilder::new_for_fragment(dom, context, None, options)
+        }
+    };
+    let tokenizer = Tokenizer::new(Limited(builder), TokenizerOpts::default());
+    let input = BufferQueue::default();
+    input.push_back(StrTendril::from_slice(html));
+    while !matches!(tokenizer.feed(&input), TokenizerResult::Done) {}
+    tokenizer.end();
+    let dom = tokenizer.sink.0.sink;
+    if dom.over_budget() {
+        return Err(TooComplex::Budget);
+    }
+    // `html`, `body` and implied table parts come on top of the tags the scan counts.
+    if depth(&dom.document) > guard::MAX_DEPTH + 8 {
+        return Err(TooComplex::Depth);
+    }
+    Ok(dom)
+}
+
+/// Levels of nodes below `root`.
+fn depth(root: &Handle) -> usize {
+    let mut deepest = 0;
+    let mut stack: Vec<(Handle, usize)> = vec![(root.clone(), 0)];
+    while let Some((node, level)) = stack.pop() {
+        deepest = deepest.max(level);
+        stack.extend(
+            node.children
+                .borrow()
+                .iter()
+                .map(|c| (c.clone(), level + 1)),
+        );
+    }
+    deepest
+}
+
+/// Parses a whole document (`<html>`, `<head>`, `<body>` are created as a browser would), if it
+/// passes the guard.
+pub(crate) fn parse_document(html: &str) -> Result<Dom, TooComplex> {
+    guard::check(html)?;
+    parse(html, None)
+}
+
+/// Parses HTML the sanitiser wrote as the content of a `<body>`, as the browser does with it.
+pub(crate) fn parse_body_fragment(html: &str) -> Result<Dom, TooComplex> {
+    parse(html, Some(local_name!("body")))
+}
+
+/// Nodes html5ever creates for `html`, without the pre-scan (for the guard's own tests).
+#[cfg(test)]
+pub(crate) fn created_nodes(html: &str) -> Result<usize, TooComplex> {
+    parse(html, None).map(|dom| dom.created.get().nodes)
+}
+
+/// Whether ammonia may parse `html`, which passed [`parse_document`]: ammonia's DOM has no
+/// limit, so the same parse (content of a `<div>`) runs within the budget first. A document can
+/// need far less than its fragment: after `<frameset>`, a document ignores all other content.
+pub(crate) fn check_ammonia_input(html: &str) -> Result<(), TooComplex> {
+    parse(html, Some(local_name!("div"))).map(drop)
 }
 
 pub(crate) enum Visit<'a> {
@@ -436,7 +565,7 @@ mod tests {
     #[test]
     fn builds_the_tree_a_browser_builds() {
         // Foster parenting (text and <b> moved before the table), implied elements, adoption.
-        let dom = parse_document("<table>x<b>y</b><tr><td>z</table><p>a<b>b<p>c");
+        let dom = parse_document("<table>x<b>y</b><tr><td>z</table><p>a<b>b<p>c").expect("parses");
         assert_eq!(
             names(&dom),
             [
@@ -444,14 +573,15 @@ mod tests {
             ]
         );
         assert_eq!(text_content(&dom.document), "xyzabc");
-        let fragment = parse_body_fragment("<style>p{}</style><svg><style><img></style></svg>");
+        let fragment = parse_body_fragment("<style>p{}</style><svg><style><img></style></svg>")
+            .expect("parses");
         assert_eq!(names(&fragment), ["html", "style", "svg", "style", "img"]);
     }
 
     #[test]
     fn deep_trees_are_walked_and_dropped_without_recursion() {
         // Built directly: the parser itself is quadratic in the depth (see `guard`).
-        let dom = Dom::default();
+        let dom = Dom::new(Budget::for_input(""));
         let mut parent = dom.document.clone();
         for _ in 0..500_000 {
             let child = dom.create_element(
@@ -473,7 +603,7 @@ mod tests {
         drop(parent);
         drop(dom);
         let templates = "<template>".repeat(1_000);
-        drop(parse_document(&templates));
+        drop(parse(&templates, None).expect("within the budget"));
     }
 
     /// Shape of a tree: element names (with namespace) and text, in document order.
@@ -511,6 +641,8 @@ mod tests {
     }
 
     fn reference_shape(html: &str) -> Vec<String> {
+        use html5ever::ParseOpts;
+        use html5ever::tendril::TendrilSink;
         use markup5ever_rcdom::{Handle as RcHandle, NodeData as RcData, RcDom};
         let dom = html5ever::parse_document(RcDom::default(), ParseOpts::default()).one(html);
         let mut out = Vec::new();
@@ -625,10 +757,53 @@ mod tests {
         }
         for html in &cases {
             assert_eq!(
-                shape(&parse_document(html)),
+                shape(&parse(html, None).expect("within the budget")),
                 reference_shape(html),
                 "{html}"
             );
         }
+    }
+
+    /// The limit holds without the pre-scan (stage 31 review): 1,000 unclosed `<b>` closed by a
+    /// block, re-created in 1,000 paragraphs, would be a million elements.
+    #[test]
+    fn the_budget_stops_the_parser_whatever_the_guard_estimates() {
+        let bomb = |open: &str, count: usize| {
+            let mut html = String::from("<div>");
+            for id in 0..count {
+                html.push_str(&open.replace('#', &id.to_string()));
+            }
+            html.push_str("</div>");
+            html.push_str(&"<p>x".repeat(1_000));
+            html
+        };
+        for context in [None, Some(local_name!("div"))] {
+            let nodes = bomb("<b id=#>", 1_000);
+            assert_eq!(
+                parse(&nodes, context.clone()).map(drop),
+                Err(TooComplex::Budget)
+            );
+            // Few elements, many copies of their attributes.
+            let names: String = (0..100).map(|n| format!(" a{n}")).collect();
+            let attributes = bomb(&format!("<b id=#{names}>"), 20);
+            assert_eq!(
+                parse(&attributes, context.clone()).map(drop),
+                Err(TooComplex::Budget)
+            );
+            let value = "v".repeat(10_000);
+            let bytes = bomb(&format!("<b id=# title={value}>"), 5);
+            assert_eq!(parse(&bytes, context).map(drop), Err(TooComplex::Budget));
+        }
+        // Deep nesting the scan does not see: `<h2>` closes the `<h1>`, so `</h1>` closes nothing.
+        let hidden = "<h1><h2></h2><span></h1>".repeat(2_000);
+        assert_eq!(guard::check(&hidden), Ok(()));
+        assert_eq!(parse_document(&hidden).map(drop), Err(TooComplex::Depth));
+        // Far deeper, the parser is stopped while it searches the open elements.
+        let mut dom = Dom::new(Budget::for_input(""));
+        dom.budget.steps = 1;
+        dom.elem_name(&dom.document);
+        assert!(!dom.over_budget());
+        dom.same_node(&dom.document, &dom.document);
+        assert!(dom.over_budget());
     }
 }

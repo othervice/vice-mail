@@ -745,7 +745,12 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
    such mails are shown as text. It must read the HTML the way html5ever's tokenizer does
    (comments, attributes, raw text only for HTML elements, not in SVG and MathML, CDATA there);
    stage 15 found three differences (`docs/SECURITY_MODEL.md`, C-1), and since then a differential test in
-   `crates/mail-content/tests/fuzz.rs` compares it with the parser.
+   `crates/mail-content/tests/fuzz.rs` compares it with the parser. The pre-check only refuses
+   early; every parse of mail, template and signature HTML also has hard limits (stage 31):
+   `dom.rs`, the only place that starts the parser, counts the nodes, attributes and attribute
+   bytes the parser creates and the open elements it searches, gives it no more tokens beyond
+   the budget (`guard::Budget`, input size plus a fixed allowance), and refuses a tree deeper
+   than the limit. ammonia parses into its own DOM, so the same parse runs within the budget first.
 1. Sanitise in Rust with ammonia: no script, no event attributes, no forms, no
    `meta refresh`, no `base`, no embedded objects or frames.
 2. Replace external addresses in images, `srcset`, backgrounds and CSS with placeholders as long as
@@ -870,7 +875,12 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   loads wait in the shell and are emitted once the page says it listens (`mainWindowReady`).
   The new-mail popup no longer closes with the main window; it opens while the main window is
   closed and not while the app quits. A start with `--background` (the login item, 0070) opens no
-  window.
+  window; until a main window was open, closing the popup does not end the app, whatever "keep
+  running" says. After an update the app starts with its window, or with `--background` if none
+  was open; the arguments of the earlier start (a link, a file) are not repeated
+  (`updater::restart_arguments`; Windows: started with its window unless the app itself had been
+  started with `--background` only). If Windows does not start the installer after the core was
+  shut down for it, the app restarts.
 - The tray icon (stage 21, 0069): Windows always (the way back to a closed window), macOS unless
   switched off (`menuBarIcon`); unread count (macOS: the item's title; Windows: drawn into the
   icon, `badge::on_icon`, and in the tooltip), menu Open, New Message, Pause Notifications (1 h,
@@ -900,7 +910,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 - Start with the system (stage 21, 0070): `autostart.rs`, a launch agent of the user
   (`~/Library/LaunchAgents/<id>.plist`, `RunAtLoad`, the executable with `--background`) or the
   Run key value `<product name>` (plus Task Manager's `StartupApproved` state) on Windows; the
-  system's registration is what the switch shows; development builds do not register,
+  system's registration is what the switch shows; development builds and copies running from a
+  disk image or translocated (`autostart::temporary_place`, also the updater's check) do not register,
   desktop-test builds write into the test directory.
 - `.eml` files (stage 9, 0027) appear in mail windows with the label `message-file-<ID>`
   (`index.html?window=eml&fileId=<ID>`, ID 128 bits random): the same rights and protection rules

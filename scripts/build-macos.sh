@@ -24,8 +24,9 @@
 # SKIP_LAUNCH_CHECK=1 skips the start test (it needs a logged-in GUI session).
 # VICEMAIL_UPDATER=1 also builds the signed update artifact (`<app>.app.tar.gz` and `.sig`,
 # decision 0037) with the signing key from the login keychain (docs/RELEASING.md) and checks
-# its signature against plugins.updater.pubkey; without it no key is needed. In a notarised build
-# the archive holds the notarised, stapled app.
+# its signature against plugins.updater.pubkey; without it no key is needed. The build itself
+# never sees the key: the archive is packed and signed afterwards. In a notarised build it holds
+# the notarised, stapled app.
 set -euo pipefail
 
 usage() {
@@ -85,15 +86,16 @@ command -v pnpm >/dev/null || fail "pnpm missing: brew install pnpm"
 [[ -x "$repo/app/node_modules/.bin/tauri" ]] ||
   fail "app dependencies missing: pnpm --dir app install"
 
-# Decision 0037: the signed update artifact only on request; the key stays in the keychain and
-# reaches only this build's environment.
+# Decision 0037: the signed update artifact only on request. The key is read now but reaches only
+# `tauri signer sign` after the build, never the environment of cargo or pnpm.
+unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD TAURI_SIGNING_PRIVATE_KEY_PATH
 updater=0
 if [[ "${VICEMAIL_UPDATER:-}" == 1 ]]; then
   updater=1
   command -v node >/dev/null || fail "node missing (checks the update signature): brew install node"
   # shellcheck source=updater-signing.sh
   . "$repo/scripts/updater-signing.sh"
-  updater_signing_env build-macos || fail "the update signing key is not available"
+  updater_signing_key build-macos || fail "the update signing key is not available"
 fi
 
 # Build date and the commit's -dirty mark come from app/src-tauri/build.rs, which cargo reruns
@@ -247,15 +249,11 @@ cp -f "$target_dir/release/mail-mcp" "$sidecar_dir/mail-mcp-$triple"
 # fails ("code has no resources but signature indicates they must be present"), and a downloaded
 # copy is reported as damaged. "-" seals the whole bundle ad hoc, without a developer identity.
 # A signed build starts from the same ad-hoc bundle, but Tauri lays out only the app: this script
-# signs and notarises it, then makes the disk image and the update archive from the stapled app.
+# signs and notarises it, then makes the disk image from the stapled app. The update archive is
+# made here in every mode: with `createUpdaterArtifacts`, Tauri would need the key in the build.
 bundles=app,dmg
-updater_config=""
-if [[ $mode == adhoc ]]; then
-  [[ $updater -eq 0 ]] || updater_config=",\"createUpdaterArtifacts\":true"
-else
-  bundles=app
-fi
-config="\"bundle\":{\"macOS\":{\"signingIdentity\":\"-\"},\"externalBin\":[\"$sidecar_dir/mail-mcp\"]$updater_config}"
+[[ $mode == adhoc ]] || bundles=app
+config="\"bundle\":{\"macOS\":{\"signingIdentity\":\"-\"},\"externalBin\":[\"$sidecar_dir/mail-mcp\"]}"
 if [[ -n "$version" ]]; then
   config="\"version\":\"$version\",$config"
 fi
@@ -392,16 +390,13 @@ make_dmg() { # app, disk image to write
 # (the updater drops that first path component), here without macOS metadata or AppleDouble files;
 # then signed for this version with the update key (decision 0037).
 make_update_archive() { # app
-  local archive="$bundle_dir/macos/$(basename "$1").tar.gz"
+  local archive
+  archive="$bundle_dir/macos/$(basename "$1").tar.gz"
   rm -f "$archive" "$archive.sig"
   COPYFILE_DISABLE=1 tar -czf "$archive" --no-mac-metadata --no-xattrs --no-acls --no-fflags \
     -C "$(dirname "$1")" "$(basename "$1")" || fail "packing the update archive failed"
-  pnpm --dir "$repo/app" tauri signer sign --app-version "$built_version" "$archive" \
-    >"$tmp/signer.log" 2>&1 || {
-    cat "$tmp/signer.log" >&2
+  updater_sign build-macos "$repo/app" "$built_version" "$archive" ||
     fail "signing the update archive failed"
-  }
-  [[ -f "$archive.sig" ]] || fail "tauri signer wrote no $archive.sig"
 }
 
 sign_seconds=0
@@ -458,10 +453,10 @@ if [[ $mode != adhoc ]]; then
     notarise "$dmg_path" dmg "disk image"
     staple "$dmg_path"
   fi
-  if [[ $updater -eq 1 ]]; then
-    make_update_archive "$app"
-  fi
   sign_seconds=$(($(date +%s) - sign_started))
+fi
+if [[ $updater -eq 1 ]]; then
+  make_update_archive "$app"
 fi
 
 # --- Result ----------------------------------------------------------------------------------
@@ -477,28 +472,28 @@ if [[ $updater -eq 1 ]]; then
   node "$repo/scripts/updater-manifest.mjs" verify "$update_archive" "$built_version" >/dev/null ||
     fail "the update signature of $update_archive does not verify"
   update_line="$update_archive (+ .sig), signature verified for $built_version"
-  if [[ $mode != adhoc ]]; then
-    # What the updater will install: the one top-level entry, and the very app checked below.
-    [[ "$(tar -tzf "$update_archive" | cut -d/ -f1 | sort -u)" == "$(basename "$app")" ]] ||
-      fail "the update archive must hold exactly $(basename "$app") at its top level"
-    mkdir "$tmp/update"
-    tar -xzf "$update_archive" -C "$tmp/update"
-    update_app="$tmp/update/$(basename "$app")"
-    codesign --verify --deep --strict "$update_app" 2>"$tmp/codesign.log" || {
-      cat "$tmp/codesign.log" >&2
-      fail "codesign --verify failed for the app in the update archive"
-    }
-    [[ "$(cdhash "$update_app")" == "$(cdhash "$app")" ]] ||
-      fail "the app in the update archive is not the app that was signed"
-    if [[ $mode == notarised ]]; then
+  # What the updater will install: the one top-level entry, and the very app checked below.
+  [[ "$(tar -tzf "$update_archive" | cut -d/ -f1 | sort -u)" == "$(basename "$app")" ]] ||
+    fail "the update archive must hold exactly $(basename "$app") at its top level"
+  mkdir "$tmp/update"
+  tar -xzf "$update_archive" -C "$tmp/update"
+  update_app="$tmp/update/$(basename "$app")"
+  codesign --verify --deep --strict "$update_app" 2>"$tmp/codesign.log" || {
+    cat "$tmp/codesign.log" >&2
+    fail "codesign --verify failed for the app in the update archive"
+  }
+  [[ "$(cdhash "$update_app")" == "$(cdhash "$app")" ]] ||
+    fail "the app in the update archive is not the app that was built"
+  case "$mode" in
+    notarised)
       xcrun stapler validate -q "$update_app" >/dev/null 2>&1 ||
         fail "the app in the update archive carries no notarisation ticket"
       update_line="$update_line; holds the notarised, stapled app"
-    else
-      update_line="$update_line; holds the test-signed app"
-    fi
-    rm -rf "$tmp/update"
-  fi
+      ;;
+    test) update_line="$update_line; holds the test-signed app" ;;
+    *) update_line="$update_line; holds the ad-hoc signed app" ;;
+  esac
+  rm -rf "$tmp/update"
 fi
 
 # --- Checks ----------------------------------------------------------------------------------

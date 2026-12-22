@@ -118,6 +118,11 @@ party, which is advisable before wide distribution.
   pre-check reads the HTML like html5ever's tokenizer (comments, attributes, raw text, SVG and
   MathML content, CDATA) and refuses what it cannot model; a differential fuzz test compares it
   with the parser (finding C-1).
+- **Hard limits of every parse** (stage 31, `dom.rs`), whatever the pre-check estimated: nodes
+  (input bytes + 100,000, at most 750,000), attributes, bytes of attribute values and searched
+  open elements are counted while html5ever runs; beyond the budget it gets no further tokens. A
+  tree deeper than about 1,500 is refused. This covers mail, drafts, pasted content, templates and
+  signatures, and what ammonia is given to parse; the content is then shown as text or refused.
 - **No contact pictures** since stage 22 (decision 0072): the picture files and synced picture
   records of stage 17 (decision 0050) are gone, and with them the helper's `--contact-picture`
   mode. vCard photos are skipped without being decoded.
@@ -390,11 +395,13 @@ party, which is advisable before wide distribution.
   away from inputs that would make it quadratic, by reading the HTML the way the tokenizer does.
   The review found three places where it read differently (finding C-1, fixed); where its model
   of SVG and MathML cannot follow the parser it now refuses, and a differential fuzz test
-  compares it with the real parser. Another, unknown difference would
-  reopen the same denial of service: a mail that hangs or exhausts memory while its body is
-  stored, indexed or shown, without a click. A structural limit inside the parse (or parsing in a
-  separate process with a time and memory limit) would remove the dependency on the model;
-  this is the recommended next step.
+  compares it with the real parser. The review of stage 31 found another difference: formatting
+  elements the parser keeps when their end tag stands behind a scope boundary
+  (`<b><table></b></table>`) and re-creates in every paragraph; 25 KB of mail took 150 MB. Since
+  then the limits inside the parse (Section 4.1, "Hard limits of every parse") bound memory and
+  time without the model. The model is known to underestimate depth in places (`<h1><h2></h2><span></h1>`); such
+  a tree is built within the limits and then refused. What remains: a mail can cost up to the
+  whole budget (750,000 nodes, 300 million searched elements) before it is shown as text.
 - **Decoders without their own resource limits** (hayro for PDF, `image` for pictures, also for
   the images of mails, C-4) run in a child process with a 20 s and 512 MiB limit (C-2). The child
   runs with the user's rights and no sandbox; within its limits it can still use a CPU core for
@@ -570,6 +577,7 @@ this code, part of every `cargo test` run (a few seconds) and usable as a time-b
 | `random_tag_soup_is_sanitised` | random tags, attributes and values from a hostile vocabulary | as above; the sanitiser's self-check never fails (the guard may refuse SVG/MathML soup it cannot model); `html_to_text`, `html_to_visible_text`; links open only `http`/`https`/`mailto` |
 | `random_css_is_sanitised` | random style sheets and `style` attributes | checker finds no `url()`, `@import`, expressions …; visible-text rules do not panic |
 | `the_guard_sees_the_nesting_the_parser_builds` | tokenizer-confusing prefixes (comments, quotes, SVG/MathML, raw text, CDATA, integration points) before 1,700–2,300 levels of nesting | differential: whenever the guard lets HTML through, html5ever's tree is not deeper than the guard's limit (finding C-1) |
+| `the_guard_bounds_the_nodes_the_parser_creates` | 300–600 formatting elements among random tokens, closed by a block, then 300 paragraphs | differential: whenever the guard lets HTML through, html5ever creates no more nodes than the input's bytes plus the allowance (stage 31); `guard::tests::the_estimate_covers_the_nodes_the_parser_creates` compares the estimate itself |
 | `composer_html_cleaners_never_let_active_content_through` | tag soup through `mail_html` and `clean_pasted_html`, also as `mailto:` | no active elements, event attributes, foreign URLs; images only `cid:` (none when pasted) |
 | `html_signature_cleaner_never_lets_active_content_through` | the hostile tag soup mixed with signature-shaped tables, styles, `tel:` links, `pre` and white space, through `clean_html_signature` | as above, plus only elements of the signature allowlist, no `class`/`id`/`target`, no `url()`, `expression`, `position`, `behavior`, `content`, `filter`, `display:none` or escapes in styles; cleaning the output again changes nothing |
 | `mutated_images_are_refused_or_reencoded` | PNG (RGBA, grey, 16-bit), JPEG (with EXIF rotation), animated GIF, WebP, mutated with format tokens and boundary integers, PNG CRCs repaired | result is a re-encoded PNG/JPEG within 2048 px, or a typed error; as an image of a mail (`reencode_image`, C-4) also an animated GIF within the frame limit; decoder panics are counted (they are contained) |

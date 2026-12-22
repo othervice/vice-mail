@@ -303,7 +303,7 @@ const MEDIA: &[&str] = &[
 /// one case-insensitive match. What the editor cannot keep is counted in
 /// [`ForeignDraftHtml::dropped`], so the caller can leave the original alone.
 pub fn foreign_draft_html(html: &str, images: &HashMap<String, String>) -> ForeignDraftHtml {
-    if guard::check(html).is_err() {
+    let Ok(dom) = dom::parse_document(html) else {
         let mut blocks = text_blocks(&guard::strip_tags(html));
         trim_paragraphs(&mut blocks);
         let lower = html.to_ascii_lowercase();
@@ -316,8 +316,7 @@ pub fn foreign_draft_html(html: &str, images: &HashMap<String, String>) -> Forei
                     .map(|m| lower.matches(&format!("<{m}")).count())
                     .sum::<usize>(),
         };
-    }
-    let dom = dom::parse_document(html);
+    };
     let mut collector = Collector::new(false);
     collector.foreign = Some(Foreign {
         images: images.clone(),
@@ -421,10 +420,9 @@ pub(crate) fn html_blocks(html: &str) -> Vec<Block> {
 /// (a received mail, pasted content) empty paragraphs are dropped (mostly layout, an image or
 /// a spacer) and so are all images.
 pub(crate) fn html_blocks_with(html: &str, keep_empty: bool) -> Vec<Block> {
-    if guard::check(html).is_err() {
+    let Ok(dom) = dom::parse_document(html) else {
         return text_blocks(&guard::strip_tags(html));
-    }
-    let dom = dom::parse_document(html);
+    };
     let mut collector = Collector::new(keep_empty);
     dom::walk(&dom.document, |visit| match visit {
         Visit::Enter(node) => collector.enter(node),

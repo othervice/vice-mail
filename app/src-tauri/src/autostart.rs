@@ -378,11 +378,12 @@ impl Autostart {
     }
 }
 
-#[cfg_attr(any(feature = "e2e", not(target_os = "macos")), allow(dead_code))]
-/// Gatekeeper's App Translocation runs a quarantined app from a random read-only path; a login
-/// item naming that path would break at the next start.
-pub fn translocated(exe: &Path) -> bool {
-    exe.to_string_lossy().contains("/AppTranslocation/")
+/// macOS: whether the app runs from a place that does not last: the mounted disk image, or the
+/// random read-only path Gatekeeper's App Translocation runs a quarantined copy from. A login item
+/// naming that path would break at the next start, and an update cannot replace the app there.
+pub fn temporary_place(exe: &Path) -> bool {
+    let path = exe.to_string_lossy();
+    path.starts_with("/Volumes/") || path.contains("/AppTranslocation/")
 }
 
 #[cfg(test)]
@@ -592,10 +593,13 @@ mod tests {
     }
 
     #[test]
-    fn translocated_apps_are_recognised() {
-        assert!(translocated(Path::new(
+    fn disk_images_and_translocated_copies_are_recognised() {
+        assert!(temporary_place(Path::new(
             "/private/var/folders/x/AppTranslocation/1234/d/Vice Mail.app/Contents/MacOS/mail-app"
         )));
-        assert!(!translocated(&exe()));
+        assert!(temporary_place(Path::new(
+            "/Volumes/Vice Mail/Vice Mail.app/Contents/MacOS/mail-app"
+        )));
+        assert!(!temporary_place(&exe()));
     }
 }

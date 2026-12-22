@@ -13,10 +13,13 @@
 //!   signature check rejects it;
 //! - macOS replaces the app bundle in place and the app restarts; Windows runs the NSIS
 //!   installer in passive mode (`/P /UPDATE`, no "reinstall" page) and the installer starts the
-//!   app again.
+//!   app again. The arguments of the first start (a `mailto:` link, an `.eml` file, the login
+//!   item's `--background`) do not come back: with a window open the app opens its window again,
+//!   without one it stays in the background ([`restart_arguments`]).
 //!
 //! The UI has no updater permission; it uses the app's own commands (`commands::updates`).
 
+use std::ffi::OsString;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,8 +30,10 @@ use mail_engine::updates::http::{ClientConfigurator, UpdateHosts, client_configu
 use mail_engine::{DownloadProgress, UpdateFuture, UpdateSource};
 use mail_model::{AvailableUpdate, UpdateError};
 use tauri::plugin::TauriPlugin;
-use tauri::{AppHandle, Runtime, Url};
+use tauri::{AppHandle, Manager, Runtime, Url};
 use tauri_plugin_updater::{Error as PluginError, Update, UpdaterExt};
+
+use crate::lifecycle::BACKGROUND_ARG;
 
 /// Longest wait for the manifest.
 const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
@@ -75,9 +80,7 @@ fn install_location_problem(exe: &std::path::Path) -> Option<String> {
         if !path.contains(".app/Contents/MacOS/") {
             return Some("not running from an app bundle (development build)".into());
         }
-        // Started from the disk image, or from a quarantined copy macOS runs from a read-only
-        // place ("App Translocation"): the bundle cannot be replaced there.
-        if path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+        if crate::autostart::temporary_place(exe) {
             return Some(
                 "running from the disk image or a translocated copy; move the app to \
                  Applications and start it from there"
@@ -96,6 +99,67 @@ fn install_location_problem(exe: &std::path::Path) -> Option<String> {
     Some("this system does not update itself".into())
 }
 
+/// The arguments the app starts with again after an update. Never those of this start: they may
+/// name a link or file that was opened long ago.
+fn restart_arguments(window_open: bool) -> Vec<OsString> {
+    if window_open {
+        Vec::new()
+    } else {
+        vec![BACKGROUND_ARG.into()]
+    }
+}
+
+/// Whether the user has a window of the app open (the new-mail popup is not one).
+fn window_open<R: Runtime>(app: &AppHandle<R>) -> bool {
+    app.webview_windows()
+        .keys()
+        .any(|label| label != crate::popup::POPUP_WINDOW)
+}
+
+/// The arguments of a requested restart (managed state). Tauri's own restart repeats those of
+/// this start.
+struct Restart(Mutex<Option<Vec<OsString>>>);
+
+/// Restarts through the event loop, so the core shuts down as on every quit;
+/// [`restart_if_requested`] then starts the app with `arguments`.
+fn request_restart<R: Runtime>(app: &AppHandle<R>, arguments: Vec<OsString>) {
+    if let Some(state) = app.try_state::<Restart>() {
+        *state.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(arguments);
+    } else {
+        app.manage(Restart(Mutex::new(Some(arguments))));
+    }
+    app.request_restart();
+}
+
+/// At the very end of the app: starts it again if [`request_restart`] asked for it.
+pub(crate) fn restart_if_requested<R: Runtime>(app: &AppHandle<R>) {
+    let arguments = app
+        .try_state::<Restart>()
+        .and_then(|s| s.0.lock().unwrap_or_else(PoisonError::into_inner).take());
+    let Some(arguments) = arguments else {
+        return;
+    };
+    app.cleanup_before_exit();
+    let mut env = app.env();
+    env.args_os.truncate(1);
+    env.args_os.extend(arguments);
+    tauri::process::restart(&env);
+}
+
+/// After the plugin's install call came back: restart, if the update is installed or the core was
+/// already shut down for the installer (`stopped`) that then did not start. Without the restart
+/// the app would go on without windows, tray icon and sync.
+fn after_install(
+    result: Result<(), UpdateError>,
+    stopped: bool,
+    restart: impl FnOnce(),
+) -> Result<(), UpdateError> {
+    if result.is_ok() || stopped {
+        restart();
+    }
+    result
+}
+
 /// The core's update source on top of the plugin.
 pub(crate) struct PluginSource<R: Runtime> {
     app: AppHandle<R>,
@@ -111,6 +175,8 @@ pub(crate) struct PluginSource<R: Runtime> {
     /// [`DOWNLOAD_TIMEOUT`]; tests lower them).
     max_download_bytes: u64,
     download_timeout: Duration,
+    /// Windows: the core was shut down for the installer.
+    stopped: Arc<AtomicBool>,
 }
 
 impl<R: Runtime> PluginSource<R> {
@@ -131,6 +197,7 @@ impl<R: Runtime> PluginSource<R> {
             downloaded: Mutex::new(None),
             max_download_bytes: MAX_DOWNLOAD_BYTES,
             download_timeout: DOWNLOAD_TIMEOUT,
+            stopped: Arc::new(AtomicBool::new(false)),
         })
     }
 
@@ -145,6 +212,7 @@ impl<R: Runtime> PluginSource<R> {
     async fn check_inner(&self) -> Result<Option<AvailableUpdate>, UpdateError> {
         let configure = Arc::clone(&self.configure);
         let app = self.app.clone();
+        let stopped = Arc::clone(&self.stopped);
         let updater = self
             .app
             .updater_builder()
@@ -157,9 +225,13 @@ impl<R: Runtime> PluginSource<R> {
             // Tauri cleans up as the plugin's own hook would (the plugin then starts the installer
             // and ends the process).
             .on_before_exit(move || {
+                stopped.store(true, Ordering::SeqCst);
                 crate::before_exit(&app);
                 app.cleanup_before_exit();
             })
+            // Windows: the installer starts the app again. The plugin adds this itself only
+            // together with the arguments of this start (`install` leaves those out).
+            .installer_arg("/R")
             .build()
             .map_err(|err| UpdateError::CheckFailed(err.to_string()))?;
         let update = updater
@@ -281,15 +353,25 @@ impl<R: Runtime> UpdateSource for PluginSource<R> {
         let (update, bytes) = downloaded
             .as_ref()
             .ok_or_else(|| UpdateError::NotReady("the update is not downloaded yet".into()))?;
+        // Read before the installation: shutting down for it hides the windows.
+        let arguments = restart_arguments(window_open(&self.app));
+        // Windows: the plugin can pass on the arguments of this start or none. They are right only
+        // if they are the ones wanted; otherwise the app starts with its window.
+        let same = std::env::args_os().skip(1).eq(arguments.iter().cloned());
         // Verifies the bytes once more, then: macOS swaps the bundle; Windows starts the
         // installer and ends the process (after `before_exit`).
-        update
+        let result = update
+            .clone()
+            .restart_after_install(same)
             .install(bytes)
-            .map_err(|err| map_error(err, UpdateError::InstallFailed))?;
-        tracing::info!(version = %update.version, "update installed; restarting");
-        // Through the event loop, so the core shuts down as on every quit.
-        self.app.request_restart();
-        Ok(())
+            .map_err(|err| map_error(err, UpdateError::InstallFailed));
+        match &result {
+            Ok(()) => tracing::info!(version = %update.version, "update installed; restarting"),
+            Err(err) => tracing::error!(%err, "update not installed"),
+        }
+        after_install(result, self.stopped.load(Ordering::SeqCst), || {
+            request_restart(&self.app, arguments);
+        })
     }
 }
 

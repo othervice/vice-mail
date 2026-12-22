@@ -1300,7 +1300,7 @@ mod tests {
 
     fn matched(css: &str, html: &str, id: &str) -> Vec<String> {
         let sheet = StyleSheet::parse(css);
-        let dom = dom::parse_document(html);
+        let dom = dom::parse_document(html).expect("parses");
         let node = element(&dom, id);
         let mut out = Vec::new();
         sheet
@@ -1391,7 +1391,7 @@ mod tests {
     fn specificity_orders_rules() {
         let html = "<html><body><p id='p' class='c'>x</p></body></html>";
         let sheet = StyleSheet::parse("#p{color:red}\n.c{color:blue !important}\np{color:green}");
-        let dom = dom::parse_document(html);
+        let dom = dom::parse_document(html).expect("parses");
         let node = element(&dom, "p");
         let mut out = Vec::new();
         sheet

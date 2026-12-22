@@ -61,7 +61,7 @@ fn assert_allowlisted(html: &str) {
     for banned in ["<script", "<img", "<style", "<svg"] {
         assert!(!lower.contains(banned), "{banned:?} in {html}");
     }
-    let parsed = dom::parse_document(html);
+    let parsed = dom::parse_document(html).expect("parses");
     dom::walk(&parsed.document, |visit| {
         if let Visit::Enter(node) = visit
             && let NodeData::Element { name, attrs, .. } = &node.data

@@ -1596,6 +1596,161 @@ fn the_guard_sees_the_nesting_the_parser_builds() {
     eprintln!("guard vs parser: {cases} documents, {parsed} parsed, none deeper than the limit");
 }
 
+/// Nodes html5ever creates for `html`, counted by a tree sink of its own that stops creating new
+/// ones at `limit` (so a finding cannot fill the memory).
+fn created_nodes(html: &str, limit: usize) -> usize {
+    use std::borrow::Cow;
+    use std::cell::Cell;
+
+    use html5ever::interface::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
+    use html5ever::tendril::{StrTendril, TendrilSink};
+    use html5ever::{Attribute, QualName};
+    use markup5ever_rcdom::{Handle, RcDom};
+
+    struct Counting {
+        dom: RcDom,
+        created: Cell<usize>,
+        limit: usize,
+    }
+
+    impl Counting {
+        fn count(&self) {
+            self.created.set(self.created.get() + 1);
+            // Unwinds out of the parser; the caller reads "over the limit" from it.
+            assert!(self.created.get() <= self.limit, "over the limit");
+        }
+    }
+
+    impl TreeSink for Counting {
+        type Handle = Handle;
+        type Output = usize;
+        type ElemName<'a> = <RcDom as TreeSink>::ElemName<'a>;
+
+        fn finish(self) -> usize {
+            self.created.get()
+        }
+        fn parse_error(&self, _: Cow<'static, str>) {}
+        fn get_document(&self) -> Handle {
+            self.dom.get_document()
+        }
+        fn elem_name<'a>(&'a self, target: &'a Handle) -> Self::ElemName<'a> {
+            self.dom.elem_name(target)
+        }
+        fn create_element(
+            &self,
+            name: QualName,
+            attrs: Vec<Attribute>,
+            flags: ElementFlags,
+        ) -> Handle {
+            self.count();
+            self.dom.create_element(name, attrs, flags)
+        }
+        fn create_comment(&self, text: StrTendril) -> Handle {
+            self.count();
+            self.dom.create_comment(text)
+        }
+        fn create_pi(&self, target: StrTendril, data: StrTendril) -> Handle {
+            self.count();
+            self.dom.create_pi(target, data)
+        }
+        fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
+            self.dom.append(parent, child);
+        }
+        fn append_based_on_parent_node(
+            &self,
+            element: &Handle,
+            previous: &Handle,
+            child: NodeOrText<Handle>,
+        ) {
+            self.dom
+                .append_based_on_parent_node(element, previous, child);
+        }
+        fn append_doctype_to_document(&self, a: StrTendril, b: StrTendril, c: StrTendril) {
+            self.dom.append_doctype_to_document(a, b, c);
+        }
+        fn get_template_contents(&self, target: &Handle) -> Handle {
+            self.dom.get_template_contents(target)
+        }
+        fn same_node(&self, x: &Handle, y: &Handle) -> bool {
+            self.dom.same_node(x, y)
+        }
+        fn set_quirks_mode(&self, mode: QuirksMode) {
+            self.dom.set_quirks_mode(mode);
+        }
+        fn append_before_sibling(&self, sibling: &Handle, node: NodeOrText<Handle>) {
+            self.dom.append_before_sibling(sibling, node);
+        }
+        fn add_attrs_if_missing(&self, target: &Handle, attrs: Vec<Attribute>) {
+            self.dom.add_attrs_if_missing(target, attrs);
+        }
+        fn remove_from_parent(&self, target: &Handle) {
+            self.dom.remove_from_parent(target);
+        }
+        fn reparent_children(&self, node: &Handle, parent: &Handle) {
+            self.dom.reparent_children(node, parent);
+        }
+        fn is_mathml_annotation_xml_integration_point(&self, handle: &Handle) -> bool {
+            self.dom.is_mathml_annotation_xml_integration_point(handle)
+        }
+    }
+
+    let sink = Counting {
+        dom: RcDom::default(),
+        created: Cell::new(0),
+        limit,
+    };
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        html5ever::parse_document(sink, html5ever::ParseOpts::default()).one(html)
+    }))
+    .unwrap_or(limit + 1)
+}
+
+/// Stage 31 review: formatting elements the parser re-creates in every paragraph turned 25 KB of
+/// mail into 150 MB. Whatever `render_html` hands to the parser may not create more nodes than
+/// its input plus the fixed allowance (`guard::Budget`).
+#[test]
+fn the_guard_bounds_the_nodes_the_parser_creates() {
+    const ALLOWANCE: usize = 100_000;
+    let mut rng = seeded(0x31_2026);
+    let campaign = Campaign::new();
+    let (mut cases, mut parsed) = (0, 0);
+    while campaign.more(cases / 10) {
+        let case = cases;
+        cases += 1;
+        // Few different tokens per document, so that openings meet their closings. At most
+        // 600 formatting elements and 300 paragraphs: 180,000 elements without the guard.
+        let some: Vec<&str> = (0..5).map(|_| *rng.pick(DESYNC_TOKENS)).collect();
+        let open = *rng.pick(&["<div>", "<p>", "<table><td>", ""]);
+        let mut html = String::from(open);
+        let around: Vec<&str> = (0..rng.below(5)).map(|_| *rng.pick(&some)).collect();
+        for id in 0..300 + rng.below(300) {
+            html.push_str(&format!("<b id={id}>"));
+            around.iter().for_each(|token| html.push_str(token));
+            if case % 3 == 0 {
+                html.push_str("<table></b></table>");
+            }
+        }
+        for _ in 0..rng.below(4) {
+            html.push_str(rng.pick(&some));
+        }
+        html.push_str(rng.pick(&["</div>", "</p>", "</td></table>"]));
+        html.push_str(&"<p>x".repeat(300));
+        let rendered = render_html(&html, &RenderOptions::new(common::token()));
+        if rendered.fallback.is_some() {
+            continue;
+        }
+        parsed += 1;
+        let limit = html.len() + ALLOWANCE;
+        assert!(
+            created_nodes(&html, limit) <= limit,
+            "case {case}: more than {limit} nodes from {} bytes; start: {:?}",
+            html.len(),
+            &html[..html.floor_char_boundary(200)]
+        );
+    }
+    eprintln!("guard vs parser: {cases} documents, {parsed} parsed, none with too many nodes");
+}
+
 /// Replays one file through the preview decoders, for triage of a campaign finding or a sample:
 /// `MAIL_CONTENT_PREVIEW_FILE=<path> [MAIL_CONTENT_PREVIEW_KIND=image|pdf|text]
 /// cargo test -p mail-content --test fuzz -- --ignored replay_preview_file --nocapture`.

@@ -7,7 +7,6 @@ use std::fmt;
 
 use crate::compose::{Block, fragment, html_blocks};
 use crate::dom::{self, Descend, NodeData, Visit};
-use crate::guard;
 
 /// Largest input accepted (pasted HTML from word processors can be large).
 pub const MAX_SNIPPET_INPUT_BYTES: usize = 2 << 20;
@@ -100,13 +99,12 @@ fn notes(html: &str) -> SanitizeNotes {
 }
 
 fn notes_with(html: &str, keep_cid_images: bool) -> SanitizeNotes {
-    if guard::check(html).is_err() {
+    let Ok(parsed) = dom::parse_document(html) else {
         return SanitizeNotes {
             images_removed: 0,
             formatting_simplified: true,
         };
-    }
-    let parsed = dom::parse_document(html);
+    };
     let mut notes = SanitizeNotes::default();
     dom::walk(&parsed.document, |visit| {
         if let Visit::Enter(node) = visit
