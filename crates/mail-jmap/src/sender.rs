@@ -4,7 +4,8 @@
 //! `EmailSubmission/set`, whose `onSuccessDestroyEmail` removes the imported copy again; the
 //! engine files its own Sent copy, as for IMAP. Everything up to the submission request is
 //! "nothing sent" (`Err`); a refused submission is a rejection (the imported copy is removed);
-//! a submission request whose answer never arrives is unclear and never repeated.
+//! a submission request whose answer never arrives, does not mention the submission or is an
+//! error that may have had an effect (`serverPartialFail`) is unclear and never repeated.
 
 use mail_model::{
     Access, BackendError, ConnectConfig, Envelope, MailSender, RecipientRefusal, SendFuture,
@@ -190,14 +191,26 @@ impl JmapSender {
             }
             Err(err) => return Ok(SendOutcome::Unclear(err.to_string())),
         };
-        let args = match responses.get("s", "EmailSubmission/set") {
-            Ok(args) => args,
-            Err(err) => {
+        let args = match responses.raw("s") {
+            Ok(Ok(args)) => args,
+            Ok(Err(err)) if err.guarantees_no_effect() => {
                 self.discard(&client, &session, &email_id).await;
-                return Err(err);
+                return Err(err.into_backend("EmailSubmission/set"));
             }
+            // The submission may exist: never sent again by itself. The imported copy stays, the
+            // submission may still need it.
+            Ok(Err(err)) => {
+                return Ok(SendOutcome::Unclear(
+                    err.into_backend("EmailSubmission/set").to_string(),
+                ));
+            }
+            Err(err) => return Ok(SendOutcome::Unclear(err.to_string())),
         };
-        if let Some(created) = args.get("created").and_then(|c| c.get("s")) {
+        if let Some(created) = args
+            .get("created")
+            .and_then(|c| c.get("s"))
+            .filter(|created| !created.is_null())
+        {
             let id = created.get("id").and_then(Value::as_str).unwrap_or("?");
             return Ok(SendOutcome::Accepted(SmtpReply {
                 code: 250,
@@ -205,11 +218,16 @@ impl JmapSender {
                 text: format!("accepted as JMAP submission {}", error::short(id)),
             }));
         }
-        let err = args
+        let Some(err) = args
             .get("notCreated")
             .and_then(|n| n.get("s"))
+            .filter(|err| !err.is_null())
             .cloned()
-            .unwrap_or(Value::Null);
+        else {
+            return Ok(SendOutcome::Unclear(
+                "the server named the submission neither created nor refused".into(),
+            ));
+        };
         self.discard(&client, &session, &email_id).await;
         Ok(SendOutcome::Rejected(rejection(&err)))
     }
