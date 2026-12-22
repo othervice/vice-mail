@@ -739,6 +739,7 @@ pub fn run() {
         }
         if let RunEvent::Exit = event {
             before_exit(handle);
+            updater::restart_if_requested(handle);
         }
     });
 }

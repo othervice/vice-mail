@@ -847,7 +847,12 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   loads wait in the shell and are emitted once the page says it listens (`mainWindowReady`).
   The new-mail popup no longer closes with the main window; it opens while the main window is
   closed and not while the app quits. A start with `--background` (the login item, 0070) opens no
-  window.
+  window; until a main window was open, closing the popup does not end the app, whatever "keep
+  running" says. After an update the app starts with its window, or with `--background` if none
+  was open; the arguments of the earlier start (a link, a file) are not repeated
+  (`updater::restart_arguments`; Windows: started with its window unless the app itself had been
+  started with `--background` only). If Windows does not start the installer after the core was
+  shut down for it, the app restarts.
 - The tray icon (stage 21, 0069): Windows always (the way back to a closed window), macOS unless
   switched off (`menuBarIcon`); unread count (macOS: the item's title; Windows: drawn into the
   icon, `badge::on_icon`, and in the tooltip), menu Open, New Message, Pause Notifications (1 h,
