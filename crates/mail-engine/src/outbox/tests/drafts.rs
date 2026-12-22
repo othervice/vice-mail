@@ -211,6 +211,66 @@ async fn a_version_of_a_draft_deleted_meanwhile_does_not_bring_it_back() {
     bed.outbox.shutdown().await;
 }
 
+/// The second version did reach the server, but the draft was deleted as a message before the
+/// outbox knew: that version goes, and the deleted one lies in the trash.
+#[tokio::test]
+async fn a_version_that_arrived_for_a_draft_deleted_meanwhile_is_removed() {
+    let bed = bed().await;
+    let draft = draft(&bed).await;
+    let first = save(&bed, &draft, "save-1").await;
+    bed.wait(first.id, OperationState::Confirmed).await;
+    bed.sync().await;
+    let edited = bed
+        .store
+        .save_draft(draft.id.clone(), content("two"))
+        .await
+        .expect("edit");
+    lock(&bed.server).cut_after = Some("APPEND");
+    let second = save(&bed, &edited, "save-2").await;
+    while !bed.offline.load(Ordering::SeqCst) {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    assert_eq!(lock(&bed.server).find("draft@fake").len(), 2);
+    let drafts = bed.mailbox("Drafts").await;
+    let copy = bed
+        .store
+        .list_messages(drafts, None, 10)
+        .await
+        .expect("list")
+        .items[0]
+        .id;
+    let deleted = bed
+        .outbox
+        .apply(
+            MailAction::Delete,
+            vec![mail_model::MessageRef {
+                mailbox_id: drafts,
+                message_id: copy,
+            }],
+        )
+        .await
+        .expect("delete");
+    let moved = bed.op_of(deleted.batch).await;
+
+    decided(&bed, &second).await;
+    bed.wait(moved.id, OperationState::Confirmed).await;
+    let remove = bed
+        .store
+        .operations(bed.account, None, 10)
+        .await
+        .expect("operations")
+        .into_iter()
+        .find(|op| op.payload.kind() == OperationKind::RemoveCopy)
+        .expect("its removal goes through the outbox");
+    bed.wait(remove.id, OperationState::Confirmed).await;
+    {
+        let server = lock(&bed.server);
+        assert_eq!(server.find("draft@fake"), [("Trash".to_owned(), 1)]);
+        assert_eq!(server.count("APPEND"), 2, "nothing sent again");
+    }
+    bed.outbox.shutdown().await;
+}
+
 #[tokio::test]
 async fn a_version_of_a_draft_being_sent_keeps_the_record_of_the_older_copy() {
     let bed = bed().await;

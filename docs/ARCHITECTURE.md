@@ -378,7 +378,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   rejected login the queue waits for a successful sync login or new credentials (`Outbox::wake`);
   a new action tries again at most every 5 minutes.
 - Stage 31: a draft version is appended (again) only for a draft with the same account and
-  Message-ID that is neither deleted nor frozen. A send is queued only for the draft version it was
+  Message-ID that is neither deleted nor frozen. One that arrives after the draft was deleted as a
+  message (0095) is removed again (`remove_copy`); the deleted version goes to the trash. A send is queued only for the draft version it was
   built from (`DraftVersion`); if the draft changed meanwhile, the message is built again.
 - From stage 16 (0033), **Send and archive:** `SendJob.archive_original` (per draft, for
   replies via the setting `compose.archive_on_reply`) schedules, only in the transaction that confirms the

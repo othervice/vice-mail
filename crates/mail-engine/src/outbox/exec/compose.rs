@@ -340,8 +340,11 @@ impl<W: MailWriter> Step<'_, W> {
         }
     }
 
+    /// Removes the version a new one replaces. Not for a draft deleted as a message meanwhile
+    /// (0095): that version is what the user moved to the trash, and its move still waits.
     async fn remove_replaced(
         &mut self,
+        source: &AppendSource,
         replaced: Option<&ServerCopy>,
         new: Option<&ServerCopy>,
     ) -> Result<(), StepError> {
@@ -349,6 +352,15 @@ impl<W: MailWriter> Step<'_, W> {
             return Ok(());
         };
         if new.is_some_and(|n| n.uid == old.uid && n.mailbox.name == old.mailbox.name) {
+            return Ok(());
+        }
+        if let AppendSource::Draft { draft, .. } = source
+            && self
+                .store
+                .draft(draft.clone())
+                .await?
+                .is_some_and(|draft| draft.deleted.is_some())
+        {
             return Ok(());
         }
         // The new version is on the server, so the append counts; the old one stays beside it.
@@ -479,7 +491,8 @@ impl<W: MailWriter> Step<'_, W> {
                 uid,
                 message_id_header: message_id_header.clone(),
             };
-            self.remove_replaced(replace.as_ref(), Some(&copy)).await?;
+            self.remove_replaced(&source, replace.as_ref(), Some(&copy))
+                .await?;
             self.appended(&op, Some(copy));
             return Ok(());
         }
@@ -508,7 +521,7 @@ impl<W: MailWriter> Step<'_, W> {
         let mut planned = op;
         planned.payload = OperationPayload::Append {
             target: target.clone(),
-            source,
+            source: source.clone(),
             message_id_header: message_id_header.clone(),
             draft_flag,
             mark: Some(mark),
@@ -533,7 +546,7 @@ impl<W: MailWriter> Step<'_, W> {
                     uid,
                     message_id_header: message_id_header.clone(),
                 });
-                self.remove_replaced(replace.as_ref(), copy.as_ref())
+                self.remove_replaced(&source, replace.as_ref(), copy.as_ref())
                     .await?;
                 self.appended(&op, copy);
             }
