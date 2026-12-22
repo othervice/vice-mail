@@ -57,6 +57,8 @@ struct Server {
     logins: usize,
     /// Commands with this name are refused with this, before anything happens.
     refuse: BTreeMap<&'static str, BackendError>,
+    /// The same for the next command of that name only.
+    refuse_once: BTreeMap<&'static str, BackendError>,
 }
 
 impl Server {
@@ -165,6 +167,9 @@ impl FakeWriter {
             self.offline.store(true, Ordering::SeqCst);
             self.broken = true;
             return Err(BackendError::ConnectionLost(format!("cut before {verb}")));
+        }
+        if let Some(err) = server.refuse_once.remove(verb) {
+            return Err(err);
         }
         if let Some(err) = server.refuse.get(verb) {
             return Err(err.clone());
@@ -964,6 +969,116 @@ async fn refusals_fail_and_revert_and_can_be_retried() {
     assert!(again.id > op.id, "queued again at the end");
     bed.wait(again.id, OperationState::Confirmed).await;
     assert_eq!(lock(&bed.server).find("m1@fake"), [("Gone".to_owned(), 1)]);
+    bed.outbox.shutdown().await;
+}
+
+/// The inbox does not open, though it exists: the queued move fails and the message shows again.
+#[tokio::test]
+async fn a_folder_that_does_not_open_right_now_is_not_gone() {
+    let bed = Bed::new(1, true).await;
+    // What the adapter makes of a NO without a known code.
+    lock(&bed.server)
+        .refuse
+        .insert("SELECT", BackendError::MailboxNotFound("INBOX".into()));
+    let at = bed.inbox_ref(1).await;
+    let result = bed
+        .outbox
+        .apply(MailAction::Archive, vec![at])
+        .await
+        .expect("apply");
+    let op = bed.op_of(result.batch).await;
+    let failed = bed.wait(op.id, OperationState::Failed).await;
+    assert_eq!(
+        failed.last_error.map(|e| e.code),
+        Some(mail_model::ErrorCode::ServerRejected)
+    );
+    assert_eq!(bed.inbox_ref(1).await, at, "back in the inbox locally");
+    lock(&bed.server).refuse.clear();
+    bed.outbox.retry(op.id).await.expect("retry");
+    let again = bed.op_of(result.batch).await;
+    bed.wait(again.id, OperationState::Confirmed).await;
+
+    // Really gone: a conflict, as before.
+    let bed = Bed::new(1, true).await;
+    let at = bed.inbox_ref(1).await;
+    lock(&bed.server).boxes.remove("INBOX");
+    let result = bed
+        .outbox
+        .apply(MailAction::Archive, vec![at])
+        .await
+        .expect("apply");
+    let op = bed.op_of(result.batch).await;
+    let op = bed.wait(op.id, OperationState::Conflict).await;
+    assert_eq!(op.conflict, Some(ConflictReason::MailboxGone));
+    bed.outbox.shutdown().await;
+}
+
+/// After a cut the server refuses SELECT for a while: the move stays in flight and is decided
+/// once the server answers, without a second copy and without hiding the message.
+#[tokio::test]
+async fn a_move_in_flight_waits_until_the_server_shows_what_happened() {
+    for happened in [true, false] {
+        let bed = Bed::new(1, true).await;
+        {
+            let mut server = lock(&bed.server);
+            if happened {
+                server.cut_after = Some("UID MOVE");
+            } else {
+                server.cut_before = Some("UID MOVE");
+            }
+        }
+        let at = bed.inbox_ref(1).await;
+        let result = bed
+            .outbox
+            .apply(MailAction::Archive, vec![at])
+            .await
+            .expect("apply");
+        let op = bed.op_of(result.batch).await;
+        bed.wait(op.id, OperationState::InFlight).await;
+        while !bed.offline.load(Ordering::SeqCst) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        lock(&bed.server).refuse_once.insert(
+            "SELECT",
+            BackendError::Rejected("SELECT: NO [UNAVAILABLE] later".into()),
+        );
+        bed.offline.store(false, Ordering::SeqCst);
+        bed.outbox.wake(bed.account);
+        let done = bed.wait(op.id, OperationState::Confirmed).await;
+        assert!(done.attempts >= 2, "the check in between counts: {done:?}");
+        assert_eq!(
+            lock(&bed.server).find("m1@fake"),
+            [("Archive".to_owned(), 1)],
+            "exactly once (happened: {happened})"
+        );
+        bed.outbox.shutdown().await;
+    }
+}
+
+/// The same, but the server never opens the folder again: the move fails, and the message shows.
+#[tokio::test]
+async fn a_move_that_cannot_be_checked_fails_and_shows_the_message() {
+    let bed = Bed::new(1, true).await;
+    lock(&bed.server).cut_before = Some("UID MOVE");
+    let at = bed.inbox_ref(1).await;
+    let result = bed
+        .outbox
+        .apply(MailAction::Archive, vec![at])
+        .await
+        .expect("apply");
+    let op = bed.op_of(result.batch).await;
+    while !bed.offline.load(Ordering::SeqCst) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    lock(&bed.server).refuse.insert(
+        "SELECT",
+        BackendError::Rejected("SELECT: NO [UNAVAILABLE] later".into()),
+    );
+    bed.offline.store(false, Ordering::SeqCst);
+    bed.outbox.wake(bed.account);
+    let failed = bed.wait(op.id, OperationState::Failed).await;
+    assert_eq!(failed.attempts, outbox_config().max_attempts);
+    assert_eq!(bed.inbox_ref(1).await, at, "back in the inbox locally");
     bed.outbox.shutdown().await;
 }
 

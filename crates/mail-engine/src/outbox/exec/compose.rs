@@ -273,23 +273,22 @@ impl<W: MailWriter> Step<'_, W> {
     }
 
     /// A copy with `message_id` that arrived in `target` at or above `mark` (this operation's).
+    /// The inner error: the server does not say (see [`Step::unknown`]).
     async fn find_new_copy(
         &mut self,
         target: &TargetMailbox,
         mark: TargetMark,
         message_id: &str,
-    ) -> Result<Option<Uid>, StepError> {
+    ) -> Result<Result<Option<Uid>, BackendError>, StepError> {
         // A fresh SELECT: an earlier one of the same mailbox has an old UIDNEXT.
         self.conn.selected = None;
-        let opened = match self.conn.open(&target.name).await {
+        let opened = match self.open(&target.name).await? {
             Ok(opened) => opened,
-            Err(err) => {
-                refusal(err)?;
-                return Ok(None);
-            }
+            Err(BackendError::MailboxNotFound(_)) => return Ok(Ok(None)),
+            Err(err) => return Ok(Err(err)),
         };
         if opened.uid_validity != mark.uid_validity || opened.uid_next <= mark.uid_next {
-            return Ok(None);
+            return Ok(Ok(None));
         }
         let arrived = self
             .conn
@@ -297,17 +296,17 @@ impl<W: MailWriter> Step<'_, W> {
             .fetch_headers(&opened, &UidSet::range(mark.uid_next, Uid::MAX))
             .await
             .map_err(lost)?;
-        Ok(arrived
+        Ok(Ok(arrived
             .iter()
             .filter(|h| h.message_id.as_deref() == Some(message_id))
             .map(|h| h.uid)
-            .max())
+            .max()))
     }
 
     /// Removes `copy` if its UID still holds its Message-ID. `Some` if the server refused, so the
     /// copy may still be there.
     async fn remove_if_ours(&mut self, copy: &ServerCopy) -> Result<Option<IpcError>, StepError> {
-        let opened = match self.conn.open(&copy.mailbox.name).await {
+        let opened = match self.open(&copy.mailbox.name).await? {
             Ok(opened) => opened,
             // The folder is gone, and the copy with it.
             Err(BackendError::MailboxNotFound(_)) => return Ok(None),
@@ -461,12 +460,18 @@ impl<W: MailWriter> Step<'_, W> {
         else {
             return Ok(());
         };
-        if op.state == OperationState::InFlight
-            && let Some(mark) = mark
-            && let Some(uid) = self
+        let arrived = match mark.filter(|_| op.state == OperationState::InFlight) {
+            Some(mark) => match self
                 .find_new_copy(&target, mark, &message_id_header)
                 .await?
-        {
+            {
+                Ok(found) => found.map(|uid| (mark, uid)),
+                // Sending it again now could make a second copy.
+                Err(why) => return self.unknown(vec![op], why).await,
+            },
+            None => None,
+        };
+        if let Some((mark, uid)) = arrived {
             tracing::info!(account = %self.account, operation = %op.id, "append had arrived; finishing it");
             let copy = ServerCopy {
                 mailbox: target.clone(),
@@ -516,10 +521,11 @@ impl<W: MailWriter> Step<'_, W> {
             Ok(appended) => {
                 let uid = match appended {
                     Some(at) if at.uid_validity == mark.uid_validity => Some(at.uid),
-                    _ => {
-                        self.find_new_copy(&target, mark, &message_id_header)
-                            .await?
-                    }
+                    // Refused: the version is there, its UID just stays unknown.
+                    _ => self
+                        .find_new_copy(&target, mark, &message_id_header)
+                        .await?
+                        .unwrap_or_default(),
                 };
                 let copy = uid.map(|uid| ServerCopy {
                     mailbox: target.clone(),
