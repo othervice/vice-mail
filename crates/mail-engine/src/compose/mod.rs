@@ -90,6 +90,8 @@ const READ_RECEIPTS_KEY: &str = "compose.read_receipts";
 const ATTACHMENT_REMINDER_KEY: &str = "compose.attachment_reminder";
 /// Longest request id of a send (the UI sends a UUID).
 const MAX_REQUEST_ID: usize = 64;
+/// How often "send" builds the message again because the draft changed meanwhile.
+const SEND_TRIES: usize = 3;
 /// How long creating a reply waits for the original's body to be fetched.
 const BODY_WAIT: Duration = Duration::from_secs(30);
 /// Drafts saved after a restart wait this long before going to the server.
@@ -1670,17 +1672,44 @@ impl<C: Connector> Compose<C> {
         at: Option<i64>,
     ) -> Result<OutgoingMail, CoreError> {
         valid_request_id(&request)?;
+        for _ in 1..SEND_TRIES {
+            match self.build_and_queue(&id, &request, at).await {
+                // Saved or moved to another account while the message was built.
+                Err(CoreError::Draft(DraftError::Changed(_))) => {
+                    tracing::info!(
+                        "the draft changed while its message was built; building it again"
+                    );
+                }
+                other => return other,
+            }
+        }
+        self.build_and_queue(&id, &request, at).await
+    }
+
+    /// The send that a frozen draft waits for ("send" pressed twice).
+    async fn queued_send(&self, draft: &StoredDraft) -> Result<OutgoingMail, CoreError> {
+        if let Some(op) = draft.outgoing
+            && let Some(op) = self.inner.store.operation(op).await?
+            && let Some(mail) = outgoing::outgoing_mail(&op, self.now())
+        {
+            return Ok(mail);
+        }
+        Err(CoreError::Draft(DraftError::Sending(draft.id.clone())))
+    }
+
+    /// One try of [`Compose::send_at`]: `Changed` when the draft is not the one the message was
+    /// built from any more; nothing is recorded then.
+    async fn build_and_queue(
+        &self,
+        id: &DraftId,
+        request: &str,
+        at: Option<i64>,
+    ) -> Result<OutgoingMail, CoreError> {
+        let id = id.clone();
         let store = &self.inner.store;
         let draft = self.stored(&id).await?;
         if draft.state != DraftState::Editing {
-            if let Some(op) = draft.outgoing
-                && let Some(op) = store.operation(op).await?
-                && let Some(mail) = outgoing::outgoing_mail(&op, self.now())
-            {
-                // The same press of "send" twice: the send that is already queued.
-                return Ok(mail);
-            }
-            return Err(CoreError::Draft(DraftError::Sending(id)));
+            return self.queued_send(&draft).await;
         }
         let account = store
             .account(draft.account)
@@ -1802,6 +1831,12 @@ impl<C: Connector> Compose<C> {
         };
         let lock = self.inner.outbox.files_lock();
         let held = lock.lock().await;
+        // Every send of a draft is recorded under this lock. One recorded while this message was
+        // built owns the frozen files: they are neither written again nor removed.
+        let now_stored = self.stored(&id).await?;
+        if now_stored.state != DraftState::Editing {
+            return self.queued_send(&now_stored).await;
+        }
         let root = self.inner.root.clone();
         let (message_file, sent_file) = (job.file.clone(), job.sent_file.clone());
         blocking(move || {
@@ -1810,7 +1845,13 @@ impl<C: Connector> Compose<C> {
         })
         .await??;
         let change = match store
-            .enqueue_send(id.clone(), job, not_before, request)
+            .enqueue_send(
+                id.clone(),
+                Some(draft.version()),
+                job,
+                not_before,
+                request.to_owned(),
+            )
             .await
         {
             Ok(change) => change,

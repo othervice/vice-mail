@@ -455,6 +455,29 @@ async fn a_version_waiting_for_the_old_drafts_folder_never_gets_there() {
     );
 }
 
+/// Stage 31: two sends of one draft at the same time (two windows) are one send, and the second
+/// does not take the frozen files away from the first.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_sends_of_a_draft_at_once_send_it_once() {
+    let bed = bed().await;
+    for n in 0..5 {
+        let subject = format!("Twice {n}");
+        let draft = written(&bed, &subject).await;
+        let (one, two) = tokio::join!(
+            bed.core.send_draft(draft.id.clone(), format!("one-{n}")),
+            bed.core.send_draft(draft.id.clone(), format!("two-{n}")),
+        );
+        let operations: Vec<_> = [one, two]
+            .into_iter()
+            .filter_map(|r| r.ok().map(|mail| mail.operation_id))
+            .collect();
+        assert!(!operations.is_empty());
+        assert!(operations.iter().all(|o| *o == operations[0]));
+        sent(&bed, bed.account, &subject).await;
+        submitted(&bed, &subject);
+    }
+}
+
 /// Stage 31: the messages of a move or copy between accounts are fetched without holding up a
 /// send.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

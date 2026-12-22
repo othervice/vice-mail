@@ -301,7 +301,7 @@ mod tests {
         };
         let change = f
             .store
-            .enqueue_send(id.clone(), job, Some(at), format!("req-{n}"))
+            .enqueue_send(id.clone(), None, job, Some(at), format!("req-{n}"))
             .await
             .expect("send");
         let op = change

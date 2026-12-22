@@ -240,7 +240,7 @@ async fn a_version_of_a_draft_being_sent_keeps_the_record_of_the_older_copy() {
         redirect: false,
     };
     bed.store
-        .enqueue_send(draft.id.clone(), job, Some(i64::MAX), "send".into())
+        .enqueue_send(draft.id.clone(), None, job, Some(i64::MAX), "send".into())
         .await
         .expect("send");
 

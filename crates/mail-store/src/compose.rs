@@ -24,7 +24,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::StoreError;
 use crate::accounts::{self, account_id_at, conversion_error};
-use crate::compose_api::{DraftContent, NewDraftRow, StoredDraft};
+use crate::compose_api::{DraftContent, DraftVersion, NewDraftRow, StoredDraft};
 use crate::outbox::{
     self, DELETE_OPERATION, FINISH_OPERATION, LATER_OPERATION, Recorder, account_writes,
     json_error, operation, payload_text, repeated, require_operation, require_writes,
@@ -812,6 +812,7 @@ pub(crate) fn enqueue_save(
 pub(crate) fn enqueue_send(
     conn: &Connection,
     id: &DraftId,
+    built_from: Option<DraftVersion>,
     job: SendJob,
     not_before: Option<i64>,
     request: &str,
@@ -827,6 +828,9 @@ pub(crate) fn enqueue_send(
     }
     if draft.state != DraftState::Editing {
         return Err(StoreError::Draft(DraftError::Sending(id.clone())));
+    }
+    if built_from.is_some_and(|version| version != draft.version()) {
+        return Err(StoreError::Draft(DraftError::Changed(id.clone())));
     }
     let mut recorder = Recorder::new(
         conn,
