@@ -140,3 +140,21 @@ describe("a missing folder in a mixed list", () => {
     expect(prompt.closest("[inert]")).toBeNull();
   });
 });
+
+describe("an Undo that did not work", () => {
+  const BATCH = { addresses: [], messages: [] } as unknown as Extract<ComfortNotice, { type: "contactSpam" }>["undo"];
+  it.each<[string, ComfortNotice]>([
+    ["unsnooze_messages", { type: "snoozed", count: 1, until: now + 1000, messageIds: [1] }],
+    ["clear_follow_up", { type: "followUpSet", count: 1, due: now + 1000, answered: 0, messageIds: [1] }],
+    ["unblock_sender", { type: "sendersBlocked", addresses: ["a@example.org", "b@example.org"] }],
+    ["undo_contact_spam", { type: "contactSpam", email: "a@example.org", name: "A", undo: BATCH, moved: 1, kept: 0 }],
+    ["mark_spam_locally", { type: "spamCleared", messageIds: [1] }],
+  ])("%s: says so", async (command, notice) => {
+    const core = mockCore({ accounts: [ADA], fail: (cmd) => (cmd === command ? ipcError("internal") : undefined) });
+    comfortNoticeText(createI18n("en").t, "en", notice).undo?.(createQueryClient());
+    await waitFor(() => {
+      expect(useNoticeStore.getState().notices.map((n) => n.content)).toMatchObject([{ kind: "error", context: "undo", error: { code: "internal" } }]);
+    });
+    expect(core.callsOf(command).length).toBe(notice.type === "sendersBlocked" ? 2 : 1);
+  });
+});
