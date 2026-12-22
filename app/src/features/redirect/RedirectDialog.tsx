@@ -68,9 +68,11 @@ function RedirectDialog({ target }: { target: RedirectTarget }) {
       if (event.target instanceof Node && !containsAcrossLayers(panelRef.current, event.target)) close();
     };
     const onDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || (event.target instanceof Node && containsAcrossLayers(panelRef.current, event.target))) return;
-      event.preventDefault();
+      if (event.target instanceof Node && containsAcrossLayers(panelRef.current, event.target)) return;
+      // Also while the focus is lost to the page: no key acts on the mail behind the dialog.
       event.stopPropagation();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
       close();
     };
     document.addEventListener("pointerdown", onPointerDown, true);
@@ -113,6 +115,8 @@ function RedirectDialog({ target }: { target: RedirectTarget }) {
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The dialog's keys are its own: no shortcut of the window behind it (Delete, E, …) runs.
+    event.stopPropagation();
     if (event.key === "Escape" && !event.defaultPrevented) {
       event.preventDefault();
       close();

@@ -280,3 +280,43 @@ describe("closing never loses text", () => {
     expect((await screen.findByTestId("composer-problem")).textContent).toContain("It is kept on this device.");
   });
 });
+
+describe("a dialog's keys are its own", () => {
+  const KEYS = ["Delete", "Backspace", "#", "e"];
+
+  it("no key pressed in “Discard draft?” acts on the mail behind it, also with the focus lost", async () => {
+    const { core, user } = await setup();
+    await user.click(screen.getByTestId("composer-discard"));
+    const dialog = await screen.findByTestId("composer-confirm-discard");
+    for (const key of KEYS) {
+      fireEvent.keyDown(within(dialog).getByTestId("confirm-dialog-cancel"), { key });
+      fireEvent.keyDown(document.body, { key });
+    }
+    await pause();
+    expect(core.callsOf("apply_action")).toEqual([]);
+    expect(useNoticeStore.getState().notices).toEqual([]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByTestId("composer-confirm-discard")).toBeNull();
+    });
+  });
+
+  it("nor one pressed on a button of the redirect dialog", async () => {
+    const { core, items } = await setup();
+    const id = items[0]?.id ?? 0;
+    // The mail behind it is selected, so a shortcut would have something to act on.
+    await screen.findByRole("option", { selected: true });
+    act(() => {
+      useRedirectStore.setState({ target: { accountId: ADA.id, messageId: id } });
+    });
+    const cancel = await screen.findByTestId("redirect-cancel");
+    for (const key of KEYS) {
+      fireEvent.keyDown(cancel, { key });
+      fireEvent.keyDown(document.body, { key });
+    }
+    await pause();
+    expect(core.callsOf("apply_action")).toEqual([]);
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(screen.queryByTestId("redirect-dialog")).toBeNull();
+  });
+});
