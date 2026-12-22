@@ -48,7 +48,7 @@ Im Projektordner eine neue Sitzung öffnen und schreiben:
 | 28 | [HTML-Signaturen](stages/28-html-signaturen.md) | fertig (0.1.7) | Signaturen aus HTML-Quelltext mit Tabellen, Farben und eingebetteten Bildern (0096); ergibt 0.1.7 |
 | 29 | [Rückmeldungen zu 0.1.7](stages/29-rueckmeldungen-0-1-7.md) | fertig (0.1.8) | Absenderadresse im Composer über alle Konten wählen, alle Menüs im Fenster halten; ergibt 0.1.8 |
 | 30 | [Rückmeldungen zu 0.1.8](stages/30-rueckmeldungen-0-1-8.md) | sammeln | Updates von selbst installieren, kurzer Ton bei neuer Mail; ergibt 0.1.10 |
-| 31 | [Fehler aus dem Code-Review](stages/31-code-review-0-1-8.md) | in Arbeit | Funde des Code-Reviews von 0.1.8 beheben; ergibt 0.1.9, vor Stufe 30 |
+| 31 | [Fehler aus dem Code-Review](stages/31-code-review-0-1-8.md) | fertig (0.1.9) | Funde des Code-Reviews von 0.1.8 beheben; ergibt 0.1.9, vor Stufe 30 |
 | 15 | [Veröffentlichung](stages/15-veroeffentlichung.md) | wartet auf Mensch (alles ohne Veröffentlichung fertig) | öffentliches Repo, signierte Builds, Updates |
 
 Status: `offen`, `in Arbeit`, `wartet auf Mensch`, `fertig`.
