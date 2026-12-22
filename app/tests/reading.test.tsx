@@ -69,6 +69,7 @@ function link(overrides: Partial<LinkInfo> = {}): LinkInfo {
  * marks read only with writes on, see actions.test.tsx).
  */
 const READING_COMMANDS = new Set([
+  "draft_saves_ready",
   "get_app_info",
   // Stage 22 (decision 0079): whether Mica lies behind the window (asked the shell once).
   "get_window_backdrop",
