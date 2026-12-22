@@ -337,6 +337,29 @@ impl<C: Connector> Session<'_, C> {
     }
 }
 
+/// The part of a thread to load: of `ids` (the newest of the thread's `total` messages, oldest
+/// first) those up to and including `until`, and of these the newest `max`. Also how many
+/// earlier messages are left out. If `until` is older than all of `ids` (a very long thread), it
+/// stands alone: the reply must answer it, never a newer message (nothing is counted then).
+fn cut_thread(
+    ids: &[MessageId],
+    total: u32,
+    until: Option<MessageId>,
+    max: usize,
+) -> (Vec<MessageId>, u32) {
+    let end = match until {
+        Some(until) => match ids.iter().position(|id| *id == until) {
+            Some(at) => at + 1,
+            None => return (vec![until], 0),
+        },
+        None => ids.len(),
+    };
+    let start = end.saturating_sub(max);
+    let not_listed = total.saturating_sub(u32::try_from(ids.len()).unwrap_or(u32::MAX));
+    let left_out = not_listed.saturating_add(u32::try_from(start).unwrap_or(u32::MAX));
+    (ids[start..end].to_vec(), left_out)
+}
+
 /// Changes the key of a profile in the keychain, then runs `save` for the profile. If that
 /// fails, the stored profile still names its earlier server, so the earlier key is put back; a
 /// new key must never stay with a server it was not entered for (V-02). If it cannot be put
@@ -497,14 +520,16 @@ impl<C: Connector> AppCore<C> {
     }
 
     /// The thread of `message`, oldest first, up to and including `message` when `until` is
-    /// set. Fails with `ai_not_permitted` before any body is loaded when the provider is not
-    /// local and the account has no cloud permission.
+    /// set: at most the newest `max` messages, chosen before any body is loaded, and how many
+    /// earlier ones that leaves out. Fails with `ai_not_permitted` before any body is loaded
+    /// when the provider is not local and the account has no cloud permission.
     async fn ai_thread(
         &self,
         session: &Session<'_, C>,
         message: MessageId,
         until: bool,
-    ) -> Result<Vec<MailInput>, CoreError> {
+        max: usize,
+    ) -> Result<(Vec<MailInput>, u32), CoreError> {
         let store = self.store_ref()?;
         let Some(summary) = store.message_summary(message).await? else {
             return Err(CoreError::NotFound(format!("message {}", message.0)));
@@ -515,26 +540,26 @@ impl<C: Connector> AppCore<C> {
             }));
         }
         let view = store.thread(message, None).await?;
-        let mut inputs = Vec::new();
-        for entry in &view.messages {
+        let ids: Vec<MessageId> = view
+            .messages
+            .iter()
+            .filter(|entry| entry.message.account_id == summary.account_id)
+            .map(|entry| entry.message.id)
+            .collect();
+        let (ids, left_out) = cut_thread(&ids, view.total, until.then_some(message), max);
+        let mut inputs = Vec::with_capacity(ids.len());
+        for id in ids {
             if session.cancel.is_cancelled() {
                 return Err(CoreError::Ai(AiFailure::Cancelled));
             }
-            let Some(member) = store.message_summary(entry.message.id).await? else {
-                continue;
-            };
-            if member.account_id != summary.account_id {
-                continue;
-            }
-            inputs.push(self.ai_mail_input(&member).await);
-            if until && member.id == message {
-                break;
+            if let Some(member) = store.message_summary(id).await? {
+                inputs.push(self.ai_mail_input(&member).await);
             }
         }
         if inputs.is_empty() {
             inputs.push(self.ai_mail_input(&summary).await);
         }
-        Ok(inputs)
+        Ok((inputs, left_out))
     }
 
     fn ai_context<'z>(&self, language: AnswerLanguage, zone: &'z LocalZone) -> Context<'z> {
@@ -822,10 +847,14 @@ impl<C: Connector> AppCore<C> {
         session: &Session<'_, C>,
         message: MessageId,
     ) -> Result<mail_ai::PreparedSummary, CoreError> {
-        let thread = self.ai_thread(session, message, false).await?;
+        let budget = Budget::THREAD;
+        let (thread, left_out) = self
+            .ai_thread(session, message, false, budget.max_mails)
+            .await?;
         let zone = LocalZone::system();
         let context = self.ai_context(self.ai_language().await, &zone);
-        mail_ai::prepare_summary(&session.profile.model, &thread, Budget::THREAD, &context)
+        mail_ai::prepare_summary(&session.profile.model, &thread, budget, &context)
+            .map(|prepared| prepared.with_left_out(left_out))
             .map_err(failure)
     }
 
@@ -893,7 +922,10 @@ impl<C: Connector> AppCore<C> {
         session: &Session<'_, C>,
         message: MessageId,
     ) -> Result<mail_ai::PreparedReply, CoreError> {
-        let thread = self.ai_thread(session, message, true).await?;
+        let budget = Budget::THREAD;
+        let (thread, left_out) = self
+            .ai_thread(session, message, true, budget.max_mails)
+            .await?;
         let account = thread
             .last()
             .map(|mail| mail.account)
@@ -916,9 +948,10 @@ impl<C: Connector> AppCore<C> {
             &session.profile.model,
             &thread,
             user.as_ref(),
-            Budget::THREAD,
+            budget,
             &context,
         )
+        .map(|prepared| prepared.with_left_out(left_out))
         .map_err(failure)
     }
 
