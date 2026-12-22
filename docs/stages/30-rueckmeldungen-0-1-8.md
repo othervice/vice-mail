@@ -1,6 +1,7 @@
 # Stufe 30 — Rückmeldungen zu 0.1.8
 
-**Ziel:** Rückmeldungen und Wünsche zu 0.1.8 sammeln und gesammelt als 0.1.9 umsetzen.
+**Ziel:** Rückmeldungen und Wünsche zu 0.1.8 sammeln und gesammelt als 0.1.10 umsetzen (0.1.9 ist das
+Fehler-Update der Stufe 31).
 
 **Anlass:** Test von 0.1.8 ab 09.12.2026. Wie bisher: erst alles sammeln, gebaut wird erst, wenn
 der Mensch sagt, dass die Liste vollständig ist.
