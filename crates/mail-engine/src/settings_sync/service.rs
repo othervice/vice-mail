@@ -1453,21 +1453,29 @@ impl<C: Connector> AppCore<C> {
         Ok(status)
     }
 
-    /// Answers "server settings changed on another device" (decision 0040). `apply` takes the
+    /// Answers "server settings changed on another device" (decision 0040) for the change the
+    /// user saw. `apply` takes the
     /// new servers: writing is switched off and the stored password is removed, so it never
     /// reaches servers named only by the sync folder; the account then asks for its password.
     /// Otherwise this device keeps its servers and the same change is not offered again.
-    /// `not_found` if no change waits for `account`.
+    /// `not_found` if exactly this change does not wait (any more): a pass may have brought
+    /// other servers in between, which the user must see first.
     pub async fn resolve_server_change(
         &self,
-        account: AccountId,
+        shown: SyncServerChange,
         apply: bool,
     ) -> Result<SettingsSyncStatus, CoreError> {
+        let account = shown.account_id;
+        let shown = mail_store::AccountServerChange {
+            account,
+            imap: shown.imap,
+            smtp: shown.smtp,
+        };
         if apply {
-            self.apply_server_change(account).await?;
+            self.apply_server_change(shown).await?;
         } else {
             self.store_ref()?
-                .dismiss_account_server_change(account)
+                .dismiss_account_server_change(shown)
                 .await?;
         }
         tracing::info!(%account, apply, "server change from the settings sync resolved");

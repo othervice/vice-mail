@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { settingsSyncIpc, type AccountId, type SettingsSyncStatus } from "../../services/ipc";
+import { settingsSyncIpc, type AccountId, type SettingsSyncStatus, type SyncServerChange } from "../../services/ipc";
 import { invalidateAccountData } from "../accounts/queries";
 
 export const settingsSyncQueryKey = ["settingsSync", "status"] as const;
@@ -80,7 +80,7 @@ export function useResolveSyncQuestion() {
  */
 export function useResolveServerChange() {
   return useStatusMutation(
-    ({ accountId, apply }: { accountId: AccountId; apply: boolean }) => settingsSyncIpc.resolveServerChange(accountId, apply),
+    ({ change, apply }: { change: SyncServerChange; apply: boolean }) => settingsSyncIpc.resolveServerChange(change, apply),
     { after: invalidateAccountData },
   );
 }

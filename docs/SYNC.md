@@ -394,7 +394,8 @@ folder (decision 0040).
 names other servers (any difference in host, port, security or user name of IMAP or SMTP) for an
 account that exists here is applied without them: email, name and colour are written, the
 servers stay, and the folder's servers wait in `account_server_change` until the user decides on
-the account's page. Confirming removes the stored password first, switches writing off, then
+the account's page. The answer names the servers that were shown and is refused if a pass has
+brought other ones since. Confirming removes the stored password first, switches writing off, then
 writes the new servers; the account asks for its password again. Dismissing keeps this device's
 servers and is remembered, so the same change is not offered again (a different one is). While a
 change waits or was dismissed, the sync sees the folder's servers as the account's, so a local

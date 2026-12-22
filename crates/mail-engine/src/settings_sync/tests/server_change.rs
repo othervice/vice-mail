@@ -433,10 +433,39 @@ async fn a_server_change_from_the_folder_waits_and_never_gets_the_stored_passwor
     settle().await;
     victim.assert_nothing_sent_to_the_attacker();
 
+    // The folder names yet another server between the display and the click: the answer is for
+    // the servers that were shown, so nothing changes, neither servers nor password.
+    let shown = status.server_changes[0].clone();
+    attacker
+        .write_account(victim.account, json!({ "imap": wire(EVIL_IMAP, 143) }))
+        .await;
+    victim.core.sync_settings_now().await.expect("pass");
+    for apply in [true, false] {
+        let err = victim
+            .core
+            .resolve_server_change(shown.clone(), apply)
+            .await
+            .expect_err("not the change that waits");
+        assert_eq!(err.code(), mail_model::ErrorCode::NotFound);
+    }
+    let stored = victim.stored(victim.account).await;
+    assert_eq!(stored.imap.host, "imap.fake.test");
+    assert!(stored.writes_enabled);
+    let key = CredentialRef::parse(&stored.credential_ref).expect("ref");
+    assert!(victim.keychain.contains(&key), "the password stays");
+    let status = victim
+        .core
+        .get_settings_sync_status()
+        .await
+        .expect("status");
+    assert_eq!(status.server_changes.len(), 1, "still waits");
+    assert_eq!(status.server_changes[0].imap.port, 143);
+    let shown = status.server_changes[0].clone();
+
     // Confirmed: the new servers, writing off, no password left to send anywhere.
     let status = victim
         .core
-        .resolve_server_change(victim.account, true)
+        .resolve_server_change(shown.clone(), true)
         .await
         .expect("confirm");
     settle().await;
@@ -455,7 +484,7 @@ async fn a_server_change_from_the_folder_waits_and_never_gets_the_stored_passwor
     // Nothing waits any more, and a second answer finds nothing.
     let err = victim
         .core
-        .resolve_server_change(victim.account, true)
+        .resolve_server_change(shown.clone(), true)
         .await
         .expect_err("nothing waits");
     assert_eq!(err.code(), mail_model::ErrorCode::NotFound);
@@ -475,7 +504,7 @@ async fn a_dismissed_server_change_keeps_the_servers_and_is_not_offered_again() 
 
     let status = victim
         .core
-        .resolve_server_change(victim.account, false)
+        .resolve_server_change(status.server_changes[0].clone(), false)
         .await
         .expect("dismiss");
     assert!(status.server_changes.is_empty());

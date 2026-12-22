@@ -384,7 +384,7 @@ async fn other_servers_from_the_folder_wait_for_the_user() {
 
     // Dismissed: not offered again for the same change, offered for a different one.
     store
-        .dismiss_account_server_change(local.id)
+        .dismiss_account_server_change(waiting[0].clone())
         .await
         .expect("dismiss");
     assert!(
@@ -395,7 +395,9 @@ async fn other_servers_from_the_folder_wait_for_the_user() {
             .is_empty()
     );
     assert!(matches!(
-        store.dismiss_account_server_change(local.id).await,
+        store
+            .dismiss_account_server_change(waiting[0].clone())
+            .await,
         Err(crate::StoreError::NotFound(_))
     ));
     store
@@ -421,9 +423,25 @@ async fn other_servers_from_the_folder_wait_for_the_user() {
         )
         .await
         .expect("apply");
+    // The first change was shown, but another one waits now: neither answer applies to it.
+    let shown_before = waiting[0].clone();
     let waiting = store.account_server_changes().await.expect("changes");
     assert_eq!(waiting.len(), 1, "a different change is offered");
     assert_eq!(waiting[0].imap.port, 143);
+    assert!(matches!(
+        store
+            .confirm_account_server_change(shown_before.clone())
+            .await,
+        Err(crate::StoreError::NotFound(_))
+    ));
+    assert!(matches!(
+        store.dismiss_account_server_change(shown_before).await,
+        Err(crate::StoreError::NotFound(_))
+    ));
+    assert_eq!(
+        store.account_server_changes().await.expect("changes"),
+        waiting
+    );
 
     // Confirmed: the folder's servers, writing off, the account needs its password again; the
     // record keeps its version (table and folder agree now).
@@ -433,7 +451,7 @@ async fn other_servers_from_the_folder_wait_for_the_user() {
         .expect("read")
         .expect("row");
     let confirmed = store
-        .confirm_account_server_change(local.id)
+        .confirm_account_server_change(waiting[0].clone())
         .await
         .expect("confirm");
     assert_eq!(confirmed.imap.host, "imap.attacker.example");
@@ -458,7 +476,9 @@ async fn other_servers_from_the_folder_wait_for_the_user() {
         .expect("row");
     assert_eq!(after.version, before.version);
     assert!(matches!(
-        store.confirm_account_server_change(local.id).await,
+        store
+            .confirm_account_server_change(waiting[0].clone())
+            .await,
         Err(crate::StoreError::NotFound(_))
     ));
 

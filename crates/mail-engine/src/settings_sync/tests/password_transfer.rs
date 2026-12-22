@@ -590,7 +590,7 @@ async fn an_account_with_other_servers_here_is_not_given() {
     let status = w.b.core.sync_settings_now().await.expect("pass");
     assert_eq!(status.server_changes.len(), 1);
     w.b.core
-        .resolve_server_change(w.bob, true)
+        .resolve_server_change(status.server_changes[0].clone(), true)
         .await
         .expect("take the new servers");
     assert_eq!(w.bob_on_b().await.imap.host, "imap.elsewhere.example");
