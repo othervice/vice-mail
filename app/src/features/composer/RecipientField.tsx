@@ -5,7 +5,7 @@ import { cx } from "../../components/cx";
 import { FLOATING_LAYER, inBody, useFloating } from "../../components/floating";
 import { contactListIpc, toCoreError, type Address, type ContactListSummary, type ContactSuggestion, type CoreError } from "../../services/ipc";
 import { useContactListSuggestions } from "../contacts/groups/queries";
-import { addAddresses, addressFull, addressLabel, looksLikeAddress, parseAddressList, sameAddress } from "./addresses";
+import { addAddresses, addressFull, addressLabel, completeAddress, looksLikeAddress, parseAddressList, sameAddress } from "./addresses";
 import { useContactSuggestions } from "./queries";
 
 /**
@@ -50,7 +50,7 @@ type Option = { kind: "group"; group: ContactListSummary } | { kind: "contact"; 
  * Recipients as chips. Typing a comma, semicolon or Enter (or leaving the field) turns the text
  * into chips; pasting a list splits it. Backspace in the empty field removes the last chip.
  * Suggestions come from addresses of earlier mail (WAI-ARIA combobox: Up and Down choose, Enter
- * or Tab takes, Escape closes). A chip that cannot be an address is marked; the core checks every
+ * or Tab takes, Escape closes); a whole address typed out wins over them. A chip that cannot be an address is marked; the core checks every
  * address again when the message is sent. Stage 29 (decision 0098): the suggestions lie over
  * everything, as wide as the row's content, and stay inside the window (`useFloating`): the
  * composer's fields scroll, and the list was cut off at their end.
@@ -77,18 +77,24 @@ export function RecipientField({
   const row = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const [text, setText] = useState("");
-  const [active, setActive] = useState(0);
+  /** The option the user moved to with the arrow keys; null: the first one is offered. */
+  const [active, setActive] = useState<number | null>(null);
   const [closed, setClosed] = useState(false);
   const suggestions = useContactSuggestions(text);
   const groupSuggestions = useContactListSuggestions(onGroup ? text : "");
   const [groupError, setGroupError] = useState<CoreError | null>(null);
   const options: Option[] = [
     ...(onGroup ? (groupSuggestions.data ?? []).map((group): Option => ({ kind: "group", group })) : []),
-    ...(suggestions.data ?? [])
+    ...suggestions
       .filter((s) => !addresses.some((a) => sameAddress(a, suggestionAddress(s))))
       .map((contact): Option => ({ kind: "contact", contact })),
   ];
   const listOpen = !closed && text.trim() !== "" && options.length > 0;
+  // A whole address typed out wins over the suggestions, but for this very address with its name;
+  // one chosen with the arrow keys is taken all the same.
+  const typed = completeAddress(text);
+  const offered = typed ? options.findIndex((o) => o.kind === "contact" && sameAddress(typed, suggestionAddress(o.contact))) : 0;
+  const highlighted = active !== null ? Math.min(active, options.length - 1) : offered;
   useFloating({ open: listOpen, anchor: row, floating: list, width: "content" });
   const invalid = addresses.filter((a) => !looksLikeAddress(a.email) || a.email.toLowerCase() === refused?.toLowerCase());
 
@@ -96,7 +102,7 @@ export function RecipientField({
     const parsed = parseAddressList(value);
     if (parsed.length > 0) onChange(addAddresses(addresses, parsed));
     setText("");
-    setActive(0);
+    setActive(null);
   };
   // Stage 19: a group becomes its members (the parent adds them when they arrived).
   const takeGroup = (group: ContactListSummary) => {
@@ -114,7 +120,7 @@ export function RecipientField({
     if (option.kind === "group") takeGroup(option.group);
     else onChange(addAddresses(addresses, [suggestionAddress(option.contact)]));
     setText("");
-    setActive(0);
+    setActive(null);
   };
   const remove = (address: Address) => {
     onChange(addresses.filter((a) => a !== address));
@@ -125,7 +131,7 @@ export function RecipientField({
     if (listOpen && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
       event.preventDefault();
       const step = event.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (i + step + options.length) % options.length);
+      setActive(highlighted < 0 && step < 0 ? options.length - 1 : (highlighted + step + options.length) % options.length);
       return;
     }
     if (listOpen && event.key === "Escape") {
@@ -134,7 +140,7 @@ export function RecipientField({
       setClosed(true);
       return;
     }
-    const chosen = listOpen ? options[Math.min(active, options.length - 1)] : undefined;
+    const chosen = listOpen ? options[highlighted] : undefined;
     if ((event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) && chosen) {
       event.preventDefault();
       take(chosen);
@@ -211,7 +217,7 @@ export function RecipientField({
             aria-expanded={listOpen}
             aria-controls={listId}
             aria-autocomplete="list"
-            aria-activedescendant={listOpen ? `${listId}-${String(Math.min(active, options.length - 1))}` : undefined}
+            aria-activedescendant={listOpen && highlighted >= 0 ? `${listId}-${String(highlighted)}` : undefined}
             aria-invalid={invalid.length > 0 || undefined}
             aria-describedby={invalid.length > 0 ? invalidId : undefined}
             autoComplete="off"
@@ -219,7 +225,7 @@ export function RecipientField({
             onChange={(e) => {
               const value = e.target.value;
               setClosed(false);
-              setActive(0);
+              setActive(null);
               // A comma or semicolon typed (or dropped in) ends an entry.
               if (/[,;]\s*$/.test(value) && !/"[^"]*$/.test(value)) commit(value);
               else setText(value);
@@ -267,7 +273,7 @@ export function RecipientField({
                 key={option.kind === "group" ? `group-${option.group.id}` : option.contact.email}
                 id={`${listId}-${String(index)}`}
                 role="option"
-                aria-selected={index === Math.min(active, options.length - 1)}
+                aria-selected={index === highlighted}
                 // The input keeps the focus; a click takes the option.
                 onMouseDown={(e) => {
                   e.preventDefault();
@@ -278,7 +284,7 @@ export function RecipientField({
                 }}
                 className={cx(
                   "flex cursor-default flex-col px-3 py-1",
-                  index === Math.min(active, options.length - 1) ? "bg-selected" : "hover:bg-hover",
+                  index === highlighted ? "bg-selected" : "hover:bg-hover",
                 )}
                 data-testid={option.kind === "group" ? "recipient-group-suggestion" : "recipient-suggestion"}
               >

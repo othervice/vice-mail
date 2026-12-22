@@ -8,6 +8,16 @@ export function looksLikeAddress(email: string): boolean {
   return /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+$/.test(email) && !email.endsWith(".") && !email.includes("..");
 }
 
+/**
+ * The text is one whole address (with a domain that ends like one: "anna@example" may still be the
+ * start of a longer one). Typed out, it is what the user means, not a suggestion that contains it.
+ */
+export function completeAddress(text: string): Address | null {
+  const [entry, ...more] = splitAddressList(text);
+  const address = entry !== undefined && more.length === 0 ? parseAddress(entry) : null;
+  return address && looksLikeAddress(address.email) && /\.[^.@]{2,}$/.test(address.email.slice(address.email.lastIndexOf("@"))) ? address : null;
+}
+
 /** One typed or pasted entry: `Name <a@b>`, `"Last, First" <a@b>`, `<a@b>` or `a@b`. */
 export function parseAddress(entry: string): Address | null {
   const text = entry.trim();

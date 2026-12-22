@@ -8,6 +8,7 @@ import {
   type AccountId,
   type ComposeIdentity,
   type ComposeSettings,
+  type ContactSuggestion,
   type CoreEvent,
   type DraftId,
   type OutgoingMail,
@@ -28,6 +29,7 @@ export const draftDeletedQueryKey = (draftId: DraftId) => ["draftDeleted", draft
 export const OUTGOING_PAGE_SIZE = 200;
 /** Suggestions under a recipient field. */
 export const CONTACT_SUGGESTIONS = 8;
+const NO_SUGGESTIONS: readonly ContactSuggestion[] = [];
 /** Wait after the last key before asking for suggestions (contract: about 150 ms). */
 export const CONTACT_DEBOUNCE_MS = 150;
 
@@ -153,8 +155,11 @@ export function useScheduledSendsAtStart() {
   });
 }
 
-/** Suggestions for what is typed in a recipient field, asked for once typing pauses. */
-export function useContactSuggestions(query: string) {
+/**
+ * Suggestions for what is typed in a recipient field, asked for once typing pauses. None while the
+ * text is ahead of the pause: rows for an earlier text would put the wrong person in on Enter.
+ */
+export function useContactSuggestions(query: string): readonly ContactSuggestion[] {
   const [debounced, setDebounced] = useState(query);
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -165,12 +170,14 @@ export function useContactSuggestions(query: string) {
     };
   }, [query]);
   const term = debounced.trim();
-  return useQuery({
+  const current = term.length > 0 && term === query.trim();
+  const suggestions = useQuery({
     queryKey: ["contacts", term] as const,
     queryFn: () => composeIpc.searchContacts(term, CONTACT_SUGGESTIONS),
-    enabled: term.length > 0 && term === query.trim(),
+    enabled: current,
     staleTime: 30_000,
   });
+  return current ? (suggestions.data ?? NO_SUGGESTIONS) : NO_SUGGESTIONS;
 }
 
 /** Puts new send states into the outbox list of the account (newest first) without a reload. */
