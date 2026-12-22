@@ -11,22 +11,91 @@
 //!    by window.
 //! 5. New messages (stored UIDNEXT up to the UIDNEXT of this EXAMINE), newest window first.
 //!    Unread ones are announced with `newMail`, except during the mailbox's first sync.
-//! 6. First sync: the rest below `sync_low_uid`, newest first, one window per transaction;
+//! 6. Messages the server has among those synced before, but the store does not (a move that
+//!    ended in a conflict, or headers the server left out): fetched again, without an
+//!    announcement. Not those the user moved or deleted, and each only a few times ([`Omitted`]).
+//! 7. First sync: the rest below `sync_low_uid`, newest first, one window per transaction;
 //!    progress is the lowest stored UID, so an interrupted sync continues where it stopped.
+//!
+//! A refused header FETCH is repeated in halves until the refused messages are alone; those are
+//! left out (step 6 tries them again). Any other refusal skips the mailbox in this pass; neither
+//! keeps the rest of the account from syncing.
 //!
 //! A full pass lists the mailboxes first (one LIST-STATUS round trip) and deletes orphaned
 //! messages at the end, unless a mailbox was in its first sync or skipped.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::{Mutex, PoisonError};
 
 use mail_model::{
     BackendError, CoreError, MailBackend, MailboxId, MailboxRole, MessageHeader, ModSeq,
-    SelectedMailbox, SyncProgress, Uid, UidSet,
+    SelectedMailbox, SyncProgress, Uid, UidSet, UidValidity,
 };
 use mail_store::{MailboxBaseline, MailboxSyncState, Store, StoreError};
 
 use super::SyncConfig;
 use super::session::Reporter;
+
+/// How often the headers of one message are asked for again after the server left them out, per
+/// run of the app.
+const OMITTED_TRIES: u8 = 3;
+
+/// Most refused header FETCHes while halving one window. One damaged message in a window of 500
+/// takes about 10; a server that refuses everything is given up on instead.
+const MAX_REFUSALS: usize = 64;
+
+/// Messages the server lists but whose headers it did not send, by mailbox, with the times they
+/// were asked for. Lives as long as the account's supervisor, across reconnects, so such messages
+/// are not fetched again with every pass; the next start of the app tries again.
+#[derive(Debug, Default)]
+pub(crate) struct Omitted(Mutex<HashMap<MailboxId, (UidValidity, BTreeMap<Uid, u8>)>>);
+
+impl Omitted {
+    fn with<R>(
+        &self,
+        id: MailboxId,
+        uv: UidValidity,
+        f: impl FnOnce(&mut BTreeMap<Uid, u8>) -> R,
+    ) -> R {
+        let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (generation, tries) = all.entry(id).or_insert_with(|| (uv, BTreeMap::new()));
+        if *generation != uv {
+            *generation = uv;
+            tries.clear();
+        }
+        f(tries)
+    }
+
+    /// Asked for `window`, got `headers`.
+    fn asked(&self, id: MailboxId, uv: UidValidity, window: &UidSet, headers: &[MessageHeader]) {
+        let missing = window.difference(&UidSet::from_uids(headers.iter().map(|h| h.uid)));
+        self.with(id, uv, |tries| {
+            for uid in missing.iter() {
+                let n = tries.entry(uid).or_insert(0);
+                *n = n.saturating_add(1);
+            }
+        });
+    }
+
+    /// These are left out on purpose and not asked for again.
+    fn leave_out(&self, id: MailboxId, uv: UidValidity, uids: impl Iterator<Item = Uid>) {
+        self.with(id, uv, |tries| {
+            tries.extend(uids.map(|uid| (uid, OMITTED_TRIES)));
+        });
+    }
+
+    /// The messages not to ask for again.
+    fn given_up(&self, id: MailboxId, uv: UidValidity) -> UidSet {
+        self.with(id, uv, |tries| {
+            UidSet::from_uids(
+                tries
+                    .iter()
+                    .filter(|(_, n)| **n >= OMITTED_TRIES)
+                    .map(|(uid, _)| *uid),
+            )
+        })
+    }
+}
 
 /// Which mailboxes a pass covers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +175,7 @@ pub(crate) async fn run<B: MailBackend>(
     store: &Store,
     config: &SyncConfig,
     reporter: &Reporter,
+    omitted: &Omitted,
     scope: Scope,
 ) -> Result<PassOutcome, SyncError> {
     let account = reporter.account();
@@ -150,9 +220,18 @@ pub(crate) async fn run<B: MailBackend>(
 
     let mut outcome = PassOutcome::default();
     for state in &states {
-        match sync_mailbox(backend, store, config, reporter, state).await? {
-            Some(first_sync) => outcome.first_sync_seen |= first_sync,
-            None => outcome.skipped = true,
+        match sync_mailbox(backend, store, config, reporter, omitted, state).await {
+            Ok(first_sync) => outcome.first_sync_seen |= first_sync,
+            // Gone since LIST, or refused (no permission, temporarily unavailable, a command the
+            // server cannot carry out here): one unreadable folder must not keep the rest of the
+            // account from syncing. The next pass tries again.
+            Err(SyncError::Backend(
+                err @ (BackendError::MailboxNotFound(_) | BackendError::Rejected(_)),
+            )) => {
+                tracing::warn!(mailbox = state.mailbox_id.0, error = %err, "mailbox skipped in this pass");
+                outcome.skipped = true;
+            }
+            Err(err) => return Err(err),
         }
     }
 
@@ -165,26 +244,18 @@ pub(crate) async fn run<B: MailBackend>(
     Ok(outcome)
 }
 
-/// Syncs one mailbox. `Some(first_sync)` says whether it was in its first sync; `None` means it
-/// could not be opened and was skipped (the next full pass lists the mailboxes again).
+/// Syncs one mailbox. Returns whether it was in its first sync. A refusal of the server is the
+/// mailbox's alone; see [`run`].
 async fn sync_mailbox<B: MailBackend>(
     backend: &mut B,
     store: &Store,
     config: &SyncConfig,
     reporter: &Reporter,
+    omitted: &Omitted,
     state: &MailboxSyncState,
-) -> Result<Option<bool>, SyncError> {
+) -> Result<bool, SyncError> {
     let id = state.mailbox_id;
-    let selected = match backend.open_mailbox(&state.name).await {
-        Ok(selected) => selected,
-        // Gone since LIST, or refused (no permission, temporarily unavailable): one unreadable
-        // folder must not keep the rest of the account from syncing.
-        Err(err @ (BackendError::MailboxNotFound(_) | BackendError::Rejected(_))) => {
-            tracing::warn!(mailbox = id.0, error = %err, "mailbox skipped in this pass");
-            return Ok(None);
-        }
-        Err(err) => return Err(err.into()),
-    };
+    let selected = backend.open_mailbox(&state.name).await?;
     let uv = selected.uid_validity;
 
     let mut uid_next = state.uid_next;
@@ -216,7 +287,7 @@ async fn sync_mailbox<B: MailBackend>(
         && modseq == selected.highest_modseq
         && known.len() == u64::from(selected.exists);
     if unchanged {
-        return Ok(Some(false));
+        return Ok(false);
     }
 
     let server = backend.search_uids(&selected).await?;
@@ -250,8 +321,7 @@ async fn sync_mailbox<B: MailBackend>(
         let gmail = backend.capabilities().gmail;
         while !rest.is_empty() {
             let (window, more) = rest.split_highest(u64::from(config.window));
-            let mut headers = backend.fetch_headers(&selected, &window).await?;
-            without_sync_records(&mut headers);
+            let headers = fetch_window(backend, omitted, &selected, id, &window).await?;
             fetched_new += headers.len();
             let in_window = count_unread(&headers);
             let report = store.store_headers(id, uv, headers, None).await?;
@@ -273,6 +343,37 @@ async fn sync_mailbox<B: MailBackend>(
         }
     }
 
+    // Synced before, on the server, but not here. A new message whose headers were left out just
+    // now waits for the next pass.
+    let synced = low.map_or_else(UidSet::new, |low| {
+        within(&server, low, stored_next.saturating_sub(1))
+    });
+    let missing = synced
+        .difference(&known)
+        .difference(&omitted.given_up(id, uv));
+    if !missing.is_empty() {
+        let mut rest = missing.difference(&store.uids_taken_out(id, uv).await?);
+        while !rest.is_empty() {
+            let (window, more) = rest.split_highest(u64::from(config.window.max(1)));
+            let mut headers = fetch_window(backend, omitted, &selected, id, &window).await?;
+            // Marked deleted: what a move leaves behind on servers without UID EXPUNGE. It was
+            // taken out on purpose, also when the outbox has forgotten it by now.
+            let deleted = |h: &MessageHeader| h.flags.deleted;
+            omitted.leave_out(id, uv, headers.iter().filter(|h| deleted(h)).map(|h| h.uid));
+            headers.retain(|h| !deleted(h));
+            if !headers.is_empty() {
+                tracing::info!(
+                    mailbox = id.0,
+                    found = headers.len(),
+                    "messages missing here fetched again"
+                );
+                store.store_headers(id, uv, headers, None).await?;
+                reporter.messages_changed(id);
+            }
+            rest = more;
+        }
+    }
+
     // First sync, newest first.
     if let Some(low) = low.filter(|l| *l > 1) {
         let mut remaining = within(&server, 1, low - 1);
@@ -288,8 +389,7 @@ async fn sync_mailbox<B: MailBackend>(
         while !remaining.is_empty() {
             let (window, rest) = remaining.split_highest(u64::from(size.max(1)));
             size = config.window;
-            let mut headers = backend.fetch_headers(&selected, &window).await?;
-            without_sync_records(&mut headers);
+            let headers = fetch_window(backend, omitted, &selected, id, &window).await?;
             let new_low = if rest.is_empty() {
                 1
             } else {
@@ -306,7 +406,65 @@ async fn sync_mailbox<B: MailBackend>(
             remaining = rest;
         }
     }
-    Ok(Some(first_sync))
+    Ok(first_sync)
+}
+
+/// The headers of `window`, without settings sync records; what the server left out is noted in
+/// `omitted`. A refused FETCH is repeated in halves: one message the server cannot read must not
+/// hide the others.
+async fn fetch_window<B: MailBackend>(
+    backend: &mut B,
+    omitted: &Omitted,
+    selected: &SelectedMailbox,
+    id: MailboxId,
+    window: &UidSet,
+) -> Result<Vec<MessageHeader>, BackendError> {
+    let uv = selected.uid_validity;
+    let mut headers = Vec::new();
+    let mut parts = vec![window.clone()];
+    let mut refusals = 0;
+    while let Some(part) = parts.pop() {
+        match backend.fetch_headers(selected, &part).await {
+            Ok(found) => headers.extend(found),
+            Err(BackendError::Rejected(text)) => {
+                refusals += 1;
+                if refused_for_now(&text) || refusals > MAX_REFUSALS {
+                    return Err(BackendError::Rejected(text));
+                }
+                if part.len() <= 1 {
+                    tracing::warn!(mailbox = id.0, uid = part.min(), error = %text, "headers of one message refused; left out");
+                    continue;
+                }
+                let (newer, older) = part.split_highest(part.len().div_ceil(2));
+                parts.push(older);
+                parts.push(newer);
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    omitted.asked(id, uv, window, &headers);
+    let before: Vec<Uid> = headers.iter().map(|h| h.uid).collect();
+    without_sync_records(&mut headers);
+    if headers.len() != before.len() {
+        let kept: BTreeSet<Uid> = headers.iter().map(|h| h.uid).collect();
+        omitted.leave_out(id, uv, before.into_iter().filter(|uid| !kept.contains(uid)));
+    }
+    Ok(headers)
+}
+
+/// Whether a refused command says that the server is busy, not that it cannot read a message
+/// (RFC 5530 codes, HTTP and JMAP errors): asking for less does not help then.
+fn refused_for_now(text: &str) -> bool {
+    [
+        "[UNAVAILABLE]",
+        "[LIMIT]",
+        "[INUSE]",
+        "[EXPUNGEISSUED]",
+        "HTTP ",
+        "serverUnavailable",
+    ]
+    .iter()
+    .any(|code| text.contains(code))
 }
 
 /// Flags of the stored messages. Returns whether any stored flag changed.

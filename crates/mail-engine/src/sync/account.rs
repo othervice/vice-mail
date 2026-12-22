@@ -2,7 +2,7 @@
 //! out the backoff, and publishes the account's status.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use mail_model::{
@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
+use super::pass::Omitted;
 use super::session::{Session, SessionEvent, SessionOutput};
 use super::{Env, emit};
 use crate::credentials::Login;
@@ -166,6 +167,8 @@ impl<C: MailConnector + 'static> Supervisor<C> {
         let mut jitter = SplitMix64::from_entropy();
         let mut session: Option<Session> = None;
         let mut retry_at: Option<Instant> = None;
+        // Across reconnects: which messages the server lists without sending their headers.
+        let omitted = Arc::new(Omitted::default());
         // Stage 14: whether the access token was renewed after a rejection since the last
         // successful connection (only once).
         let mut token_renewed = false;
@@ -186,7 +189,7 @@ impl<C: MailConnector + 'static> Supervisor<C> {
                                 .connect_config(&self.account.imap, login.secret);
                             crate::protocols::for_account(&mut config, &self.account);
                             config.auth = login.auth;
-                            session = Some(Session::start(&self.env, id, config));
+                            session = Some(Session::start(&self.env, id, config, &omitted));
                         }
                         Err(err) => {
                             action = machine.handle(
