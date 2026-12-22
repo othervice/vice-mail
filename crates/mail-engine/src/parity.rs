@@ -468,21 +468,33 @@ impl<C: Connector> AppCore<C> {
         let reading = self.reading_ref()?;
         let outbox = self.outbox_ref()?;
         let root = crate::compose::files::compose_dir(store);
+        // Fetching can take minutes and must not hold up sending, so it runs without the lock;
+        // the lock is only for putting the files in place and recording them.
+        let staging = crate::compose::files::Staging::new(&root);
+        for (n, item) in plan.items.iter().enumerate() {
+            let raw = reading.raw_message(item.at.message_id).await?;
+            let path = staging.file(n);
+            on_disk(move || crate::compose::files::write_atomically(&path, &raw)).await?;
+        }
         let lock = outbox.files_lock();
         let _held = lock.lock().await;
         let mut files = Vec::with_capacity(plan.items.len());
-        for item in &plan.items {
-            let raw = reading.raw_message(item.at.message_id).await?;
+        let mut moves = Vec::with_capacity(plan.items.len());
+        for (n, item) in plan.items.iter().enumerate() {
             let dir = DraftId::from_random(rand_bits());
             let relative = crate::compose::files::outgoing_path(&dir, "transfer.eml");
-            let path = crate::compose::files::resolve(&root, &relative)?;
-            tokio::task::spawn_blocking(move || {
-                crate::compose::files::write_atomically(&path, &raw)
-            })
-            .await
-            .map_err(|err| CoreError::Internal(format!("writing failed: {err}")))??;
+            moves.push((
+                staging.file(n),
+                crate::compose::files::resolve(&root, &relative)?,
+            ));
             files.push((item.at, relative));
         }
+        on_disk(move || {
+            moves
+                .iter()
+                .try_for_each(|(from, to)| crate::compose::files::move_in(from, to))
+        })
+        .await?;
         let change = store
             .enqueue_transfer(target, mode, files, request_id, self.now_ms())
             .await?;
@@ -564,6 +576,15 @@ impl<C: Connector> AppCore<C> {
         tracing::info!(account = %result.account_id, ?mode, moved = result.moved, transferred = result.transferred, skipped = result.skipped, "drop recorded");
         Ok(result)
     }
+}
+
+/// Runs file work on the blocking pool.
+async fn on_disk(
+    work: impl FnOnce() -> Result<(), CoreError> + Send + 'static,
+) -> Result<(), CoreError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|err| CoreError::Internal(format!("writing failed: {err}")))?
 }
 
 fn rand_bits() -> u128 {

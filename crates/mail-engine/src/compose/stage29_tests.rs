@@ -455,6 +455,63 @@ async fn a_version_waiting_for_the_old_drafts_folder_never_gets_there() {
     );
 }
 
+/// Stage 31: the messages of a move or copy between accounts are fetched without holding up a
+/// send.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_slow_transfer_does_not_hold_up_sending() {
+    let bed = bed().await;
+    let bob = add_bob(&bed, true).await;
+    let folder = async |account, path: &str| {
+        bed.core
+            .list_mailboxes(account)
+            .await
+            .expect("mailboxes")
+            .into_iter()
+            .find(|m| m.path == path)
+            .expect("folder")
+            .id
+    };
+    let inbox = folder(bed.account, "INBOX").await;
+    let target = folder(bob, "Archive").await;
+    bed.server
+        .with(|s| s.faults.body_delay = Duration::from_secs(3));
+    bed.server.deliver("INBOX", 1, false);
+    let message = bed
+        .until("the message", || async {
+            let page = bed.core.list_messages(inbox, None, 10).await.ok()?;
+            page.items.first().map(|m| m.id)
+        })
+        .await;
+    let core = bed.core.clone();
+    let transfer = tokio::spawn(async move {
+        core.transfer_messages(
+            vec![mail_model::MessageRef {
+                mailbox_id: inbox,
+                message_id: message,
+            }],
+            target,
+            mail_model::TransferMode::Copy,
+            "slow".into(),
+        )
+        .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let draft = written(&bed, "Meanwhile").await;
+    bed.core
+        .send_draft(draft.id.clone(), "meanwhile".into())
+        .await
+        .expect("send");
+    assert!(!transfer.is_finished(), "still fetching");
+    let result = transfer.await.expect("task").expect("transfer");
+    assert_eq!(result.queued, 1);
+    settled(&bed, bob).await;
+    assert_eq!(
+        bed.server.read(|s| s.mailboxes["Archive"].messages.len()),
+        1,
+        "the copy arrived"
+    );
+}
+
 /// Stage 31: the settings sync gives an account the id it has in the folder; its tasks stop and
 /// start again, and what waits in the outbox goes on without another action.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -422,6 +422,10 @@ impl<C: Connector> Compose<C> {
             let _held = lock.lock().await;
             files::sweep(&self.inner.store).await;
         }
+        let root = self.inner.root.clone();
+        if let Err(err) = blocking(move || files::clear_staging(&root)).await {
+            tracing::warn!(error = %err, "leftover staged files not cleared");
+        }
         // Stage 23: no upload outlives the run that began it.
         let inner = Arc::clone(&self.inner);
         if let Err(err) = blocking(move || inner.uploads.clear()).await {

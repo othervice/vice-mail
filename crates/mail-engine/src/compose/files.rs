@@ -5,6 +5,8 @@
 //! - `outgoing/<draft>/message.eml` and `sent.eml`: the frozen bytes of a send (for the SMTP
 //!   server, and the copy for Sent with `Bcc`). Kept while an unfinished `send` or `append`
 //!   operation names them; a sweep removes the rest.
+//! - `staging/<random>/`: messages fetched for a transfer between accounts, until all of them are
+//!   here and move to `outgoing/` ([`Staging`]). The sweep does not look at them.
 //!
 //! Writes are atomic (temporary file, `fsync`, rename), so a crash leaves either the old state
 //! or the complete new file. Paths are built from validated ids only ([`DraftId`] is a UUID,
@@ -23,6 +25,7 @@ use sha2::{Digest, Sha256};
 pub const COMPOSE_DIR: &str = "compose";
 const DRAFTS: &str = "drafts";
 const OUTGOING: &str = "outgoing";
+const STAGING: &str = "staging";
 /// File names of a frozen send.
 pub(crate) const MESSAGE_FILE: &str = "message.eml";
 pub(crate) const SENT_FILE: &str = "sent.eml";
@@ -202,6 +205,56 @@ fn remove_dir(root: &Path, relative: &str) {
     }
 }
 
+/// A directory of its own for files that are not recorded yet, so collecting them (from the
+/// network) needs no lock against the sweep. Removed when dropped.
+#[derive(Debug)]
+pub(crate) struct Staging {
+    dir: PathBuf,
+}
+
+impl Staging {
+    pub(crate) fn new(root: &Path) -> Self {
+        Self {
+            dir: root
+                .join(STAGING)
+                .join(uuid::Uuid::new_v4().simple().to_string()),
+        }
+    }
+
+    /// Where the `n`th file goes ([`write_atomically`] creates the directory).
+    pub(crate) fn file(&self, n: usize) -> PathBuf {
+        self.dir.join(format!("{n}.eml"))
+    }
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        if let Err(err) = fs::remove_dir_all(&self.dir)
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(error = %err, "removing staged files failed");
+        }
+    }
+}
+
+/// Moves a complete file to its place in the compose directory (parents created).
+pub(crate) fn move_in(from: &Path, to: &Path) -> Result<(), CoreError> {
+    let parent = to
+        .parent()
+        .ok_or_else(|| CoreError::Internal("a compose file without a directory".into()))?;
+    fs::create_dir_all(parent).map_err(io_error("create compose directory"))?;
+    fs::rename(from, to).map_err(io_error("move compose file"))
+}
+
+/// Removes what a run that ended in the middle of a transfer left behind. At the start only.
+pub(crate) fn clear_staging(root: &Path) {
+    if let Err(err) = fs::remove_dir_all(root.join(STAGING))
+        && err.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(error = %err, "removing leftover staged files failed");
+    }
+}
+
 /// The draft ids that have a directory under `drafts/` or `outgoing/`.
 fn dirs_in(root: &Path, kind: &str) -> Vec<DraftId> {
     let Ok(entries) = fs::read_dir(root.join(kind)) else {
@@ -291,6 +344,31 @@ mod tests {
         fs::create_dir_all(&own).expect("own");
         remove_draft_dir(&root, &draft);
         assert!(!own.exists());
+    }
+
+    #[test]
+    fn staged_files_move_in_and_the_rest_goes() {
+        let dir = tempfile::TempDir::new().expect("dir");
+        let root = dir.path().join("compose");
+        let target = resolve(
+            &root,
+            &outgoing_path(&DraftId::from_random(3), "transfer.eml"),
+        )
+        .expect("path");
+        let staging = Staging::new(&root);
+        write_atomically(&staging.file(0), b"one").expect("write");
+        write_atomically(&staging.file(1), b"two").expect("write");
+        move_in(&staging.file(0), &target).expect("move");
+        let left = staging.file(1);
+        assert!(left.exists());
+        drop(staging);
+        assert!(!left.exists());
+        assert_eq!(fs::read(&target).expect("read"), b"one");
+
+        let crashed = Staging::new(&root);
+        write_atomically(&crashed.file(0), b"x").expect("write");
+        clear_staging(&root);
+        assert!(!crashed.file(0).exists() && target.exists());
     }
 
     #[test]
