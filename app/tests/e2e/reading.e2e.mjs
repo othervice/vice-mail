@@ -604,8 +604,11 @@ describe("reading mail (stage 3)", function () {
       corpus.set(file, { item, position: items.indexOf(item), headers, check: corpusCheck(headers) });
     }
 
-    // Prefetch (30 days of Inbox, Sent, Drafts) has to be complete for the timing and offline tests.
+    // Prefetch (Inbox, Sent, Drafts) has to be complete for the timing and offline tests. The seed's
+    // dates are fixed (the newest are of November 2026), so the default of 30 days would stop
+    // covering them as time passes: a year here.
     const started = Date.now();
+    await coreCall("set_prefetch_settings", { settings: { ...(await coreCall("get_prefetch_settings")), period: "days365" } });
     let status;
     await browser.waitUntil(
       async () => {
@@ -1128,7 +1131,8 @@ describe("reading mail (stage 3)", function () {
     const page = await allMessages(inbox.id);
     // Stored by the prefetch and never opened in this run: after the timing samples.
     const stored = page.slice(TIMING_SAMPLES + 2, TIMING_SAMPLES + 40).filter((i) => i.preview !== null).slice(0, 6);
-    const missing = page.slice(300).find((i) => i.preview === null);
+    // The oldest one is years old, so never prefetched (a stored one may have no preview: no text).
+    const missing = page.slice(300).findLast((i) => i.preview === null);
     assert.equal(stored.length, 6, "not enough prefetched messages after the timing samples");
     assert.ok(missing, "no message without a stored body");
 
