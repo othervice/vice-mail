@@ -46,7 +46,7 @@ import { useRowCategories } from "../comfort/rowCategory";
 import { ListResizeHandle } from "../layout/ListResizeHandle";
 import { NoMessageSelected } from "../reading/NoMessageSelected";
 import { usePreviewing } from "../reading/usePreviewing";
-import { useReadingLayout } from "../layout/useReadingLayout";
+import { PROMPT_OVER_PANE, useReadingLayout } from "../layout/useReadingLayout";
 import { mailboxesQueryKey, useMailboxes } from "../mailboxes/queries";
 import { isRoleView, mailboxWithRole, type RoleView } from "../mailboxes/tree";
 import { MessageList, NO_SELECTION, type ListSelection, type MessageListHandle, type RowMenuRequest } from "../messages/MessageList";
@@ -364,14 +364,17 @@ function MailboxPanes({ account, mailbox, folderName, kind = "folder" }: Mailbox
     return folderMenuScope(actions, one ? ctxForMessage(one) : ctxFor(request.items), request.childIds);
   };
 
+  const missingPrompt = <FolderMissingPrompt actions={actions} mailboxes={mailboxes ?? []} focusList={focusList} />;
+
   return (
     <div className={layout.container} data-reading-pane={layout.position}>
       {/* Floating or in a layer of their own, so their place here only matters for the commit:
           before the list, a dialog closes while the list's handle is still attached, and its
           focus goes back to the list. */}
       <FolderActionOverlays actions={actions} mailboxes={mailboxes ?? []} loaded={loaded} focusList={focusList} />
+      {layout.promptPlace(open) === "pane" && <div className={PROMPT_OVER_PANE}>{missingPrompt}</div>}
       <div {...layout.listColumn(open)}>
-        <FolderMissingPrompt actions={actions} mailboxes={mailboxes ?? []} focusList={focusList} />
+        {layout.promptPlace(open) === "list" && missingPrompt}
         {selection.items.length > 1 && (
           <SelectionBar
             selection={selection}

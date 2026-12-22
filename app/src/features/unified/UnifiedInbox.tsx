@@ -16,7 +16,7 @@ import { useRowCategories } from "../comfort/rowCategory";
 import { ListResizeHandle } from "../layout/ListResizeHandle";
 import { NoMessageSelected } from "../reading/NoMessageSelected";
 import { usePreviewing } from "../reading/usePreviewing";
-import { useReadingLayout } from "../layout/useReadingLayout";
+import { PROMPT_OVER_PANE, useReadingLayout } from "../layout/useReadingLayout";
 import { MixedReading } from "./MixedReading";
 import type { FocusRequest } from "../reading/ReadingPane";
 import { useAccountGroups, useHiddenAccounts } from "./queries";
@@ -195,8 +195,10 @@ export function MixedPanes({
 
   return (
     <div className={layout.container} data-testid={rest["data-testid"]} data-reading-pane={layout.position}>
+      {mixed.element}
+      {layout.promptPlace(open) === "pane" && <div className={PROMPT_OVER_PANE}>{mixed.prompt}</div>}
       <div {...layout.listColumn(open)}>
-        {mixed.element}
+        {layout.promptPlace(open) === "list" && mixed.prompt}
         {top}
         {source.controls}
         <MessageList
@@ -253,6 +255,7 @@ export function MixedPanes({
             platform={platform}
             list={list}
             layout={layout}
+            actions={mixed.pane}
             conversation={conversations && !selection.childIds.has(single.id)}
             ident={rowKey}
             onShowMessage={(messageId) => {

@@ -19,6 +19,11 @@ export interface ReadingLayout {
     /** Stage 23 (decision 0084): beside the pane, the toolbar's list segment ends where it ends. */
     ref?: (element: HTMLDivElement | null) => (() => void) | undefined;
   };
+  /**
+   * Stage 31: where a question above the list shows (`list`: in the list column; `pane`: over the
+   * pane, while a message is open in place of the list and the column is out of sight).
+   */
+  promptPlace: (open: boolean) => "list" | "pane";
   /** Whether the pane (or the summary of a selection) is shown. */
   paneShown: (open: boolean) => boolean;
   /**
@@ -40,6 +45,9 @@ export interface ReadingLayout {
   /** The pane's close button: in place of the list back to it, otherwise `clearSelection`. */
   close: (clearSelection: () => void) => void;
 }
+
+/** Over the pane, at its top (`promptPlace` "pane"; the container is `relative` then). */
+export const PROMPT_OVER_PANE = "absolute inset-x-0 top-0 z-10";
 
 /**
  * Where the reading pane sits (stage 8, docs/DESIGN.md "Lesebereich"): right of the list (the
@@ -85,6 +93,7 @@ export function useReadingLayout(list: RefObject<MessageListHandle | null>): Rea
     position,
     container: cx("flex min-h-0 flex-1", position === "bottom" && "flex-col", replace && "relative"),
     listId,
+    promptPlace: (open) => (replace && opened && open ? "pane" : "list"),
     listColumn: (open) => {
       if (replace && opened && open) {
         return { id: listId, className: cx(column, "invisible absolute inset-0 min-h-0 min-w-0"), inert: true, "aria-hidden": true };

@@ -79,3 +79,64 @@ describe("pickers for a message that is not a row of the list", () => {
     });
   });
 });
+
+describe("a missing folder in a mixed list", () => {
+  const WORK = makeAccount({ id: "33333333-3333-4333-8333-333333333333", email: "work@example.com", displayName: "Work", writesEnabled: true });
+  const MAILS = [
+    makeMessage({ id: 3000, accountId: ADA.id, mailboxId: 1, subject: "Privat", date: now - 60_000 }),
+    makeMessage({ id: 2000, accountId: WORK.id, mailboxId: 20, subject: "Projekt", date: now - 120_000 }),
+    makeMessage({ id: 1000, accountId: ADA.id, mailboxId: 1, subject: "Alt", date: now - 180_000 }),
+  ];
+
+  async function openWorkMail(preferences?: UiPreferences, position?: "replace") {
+    const core = mockCore({
+      accounts: [ADA, WORK],
+      mailboxes: [
+        ...standardMailboxes(),
+        makeMailbox({ id: 20, accountId: WORK.id, path: "INBOX", role: "inbox", roleSource: "server" }),
+        makeMailbox({ id: 21, accountId: WORK.id, path: "Ablage" }),
+      ],
+      messages: { 1: [MAILS[0]!, MAILS[2]!], 20: [MAILS[1]!] },
+      views: Object.fromEntries(MAILS.map((m) => [m.id, makeView(m)])),
+      readingPreferences: { markReadOnOpen: "never" },
+      ui: { ...(preferences && { preferences }), ...(position && { layout: { ...DEFAULT_WINDOW_LAYOUT, readingPane: position } }) },
+    });
+    const app = renderApp();
+    await app.user.click(await screen.findByRole("button", { name: /^Show the inbox of/ }));
+    const choices = await screen.findByRole("list", { name: "Show the inbox of" });
+    await app.user.click(within(choices).getByRole("button", { name: "All accounts" }));
+    const list = await screen.findByRole("listbox", { name: "Messages in All inboxes" });
+    const row = await within(list).findByRole("option", { name: /Projekt/ });
+    if (position) await app.user.dblClick(row);
+    else await app.user.click(row);
+    await waitFor(() => {
+      expect(core.callsOf("get_message").at(-1)).toMatchObject({ messageId: 2000 });
+    });
+    return { core, ...app };
+  }
+
+  it("the question stays although the cursor moved on, and the answer archives the mail", async () => {
+    const { core, user } = await openWorkMail();
+    await user.keyboard("e");
+    const prompt = await screen.findByTestId("missing-mailbox");
+    // The question's keys win: a second E does not archive the next mail.
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "e" });
+    });
+    expect(core.callsOf("apply_action")).toHaveLength(1);
+    await user.click(within(prompt).getByRole("combobox", { name: "Use an existing folder" }));
+    await user.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(core.callsOf("set_mailbox_role")).toEqual([{ mailboxId: 21, role: "archive" }]);
+      expect(core.callsOf("apply_action").at(-1)).toMatchObject({ action: { type: "archive" }, messages: [{ mailboxId: 20, messageId: 2000 }] });
+    });
+    expect(core.callsOf("apply_action")).toHaveLength(2);
+  });
+
+  it("with the message in place of the list the question lies over the message, not in the hidden list", async () => {
+    const { user } = await openWorkMail(undefined, "replace");
+    await user.keyboard("e");
+    const prompt = await screen.findByTestId("missing-mailbox");
+    expect(prompt.closest("[inert]")).toBeNull();
+  });
+});

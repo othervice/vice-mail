@@ -2,7 +2,6 @@ import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import type { Account, Mailbox, MessageId, MessageListItem } from "../../services/ipc";
 import { ActionToolbar } from "../actions/ActionButtons";
-import { MissingMailboxPrompt } from "../actions/MissingMailboxPrompt";
 import { TOOLBAR_ACTIONS, type ActionId } from "../actions/registry";
 import type { ShortcutPlatform } from "../actions/shortcuts";
 import { useActionController } from "../actions/useActionController";
@@ -14,6 +13,7 @@ import type { MessageListHandle } from "../messages/MessageList";
 import { ReadingPane, type FocusRequest } from "../reading/ReadingPane";
 import { ThreadPane } from "../threads/ThreadPane";
 import { conversationIdent } from "../threads/tree";
+import type { MixedPaneActions } from "./MixedActions";
 
 /**
  * Actions of the reading pane in a mixed list: those that need no picker or dialog of the folder
@@ -29,6 +29,11 @@ interface ReadingProps {
   focusRequest: FocusRequest | null;
   platform: ShortcutPlatform;
   list: RefObject<MessageListHandle | null>;
+  /**
+   * Stage 31: the pane's actions run in the list's controllers (`useMixedActions`): an action that
+   * takes the row out of the list also closes this pane, and its answer must still find someone.
+   */
+  actions: MixedPaneActions;
   /** Stage 8: where the pane sits; Escape and closing go through it (in place of the list). */
   layout?: Pick<ReadingLayout, "backToList" | "close">;
   /**
@@ -57,7 +62,6 @@ function paneExits(list: ReadingProps["list"], layout: ReadingProps["layout"]) {
     list.current?.clearSelection();
   };
   return {
-    focusList,
     onEscape: () => {
       if (layout) layout.backToList(focusList);
       else focusList();
@@ -69,7 +73,7 @@ function paneExits(list: ReadingProps["list"], layout: ReadingProps["layout"]) {
   };
 }
 
-/** The open row with the actions of its own account and folder (one action controller each). */
+/** The open row with the actions of its own account and folder. */
 function ReadingWithActions({
   account,
   mailbox,
@@ -77,6 +81,7 @@ function ReadingWithActions({
   focusRequest,
   platform,
   list,
+  actions,
   layout,
   conversation = false,
   ident,
@@ -84,47 +89,34 @@ function ReadingWithActions({
   markRead = true,
 }: ReadingProps & { mailbox: Mailbox }) {
   const { t } = useTranslation();
-  const mailboxes = useMailboxes(account.id).data ?? [];
+  // Only for marking as read on open, which belongs to the pane, and whether there is an undo.
   const controller = useActionController({ account, mailbox, list, conversations: conversation });
   // Stage 17: a conversation row's pane names the message it shows once it knows it.
   const [shown, setShown] = useState<MessageListItem | null>(null);
   // Like the folder view: mark as read on open (the message shown), and the shortcuts of the
   // toolbar's actions.
   useMarkReadOnOpen(account, !markRead ? null : conversation ? shown : item, controller, { exact: true });
+  const rowHost = actions.host(item, conversation ? "row" : "child");
   useActionShortcuts({
     ctx: { account, mailbox, items: [item], canUndo: controller.canUndo },
-    host: controller.host,
+    host: rowHost,
     platform,
     allowed: SHORTCUT_ACTIONS,
-    blocked: controller.missing !== null || controller.overlay !== null,
+    blocked: actions.asking,
     inList: (node) => list.current?.contains(node) ?? false,
   });
-  const { focusList, onEscape, onClose } = paneExits(list, layout);
+  const { onEscape, onClose } = paneExits(list, layout);
   const toolbar = (
     <ActionToolbar
       ids={UNIFIED_TOOLBAR}
       ctx={{ account, mailbox, items: [item], canUndo: controller.canUndo }}
-      host={controller.host}
+      host={rowHost}
       platform={platform}
       label={t("actions.toolbar")}
     />
   );
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {controller.missing && (
-        <MissingMailboxPrompt
-          key={`${controller.missing.role}-${String(controller.missing.items.length)}`}
-          account={account}
-          mailboxes={mailboxes}
-          missing={controller.missing}
-          onChoose={controller.chooseFolderForRole}
-          onCreate={controller.createFolderForRole}
-          onCancel={() => {
-            controller.cancelMissing();
-            focusList();
-          }}
-        />
-      )}
       {conversation ? (
         <ThreadPane
           account={account}
@@ -139,7 +131,7 @@ function ReadingWithActions({
               <ActionToolbar
                 ids={UNIFIED_TOOLBAR}
                 ctx={{ account, mailbox, items: [message], canUndo: controller.canUndo }}
-                host={controller.messageHost}
+                host={actions.host(message, "message")}
                 platform={platform}
                 label={t("actions.toolbar")}
               />
