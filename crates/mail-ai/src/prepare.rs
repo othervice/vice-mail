@@ -122,7 +122,7 @@ pub struct Trimming {
     pub mails_left_out: u32,
     /// Messages whose text was cut.
     pub mails_shortened: u32,
-    /// Characters of text not sent (cut or left out).
+    /// Characters of text not sent (cut or left out), of the messages handed in.
     pub chars_removed: usize,
 }
 
@@ -152,6 +152,14 @@ pub struct TransferInfo {
     /// Characters of HTML text hidden from the reader (CSS, attributes) that were not sent.
     pub hidden_text_chars_omitted: u32,
     pub trimming: Trimming,
+}
+
+impl TransferInfo {
+    /// Adds messages of the thread that were never handed in ([`Budget::max_mails`] applied
+    /// before their bodies were loaded).
+    pub(crate) fn add_left_out(&mut self, mails: u32) {
+        self.trimming.mails_left_out = self.trimming.mails_left_out.saturating_add(mails);
+    }
 }
 
 /// Which messages win when the budget is tight.

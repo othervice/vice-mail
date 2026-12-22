@@ -348,6 +348,11 @@ impl Store {
     /// Removes body files and account directories nothing in the database refers to, last
     /// modified more than `min_age` ago (crash leftovers, failed removals). The engine runs it
     /// at start with a few minutes, so files of writes in flight are never touched.
+    ///
+    /// Then the other direction: bodies whose file is missing are forgotten, as a read would do
+    /// it, so the prefetch loads them again (up to 0.1.8 the sweep removed the files of an
+    /// account whose UUID had changed). Only while the bodies directory is readable, and never
+    /// for messages that lie in no mailbox.
     pub async fn sweep_body_files(&self, min_age: Duration) -> Result<SweepReport, StoreError> {
         let (accounts, referenced) = self
             .read(|c| {
@@ -360,13 +365,26 @@ impl Store {
             })
             .await?;
         let root = self.bodies_dir().to_owned();
-        let report = blocking(move || {
-            body_files::sweep(&root, &accounts, &referenced, min_age)
-                .map_err(StoreError::io("sweep body files"))
+        let (mut report, missing) = blocking(move || {
+            let report = body_files::sweep(&root, &accounts, &referenced, min_age)
+                .map_err(StoreError::io("sweep body files"))?;
+            Ok((report, body_files::missing_files(&root, &referenced)))
         })
         .await?;
+        for files in missing.chunks(FORGET_BATCH) {
+            let files = files.to_vec();
+            report.forgotten_bodies += self
+                .write(move |tx| {
+                    let mut forgotten = 0;
+                    for file in &files {
+                        forgotten += bodies::forget_missing(tx, file)?;
+                    }
+                    Ok(forgotten)
+                })
+                .await?;
+        }
         if report != SweepReport::default() {
-            tracing::info!(?report, "removed unreferenced body files");
+            tracing::info!(?report, "body files swept");
         }
         Ok(report)
     }
@@ -633,6 +651,9 @@ fn sender_key(sender: &str) -> Result<String, StoreError> {
     normalize_sender(sender)
         .ok_or_else(|| StoreError::InvalidArgument(format!("sender address {sender:?}")))
 }
+
+/// Missing files [`Store::sweep_body_files`] forgets per transaction.
+const FORGET_BATCH: usize = 100;
 
 /// How long [`Store::sweep_body_files`] leaves young files alone by default.
 pub const SWEEP_MIN_AGE: Duration = Duration::from_secs(10 * 60);

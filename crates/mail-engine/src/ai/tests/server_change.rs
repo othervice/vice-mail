@@ -281,3 +281,43 @@ async fn a_failing_keychain_delete_refuses_the_save_and_changes_nothing() {
     assert!(settings.profiles[0].key_removed_on_server_change);
     assert!(!h.keychain.contains(&entry));
 }
+
+/// The keychain has the new key, but the profile could not be saved (for example, the disk is
+/// full): the stored profile still names the earlier server, which must not get the new key.
+#[tokio::test]
+async fn a_failed_save_puts_the_earlier_key_back() {
+    use crate::ai::change_key_and_save;
+    use crate::ai::settings::KeyAction;
+
+    let keychain = Arc::new(MemorySecretStore::new());
+    let credentials = Credentials::new(Arc::clone(&keychain));
+    let entry = CredentialRef::for_ai_profile("p1");
+    let new_key = || KeyAction::Set(Secret::new("sk-new".to_owned()));
+    let fails = || async { Err(CoreError::Database("disk full".into())) };
+    let stored = || {
+        let secrets = keychain.secrets();
+        secrets
+            .iter()
+            .map(|secret| secret.expose_secret().clone())
+            .collect::<Vec<_>>()
+    };
+
+    // No key before: none after.
+    let result = change_key_and_save(&credentials, &entry, new_key(), fails()).await;
+    assert_eq!(code(result), ErrorCode::Database);
+    assert!(keychain.is_empty());
+
+    keychain
+        .set(&entry, &Secret::new(KEY.to_owned()))
+        .expect("earlier key");
+    for key in [new_key(), KeyAction::Remove] {
+        let result = change_key_and_save(&credentials, &entry, key, fails()).await;
+        assert_eq!(code(result), ErrorCode::Database);
+        assert_eq!(stored(), [KEY]);
+    }
+
+    change_key_and_save(&credentials, &entry, new_key(), async { Ok(()) })
+        .await
+        .expect("saved");
+    assert_eq!(stored(), ["sk-new"]);
+}

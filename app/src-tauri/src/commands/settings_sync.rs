@@ -8,7 +8,9 @@
 //! never stored (the keychain holds the sync key, decision 0014) and never logged.
 
 use mail_engine::AppCore;
-use mail_model::{AccountId, IpcError, Secret, SettingsSyncPreview, SettingsSyncStatus};
+use mail_model::{
+    AccountId, IpcError, Secret, SettingsSyncPreview, SettingsSyncStatus, SyncServerChange,
+};
 use tauri::State;
 
 use super::to_ipc;
@@ -86,17 +88,18 @@ pub async fn resolve_sync_question(
         .map_err(to_ipc("resolve_sync_question"))
 }
 
-/// Another device changed the servers of `account_id` (decision 0040): `apply` takes them
+/// Another device changed the servers of an account (decision 0040): `apply` takes them
 /// (writing off, the stored password is removed and asked for again); otherwise this device
-/// keeps its servers.
+/// keeps its servers. `change` is the change as it was shown; `not_found` if the sync has
+/// brought other servers since.
 #[tauri::command]
 #[specta::specta]
 pub async fn resolve_server_change(
     core: State<'_, AppCore>,
-    account_id: AccountId,
+    change: SyncServerChange,
     apply: bool,
 ) -> Result<SettingsSyncStatus, IpcError> {
-    core.resolve_server_change(account_id, apply)
+    core.resolve_server_change(change, apply)
         .await
         .map_err(to_ipc("resolve_server_change"))
 }

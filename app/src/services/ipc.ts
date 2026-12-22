@@ -570,8 +570,9 @@ export const settingsSyncIpc = {
    * Decision 0040: another device changed the account's servers. `apply` takes them (writing off,
    * the password is removed and asked for again); otherwise this device keeps its servers.
    */
-  resolveServerChange: (accountId: AccountId, apply: boolean): Promise<SettingsSyncStatus> =>
-    call(() => mcpSyncCommands.resolveServerChange(accountId, apply)),
+  /** `change` as it was shown: refused (`not_found`) if other servers wait by now. */
+  resolveServerChange: (change: SyncServerChange, apply: boolean): Promise<SettingsSyncStatus> =>
+    call(() => mcpSyncCommands.resolveServerChange(change, apply)),
   changePassphrase: (passphrase: string): Promise<void> =>
     done(call(() => mcpSyncCommands.changeSettingsSyncPassphrase(passphrase))),
   /** New key from this device; the other devices need the new passphrase. */

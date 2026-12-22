@@ -184,7 +184,7 @@ function ServerChangeNotice({ account }: { account: Account }) {
   const change = status.data?.serverChanges.find((c) => c.accountId === account.id);
   if (!change) return null;
   const answer = (apply: boolean) => {
-    resolve.mutate({ accountId: account.id, apply });
+    resolve.mutate({ change, apply });
   };
   return (
     <Notice tone="warning" title={t("settings.accounts.detail.serverChange.title")} data-testid="server-change">

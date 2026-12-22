@@ -1664,28 +1664,23 @@ impl Store {
         .await
     }
 
-    /// The user confirmed the waiting server change of `account`: its servers become the
-    /// folder's, writing is switched off and the account needs its password again
-    /// (`sync_adopted`), in one transaction. The caller removes the stored password first.
-    /// [`StoreError::NotFound`] if no change waits.
+    /// The user confirmed the server change `shown`: the account's servers become these,
+    /// writing is switched off and the account needs its password again (`sync_adopted`), in
+    /// one transaction. The caller removes the stored password first.
+    /// [`StoreError::NotFound`] if this change does not wait (any more): a pass may have
+    /// replaced it with other servers, which the user has not seen.
     pub async fn confirm_account_server_change(
         &self,
-        account: AccountId,
+        shown: AccountServerChange,
     ) -> Result<StoredAccount, StoreError> {
         self.write(move |tx| {
+            require_waiting(tx, &shown)?;
+            let AccountServerChange {
+                account,
+                imap,
+                smtp,
+            } = shown;
             let id = account.to_string();
-            let change = tx
-                .prepare_cached(
-                    "SELECT imap, smtp FROM account_server_change
-                     WHERE account_uuid = ?1 AND dismissed = 0",
-                )?
-                .query_row([&id], |r| Ok((server_column(r, 0)?, server_column(r, 1)?)))
-                .optional()?;
-            let Some((imap, smtp)) = change else {
-                return Err(StoreError::NotFound(format!(
-                    "server change of account {account}"
-                )));
-            };
             tx.prepare_cached(
                 "UPDATE account SET imap_host = ?2, imap_port = ?3, imap_security = ?4,
                    imap_username = ?5, smtp_host = ?6, smtp_port = ?7, smtp_security = ?8,
@@ -1716,24 +1711,20 @@ impl Store {
         .await
     }
 
-    /// The user keeps this device's servers: the waiting change is not offered again (a
-    /// different change from the folder is). [`StoreError::NotFound`] if no change waits.
+    /// The user keeps this device's servers: the change `shown` is not offered again (a
+    /// different change from the folder is). [`StoreError::NotFound`] if it does not wait (any
+    /// more), as in [`Store::confirm_account_server_change`].
     pub async fn dismiss_account_server_change(
         &self,
-        account: AccountId,
+        shown: AccountServerChange,
     ) -> Result<(), StoreError> {
         self.write(move |tx| {
-            let n = tx
-                .prepare_cached(
-                    "UPDATE account_server_change SET dismissed = 1
-                     WHERE account_uuid = ?1 AND dismissed = 0",
-                )?
-                .execute([account.to_string()])?;
-            if n == 0 {
-                return Err(StoreError::NotFound(format!(
-                    "server change of account {account}"
-                )));
-            }
+            require_waiting(tx, &shown)?;
+            tx.prepare_cached(
+                "UPDATE account_server_change SET dismissed = 1
+                 WHERE account_uuid = ?1 AND dismissed = 0",
+            )?
+            .execute([shown.account.to_string()])?;
             Ok(())
         })
         .await
@@ -1747,6 +1738,27 @@ pub struct AccountServerChange {
     pub account: AccountId,
     pub imap: ServerSettings,
     pub smtp: ServerSettings,
+}
+
+/// [`StoreError::NotFound`] unless exactly the change `shown` waits for the user.
+fn require_waiting(conn: &Connection, shown: &AccountServerChange) -> Result<(), StoreError> {
+    let waiting = conn
+        .prepare_cached(
+            "SELECT imap, smtp FROM account_server_change
+             WHERE account_uuid = ?1 AND dismissed = 0",
+        )?
+        .query_row([shown.account.to_string()], |r| {
+            Ok((server_column(r, 0)?, server_column(r, 1)?))
+        })
+        .optional()?;
+    if waiting.is_some_and(|(imap, smtp)| imap == shown.imap && smtp == shown.smtp) {
+        Ok(())
+    } else {
+        Err(StoreError::NotFound(format!(
+            "this server change of account {}",
+            shown.account
+        )))
+    }
 }
 
 fn server_column(r: &rusqlite::Row<'_>, idx: usize) -> rusqlite::Result<ServerSettings> {

@@ -21,6 +21,7 @@ import {
   type SettingsSyncPreview,
   type SettingsSyncStatus,
   type SyncDevice,
+  type SyncServerChange,
 } from "../../src/services/ipc";
 
 export const MCP_HELPER_PATH = "/Applications/Vice Mail.app/Contents/MacOS/mail-mcp";
@@ -339,9 +340,10 @@ export function createMcpSyncFake(options: McpSyncFakeOptions, deps: Deps) {
       }
       // Decision 0040: taking the servers switches writing off and asks for the password again.
       case "resolve_server_change": {
-        const accountId = args["accountId"] as string;
+        const shown = args["change"] as SyncServerChange;
+        const accountId = shown.accountId;
         const change = sync.serverChanges.find((c) => c.accountId === accountId);
-        if (!change) return reject("not_found");
+        if (!change || JSON.stringify(change) !== JSON.stringify(shown)) return reject("not_found");
         sync = { ...sync, serverChanges: sync.serverChanges.filter((c) => c.accountId !== accountId) };
         if (args["apply"] === true) {
           const list = deps.accounts();

@@ -58,7 +58,7 @@ describe("Settings, accounts: server settings changed on another device", () => 
     await waitFor(() => {
       expect(within(detail).queryByTestId("server-change")).toBeNull();
     });
-    expect(core.callsOf("resolve_server_change")).toEqual([{ accountId: ADA.id, apply: false }]);
+    expect(core.callsOf("resolve_server_change")).toEqual([{ change: CHANGE, apply: false }]);
     expect(core.accounts[0]?.imap.host).toBe("localhost");
     expect(core.accounts[0]?.writesEnabled).toBe(true);
   });
@@ -73,7 +73,7 @@ describe("Settings, accounts: server settings changed on another device", () => 
     await waitFor(() => {
       expect(within(detail).queryByTestId("server-change")).toBeNull();
     });
-    expect(core.callsOf("resolve_server_change")).toEqual([{ accountId: ADA.id, apply: true }]);
+    expect(core.callsOf("resolve_server_change")).toEqual([{ change: CHANGE, apply: true }]);
     await waitFor(() => {
       expect(within(screen.getByTestId("account-detail")).getByTestId("read-only-account")).toBeTruthy();
     });

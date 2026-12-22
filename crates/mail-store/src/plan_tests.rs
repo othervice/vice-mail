@@ -154,6 +154,14 @@ const EXPECTED: &[(&str, &str, &[&str])] = &[
         &["SEARCH message_body_part USING COVERING INDEX body_part_file (file=?)"],
     ),
     (
+        "messages in a missing body file",
+        bodies::MESSAGES_IN_FILE,
+        &[
+            "SEARCH p USING COVERING INDEX body_part_file (file=?)",
+            "SEARCH l EXISTS USING COVERING INDEX loc_message (message_id=?)",
+        ],
+    ),
+    (
         "body files of orphans",
         bodies::ORPHAN_FILES,
         &[

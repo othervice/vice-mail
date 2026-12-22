@@ -77,6 +77,14 @@ impl PreparedSummary {
         &self.info
     }
 
+    /// Counts `mails` more messages of the thread as left out: the caller cut the thread to
+    /// the budget's number of messages before loading them.
+    #[must_use]
+    pub fn with_left_out(mut self, mails: u32) -> Self {
+        self.info.add_left_out(mails);
+        self
+    }
+
     pub fn request(&self) -> &ChatRequest {
         &self.request
     }

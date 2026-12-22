@@ -590,6 +590,10 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   BLOB, database 2.3 MB instead of 57 MB with 460 bodies). Small preloaded mails of an account are
   written in packs of up to 1 MiB. Mails over 2 MiB are fetched partially: header and text parts
   first, attachments on request. If a file is missing or damaged, it is fetched again.
+  Shortly after start a sweep removes files no row refers to (a referenced file stays whatever its
+  directory is called: an account matched on joining the settings sync changes its UUID, its earlier
+  files do not move) and forgets bodies whose file is missing, so prefetch loads them again; not when
+  the directory itself is unreadable, and never for mail that lies in no mailbox.
 
 **Threads**
 - Per account, via Message-ID, In-Reply-To and References. Fallback to the subject only cautiously:
@@ -652,7 +656,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   non-confidential installed-app secret) from the build environment (`MAIL_APP_OAUTH_*`, read in
   `app/src-tauri/src/oauth.rs`). Without a client ID the provider is not available in this build.
 - Tokens behind `Credentials`: refresh token in the keychain (in pieces of up to 1,000 characters because of
-  Windows), access token in memory, renewed five minutes before expiry and once after a
+  Windows; a new token goes into the piece names the stored one does not use, `#n` or `#bn`, and the
+  entry is switched last, so an interrupted write keeps the earlier token), access token in memory, renewed five minutes before expiry and once after a
   rejection; `invalid_grant` is `oauth_sign_in_required` and stops the account until "Sign in
   again". A token exists only for the provider's servers; `Credentials::get` never hands out such
   entries as a password.

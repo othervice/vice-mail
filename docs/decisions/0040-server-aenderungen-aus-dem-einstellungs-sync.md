@@ -64,7 +64,9 @@ und schickt die Server dieses Geräts nicht in den Ordner zurück.
 
 Unter Einstellungen → Konten zeigt das Konto „Server-Einstellungen auf einem anderen Gerät
 geändert“ mit den neuen Servern (`SettingsSyncStatus.serverChanges`, auch bei ausgeschaltetem
-Sync, solange die Änderung wartet). Befehl `resolveServerChange(accountId, apply)`:
+Sync, solange die Änderung wartet). Befehl `resolveServerChange(change, apply)`
+(seit Stufe 31 mit der angezeigten Änderung statt nur der Konto-ID: hat ein Durchlauf inzwischen
+andere Server gebracht, lehnt der Kern mit `not_found` ab und nichts ändert sich):
 
 - **Übernehmen** (`apply = true`), in dieser Reihenfolge: Abgleich des Kontos anhalten, offene
   Leseverbindungen verwerfen, **Passwort aus dem Schlüsselbund löschen** (schlägt das fehl, ändert

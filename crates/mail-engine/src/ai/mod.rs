@@ -51,7 +51,7 @@ use mail_model::{
 use mail_store::{NewAiRequest, StoredMessage};
 
 use crate::core::{AppCore, Connector};
-use crate::credentials::CredentialRef;
+use crate::credentials::{CredentialRef, Credentials};
 use crate::reading::FoundLinks;
 use crate::search::LocalZone;
 
@@ -337,6 +337,63 @@ impl<C: Connector> Session<'_, C> {
     }
 }
 
+/// The part of a thread to load: of `ids` (the newest of the thread's `total` messages, oldest
+/// first) those up to and including `until`, and of these the newest `max`. Also how many
+/// earlier messages are left out. If `until` is older than all of `ids` (a very long thread), it
+/// stands alone: the reply must answer it, never a newer message (nothing is counted then).
+fn cut_thread(
+    ids: &[MessageId],
+    total: u32,
+    until: Option<MessageId>,
+    max: usize,
+) -> (Vec<MessageId>, u32) {
+    let end = match until {
+        Some(until) => match ids.iter().position(|id| *id == until) {
+            Some(at) => at + 1,
+            None => return (vec![until], 0),
+        },
+        None => ids.len(),
+    };
+    let start = end.saturating_sub(max);
+    let not_listed = total.saturating_sub(u32::try_from(ids.len()).unwrap_or(u32::MAX));
+    let left_out = not_listed.saturating_add(u32::try_from(start).unwrap_or(u32::MAX));
+    (ids[start..end].to_vec(), left_out)
+}
+
+/// Changes the key of a profile in the keychain, then runs `save` for the profile. If that
+/// fails, the stored profile still names its earlier server, so the earlier key is put back; a
+/// new key must never stay with a server it was not entered for (V-02). If it cannot be put
+/// back, the entry is deleted.
+async fn change_key_and_save(
+    credentials: &Credentials,
+    entry: &CredentialRef,
+    key: settings::KeyAction,
+    save: impl Future<Output = Result<(), CoreError>>,
+) -> Result<(), CoreError> {
+    if matches!(key, settings::KeyAction::Keep) {
+        return save.await;
+    }
+    // An unreadable earlier key cannot be put back; that must not stop the user from replacing it.
+    let earlier = credentials.get(entry).await.ok().flatten();
+    match key {
+        settings::KeyAction::Set(key) => credentials.set(entry, key).await?,
+        settings::KeyAction::Keep | settings::KeyAction::Remove => {
+            credentials.delete(entry).await?;
+        }
+    }
+    let Err(err) = save.await else {
+        return Ok(());
+    };
+    let restored = match earlier {
+        Some(earlier) => credentials.set(entry, earlier).await.is_ok(),
+        None => false,
+    };
+    if !restored && let Err(err) = credentials.delete(entry).await {
+        tracing::error!(error = %err, "the key of an AI profile that was not saved could not be removed");
+    }
+    Err(err)
+}
+
 impl<C: Connector> AppCore<C> {
     async fn ai_stored(&self) -> Result<StoredAi, CoreError> {
         settings::load(self.store_ref()?).await
@@ -463,14 +520,16 @@ impl<C: Connector> AppCore<C> {
     }
 
     /// The thread of `message`, oldest first, up to and including `message` when `until` is
-    /// set. Fails with `ai_not_permitted` before any body is loaded when the provider is not
-    /// local and the account has no cloud permission.
+    /// set: at most the newest `max` messages, chosen before any body is loaded, and how many
+    /// earlier ones that leaves out. Fails with `ai_not_permitted` before any body is loaded
+    /// when the provider is not local and the account has no cloud permission.
     async fn ai_thread(
         &self,
         session: &Session<'_, C>,
         message: MessageId,
         until: bool,
-    ) -> Result<Vec<MailInput>, CoreError> {
+        max: usize,
+    ) -> Result<(Vec<MailInput>, u32), CoreError> {
         let store = self.store_ref()?;
         let Some(summary) = store.message_summary(message).await? else {
             return Err(CoreError::NotFound(format!("message {}", message.0)));
@@ -481,26 +540,26 @@ impl<C: Connector> AppCore<C> {
             }));
         }
         let view = store.thread(message, None).await?;
-        let mut inputs = Vec::new();
-        for entry in &view.messages {
+        let ids: Vec<MessageId> = view
+            .messages
+            .iter()
+            .filter(|entry| entry.message.account_id == summary.account_id)
+            .map(|entry| entry.message.id)
+            .collect();
+        let (ids, left_out) = cut_thread(&ids, view.total, until.then_some(message), max);
+        let mut inputs = Vec::with_capacity(ids.len());
+        for id in ids {
             if session.cancel.is_cancelled() {
                 return Err(CoreError::Ai(AiFailure::Cancelled));
             }
-            let Some(member) = store.message_summary(entry.message.id).await? else {
-                continue;
-            };
-            if member.account_id != summary.account_id {
-                continue;
-            }
-            inputs.push(self.ai_mail_input(&member).await);
-            if until && member.id == message {
-                break;
+            if let Some(member) = store.message_summary(id).await? {
+                inputs.push(self.ai_mail_input(&member).await);
             }
         }
         if inputs.is_empty() {
             inputs.push(self.ai_mail_input(&summary).await);
         }
-        Ok(inputs)
+        Ok((inputs, left_out))
     }
 
     fn ai_context<'z>(&self, language: AnswerLanguage, zone: &'z LocalZone) -> Context<'z> {
@@ -578,6 +637,7 @@ impl<C: Connector> AppCore<C> {
     /// Creates or changes a provider profile. The key goes to the keychain; a changed host
     /// withdraws the consent. A changed server (scheme, host or port) without a new key removes
     /// the stored key (V-02): the keychain entry goes first, and if that fails nothing is saved.
+    /// If saving the profile fails, the keychain entry is put back ([`change_key_and_save`]).
     pub async fn save_ai_profile(
         &self,
         input: AiProfileInput,
@@ -592,16 +652,13 @@ impl<C: Connector> AppCore<C> {
         mail_ai::build_provider(check, rustls_for_check()?.as_ref())
             .map_err(|err| CoreError::InvalidArgument(err.to_string()))?;
         let entry = CredentialRef::for_ai_profile(&profile.id);
-        match key {
-            settings::KeyAction::Keep => {}
-            settings::KeyAction::Remove => {
-                self.credentials_ref().delete(&entry).await?;
-            }
-            settings::KeyAction::Set(key) => {
-                self.credentials_ref().set(&entry, key).await?;
-            }
-        }
-        settings::save(store, &stored).await?;
+        change_key_and_save(
+            self.credentials_ref(),
+            &entry,
+            key,
+            settings::save(store, &stored),
+        )
+        .await?;
         drop(_admin);
         tracing::info!(
             profile = %profile.id,
@@ -790,10 +847,14 @@ impl<C: Connector> AppCore<C> {
         session: &Session<'_, C>,
         message: MessageId,
     ) -> Result<mail_ai::PreparedSummary, CoreError> {
-        let thread = self.ai_thread(session, message, false).await?;
+        let budget = Budget::THREAD;
+        let (thread, left_out) = self
+            .ai_thread(session, message, false, budget.max_mails)
+            .await?;
         let zone = LocalZone::system();
         let context = self.ai_context(self.ai_language().await, &zone);
-        mail_ai::prepare_summary(&session.profile.model, &thread, Budget::THREAD, &context)
+        mail_ai::prepare_summary(&session.profile.model, &thread, budget, &context)
+            .map(|prepared| prepared.with_left_out(left_out))
             .map_err(failure)
     }
 
@@ -861,7 +922,10 @@ impl<C: Connector> AppCore<C> {
         session: &Session<'_, C>,
         message: MessageId,
     ) -> Result<mail_ai::PreparedReply, CoreError> {
-        let thread = self.ai_thread(session, message, true).await?;
+        let budget = Budget::THREAD;
+        let (thread, left_out) = self
+            .ai_thread(session, message, true, budget.max_mails)
+            .await?;
         let account = thread
             .last()
             .map(|mail| mail.account)
@@ -884,9 +948,10 @@ impl<C: Connector> AppCore<C> {
             &session.profile.model,
             &thread,
             user.as_ref(),
-            Budget::THREAD,
+            budget,
             &context,
         )
+        .map(|prepared| prepared.with_left_out(left_out))
         .map_err(failure)
     }
 

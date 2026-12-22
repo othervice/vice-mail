@@ -893,11 +893,12 @@ export const commands = {
 	 */
 	resolveSyncQuestion: (accountId: AccountId, remove: boolean, options?: InvokeOptions) => typedError<SettingsSyncStatus, IpcError>(__TAURI_INVOKE("resolve_sync_question", { accountId, remove }, options)),
 	/**
-	 *  Another device changed the servers of `account_id` (decision 0040): `apply` takes them
+	 *  Another device changed the servers of an account (decision 0040): `apply` takes them
 	 *  (writing off, the stored password is removed and asked for again); otherwise this device
-	 *  keeps its servers.
+	 *  keeps its servers. `change` is the change as it was shown; `not_found` if the sync has
+	 *  brought other servers since.
 	 */
-	resolveServerChange: (accountId: AccountId, apply: boolean, options?: InvokeOptions) => typedError<SettingsSyncStatus, IpcError>(__TAURI_INVOKE("resolve_server_change", { accountId, apply }, options)),
+	resolveServerChange: (change: SyncServerChange, apply: boolean, options?: InvokeOptions) => typedError<SettingsSyncStatus, IpcError>(__TAURI_INVOKE("resolve_server_change", { change, apply }, options)),
 	/**  Protects the key with a new passphrase; other devices keep working. */
 	changeSettingsSyncPassphrase: (passphrase: string, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("change_settings_sync_passphrase", { passphrase }, options)),
 	/**

@@ -428,7 +428,7 @@ impl<C: Connector> AppCore<C> {
         for account in store.accounts().await? {
             let key = CredentialRef::parse(&account.credential_ref)?;
             if key.oauth_provider().is_some() {
-                names.extend((1..crate::oauth::store::MAX_PIECES).map(|n| key.piece(n)));
+                names.extend(key.pieces());
             }
             names.push(key);
         }
@@ -1557,22 +1557,21 @@ impl<C: Connector> AppCore<C> {
     }
 
     /// Decision 0040 (finding F1): the user confirmed the server settings another device set
-    /// for `id`. The stored password must never reach servers named only by the sync folder, so
+    /// for an account, as `shown`; `not_found` if other servers wait by now. The stored password must never reach servers named only by the sync folder, so
     /// the order matters: the account's sync stops, the password is removed from the keychain
     /// (if that fails nothing else changes), writing is switched off, and only then are the
     /// new servers written. The account then waits for its password (`sync_adopted`).
-    pub(crate) async fn apply_server_change(&self, id: AccountId) -> Result<(), CoreError> {
+    pub(crate) async fn apply_server_change(
+        &self,
+        shown: mail_store::AccountServerChange,
+    ) -> Result<(), CoreError> {
+        let id = shown.account;
         let store = self.store()?;
         let account = store
             .account(id)
             .await?
             .ok_or_else(|| CoreError::NotFound(format!("account {id}")))?;
-        if !store
-            .account_server_changes()
-            .await?
-            .iter()
-            .any(|change| change.account == id)
-        {
+        if !store.account_server_changes().await?.contains(&shown) {
             return Err(CoreError::NotFound(format!(
                 "server change of account {id}"
             )));
@@ -1594,7 +1593,7 @@ impl<C: Connector> AppCore<C> {
                 // Queued writes fail with `read_only` and are reverted, as with the switch.
                 outbox.set_writes_enabled(id, false).await?;
             }
-            Ok::<_, CoreError>(store.confirm_account_server_change(id).await?)
+            Ok::<_, CoreError>(store.confirm_account_server_change(shown).await?)
         }
         .await;
         match written {
@@ -1639,6 +1638,10 @@ impl<C: Connector> AppCore<C> {
             }
             Ok(None) => {}
             Err(err) => tracing::warn!(account = %new, error = %err, "matched account unreadable"),
+        }
+        // Its AI access moved with it, but the published settings still name the old id.
+        if let Err(err) = self.mcp_reload().await {
+            tracing::warn!(error = %err, "MCP settings could not be republished");
         }
     }
 

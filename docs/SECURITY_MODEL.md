@@ -244,7 +244,8 @@ party, which is advisable before wide distribution.
   deletes its keychain entry first and stops if the keychain refuses; revoking an MCP client,
   deleting an AI profile and switching sync off delete their entries. An AI profile saved with
   another server (scheme, host or port) and no new key loses its key first, and nothing is saved
-  if the keychain refuses (V-02).
+  if the keychain refuses (V-02). If the profile cannot be saved after the keychain changed, the
+  earlier key is put back, so a new key never stays with the earlier server.
 - OAuth (decision 0042): the refresh token is a keychain entry like a password; `Credentials::get`
   refuses such entries, so no code path can send one as a password. Access tokens live only in
   memory. Neither appears in logs, errors, the database, the settings sync or the diagnostics export

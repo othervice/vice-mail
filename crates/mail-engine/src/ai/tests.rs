@@ -1135,6 +1135,102 @@ async fn sources_are_named_by_id_in_the_order_asked_and_bounded() {
     );
 }
 
+#[test]
+fn a_long_thread_is_cut_before_anything_is_loaded() {
+    use super::cut_thread;
+    let ids: Vec<MessageId> = (1..=100).map(MessageId).collect();
+    let range = |from: i64, to: i64| (from..=to).map(MessageId).collect::<Vec<_>>();
+    assert_eq!(cut_thread(&ids, 100, None, 50), (range(51, 100), 50));
+    assert_eq!(cut_thread(&ids, 100, None, 200), (range(1, 100), 0));
+    // Up to the selected message.
+    let until = |id| Some(MessageId(id));
+    assert_eq!(cut_thread(&ids, 100, until(3), 50), (range(1, 3), 0));
+    assert_eq!(cut_thread(&ids, 100, until(60), 50), (range(11, 60), 10));
+    // The list holds only the newest 100 of 130.
+    assert_eq!(cut_thread(&ids, 130, until(60), 50), (range(11, 60), 40));
+    // Older than the list: the selected message, not the newest one.
+    assert_eq!(cut_thread(&ids, 130, until(-5), 50), (range(-5, -5), 0));
+}
+
+/// Of a long thread only the bodies that can be sent are fetched, and what is left out is
+/// counted; the dry run does the same.
+#[tokio::test]
+async fn only_the_messages_that_fit_are_fetched_from_a_long_thread() {
+    use mail_model::AiTransferInput as Input;
+
+    const COUNT: usize = 60;
+    let h = Harness::new().await;
+    // In the archive: the prefetch does not load these bodies.
+    for n in 1..=COUNT {
+        let raw = format!(
+            "From: Bob Example <bob@friends.example>\r\nTo: alice@fake.test\r\n\
+             Date: Mon, 01 Dec 2025 10:{n:02}:00 +0000\r\nMessage-ID: <long{n}@friends.example>\r\n\
+             References: <long1@friends.example>\r\nSubject: Long thread {n}\r\n\
+             Content-Type: text/plain; charset=utf-8\r\n\r\nMessage {n}\r\n"
+        );
+        // Minutes go up to 59: the last one is an hour later.
+        let raw = raw.replace("10:60:00", "11:00:00");
+        h.server.deliver_raw("Archive", raw.as_bytes());
+    }
+    // The account connects again and syncs every folder.
+    h.server.restart();
+    let archive = h
+        .core
+        .list_mailboxes(h.account)
+        .await
+        .expect("mailboxes")
+        .into_iter()
+        .find(|m| m.path == "Archive")
+        .expect("archive")
+        .id;
+    let deadline = Instant::now() + WAIT;
+    let items = loop {
+        let page = h
+            .core
+            .list_messages(archive, None, 100)
+            .await
+            .expect("list");
+        if page.items.len() == COUNT {
+            break page.items;
+        }
+        assert!(Instant::now() < deadline, "archive not synced");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    let by_subject = |n: usize| {
+        let subject = format!("Long thread {n}");
+        items
+            .iter()
+            .find(|item| item.subject == subject)
+            .expect("message")
+            .id
+    };
+    h.profile(&h.mock.url()).await;
+    h.core.set_ai_enabled(true).await.expect("on");
+    let sent = || h.server.read(|s| s.bodies_sent.len());
+
+    let before = sent();
+    let reply = h
+        .core
+        .ai_prepare_transfer(Input::ReplySuggestion {
+            message_id: by_subject(5),
+        })
+        .await
+        .expect("reply");
+    assert_eq!((reply.mails, reply.trimming.mails_left_out), (5, 0));
+    assert_eq!(sent() - before, 5);
+
+    let before = sent();
+    let summary = h
+        .core
+        .ai_prepare_transfer(Input::Summary {
+            message_id: by_subject(COUNT),
+        })
+        .await
+        .expect("summary");
+    assert_eq!((summary.mails, summary.trimming.mails_left_out), (50, 10));
+    assert_eq!(sent() - before, 50);
+}
+
 /// Every `aiRequest` event that arrives within a short while.
 async fn ai_request_events(h: &mut Harness) -> usize {
     let mut count = 0;
