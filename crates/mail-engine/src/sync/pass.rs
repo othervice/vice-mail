@@ -48,17 +48,15 @@ const MAX_REFUSALS: usize = 64;
 /// were asked for. Lives as long as the account's supervisor, across reconnects, so such messages
 /// are not fetched again with every pass; the next start of the app tries again.
 #[derive(Debug, Default)]
-pub(crate) struct Omitted(Mutex<HashMap<MailboxId, (UidValidity, BTreeMap<Uid, u8>)>>);
+pub(crate) struct Omitted(Mutex<HashMap<MailboxId, (UidValidity, Tries)>>);
+
+/// How often each message was asked for.
+type Tries = BTreeMap<Uid, u8>;
 
 impl Omitted {
-    fn with<R>(
-        &self,
-        id: MailboxId,
-        uv: UidValidity,
-        f: impl FnOnce(&mut BTreeMap<Uid, u8>) -> R,
-    ) -> R {
+    fn with<R>(&self, id: MailboxId, uv: UidValidity, f: impl FnOnce(&mut Tries) -> R) -> R {
         let mut all = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let (generation, tries) = all.entry(id).or_insert_with(|| (uv, BTreeMap::new()));
+        let (generation, tries) = all.entry(id).or_insert_with(|| (uv, Tries::new()));
         if *generation != uv {
             *generation = uv;
             tries.clear();
