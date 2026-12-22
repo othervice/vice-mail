@@ -75,9 +75,7 @@ fn install_location_problem(exe: &std::path::Path) -> Option<String> {
         if !path.contains(".app/Contents/MacOS/") {
             return Some("not running from an app bundle (development build)".into());
         }
-        // Started from the disk image, or from a quarantined copy macOS runs from a read-only
-        // place ("App Translocation"): the bundle cannot be replaced there.
-        if path.starts_with("/Volumes/") || path.contains("/AppTranslocation/") {
+        if crate::autostart::temporary_place(exe) {
             return Some(
                 "running from the disk image or a translocated copy; move the app to \
                  Applications and start it from there"

@@ -877,7 +877,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 - Start with the system (stage 21, 0070): `autostart.rs`, a launch agent of the user
   (`~/Library/LaunchAgents/<id>.plist`, `RunAtLoad`, the executable with `--background`) or the
   Run key value `<product name>` (plus Task Manager's `StartupApproved` state) on Windows; the
-  system's registration is what the switch shows; development builds do not register,
+  system's registration is what the switch shows; development builds and copies running from a
+  disk image or translocated (`autostart::temporary_place`, also the updater's check) do not register,
   desktop-test builds write into the test directory.
 - `.eml` files (stage 9, 0027) appear in mail windows with the label `message-file-<ID>`
   (`index.html?window=eml&fileId=<ID>`, ID 128 bits random): the same rights and protection rules
