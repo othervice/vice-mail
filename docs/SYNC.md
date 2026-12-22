@@ -135,6 +135,11 @@ new `format` or a new kind name; older versions then leave such records alone.
 | 1 | every record, the key record and the password exchange | every version |
 | 2 | stage 28 (decision 0096): a `signature` whose content has `kind` (an HTML signature) | from stage 28 (0.1.7 on); 0.1.6 and older leave the entry on the server as one of a newer app version, report it with the other rejected entries and never overwrite the signature with an editor signature |
 
+From 0.1.9 on, an entry of a newer app version leaves its whole record untouched on this device:
+nothing of it is uploaded or deleted, and local changes of the record wait until the app is
+updated. Before, a device that already knew the record uploaded its own version again (and the
+newer device removed it again), and a later edit there replaced the newer entry.
+
 A record is written with the lowest format its content needs (`SyncContent::format`), so a
 signature of the editor stays format 1 and every version keeps syncing it. A reader refuses an
 entry whose content needs a newer format than the one it is sealed with (malformed, stays on
@@ -336,9 +341,9 @@ tests).
 
 1. List the folder (headers only). Without any key record: "not set up". With key records of
    another key only: "reset elsewhere, enter the passphrase again". Nothing is written then.
-2. Decide what to download: not the versions equal to the local or last synced version, and not
-   those that provably lose against the local version from the header alone. Once a day the
-   pass downloads and checks every entry (`PassMode::FullCheck`). **Limits** (security review
+2. Decide what to download: not the versions equal to the local or last synced version. An older
+   version than the local one is downloaded before it is replaced, because only its payload says
+   whether a newer app version wrote it (see "Formats"). Once a day the pass downloads and checks every entry (`PassMode::FullCheck`). **Limits** (security review
    F2, `FetchLimits`), decided from the listed sizes (`RFC822.SIZE`) before anything is read:
    - An entry listed larger than **2 MiB** is never downloaded: no record can be that large (the
      largest ciphertext a device opens is 1 MiB, about 1.4 MiB in ASCII armor; the largest

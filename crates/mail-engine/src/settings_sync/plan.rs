@@ -3,8 +3,8 @@
 //! A pass has two steps, both pure:
 //! 1. [`Planner::new`] compares the listing (headers only) with the local records and decides
 //!    which entries must be downloaded ([`Planner::to_fetch`]). An entry whose version equals
-//!    the local or last synced version, or that provably loses against the local version
-//!    from its header alone, is not downloaded.
+//!    the local or last synced version is not downloaded. One that would lose against the
+//!    local version is: only its payload says whether a newer app version wrote it.
 //! 2. [`Planner::finish`] takes the opened (decrypted and checked) entries and resolves every
 //!    record with the merge rules into a [`SyncPlan`].
 //!
@@ -23,6 +23,9 @@
 //!   recognised as deleted; the deletion is then announced again with a fresh tombstone.
 //! - **Deferred entries:** versions further ahead than [`MAX_CLOCK_DRIFT_MS`] leave their whole
 //!   record untouched until the local clock catches up.
+//! - **Entries of a newer app version** (a format or kind unknown here) leave their whole record
+//!   untouched too: this version cannot tell what it would replace (decision 0096). Local
+//!   changes of the record wait until the app is updated.
 //! - **Retired kinds** (decision 0072): entries of a kind an older version wrote and this one
 //!   no longer has are ignored like rejected ones, but not reported to the user.
 //! - **Rejected entries** never count as a version of their record and are reported. Damaged
@@ -49,7 +52,7 @@ use super::crypto::{OpaqueId, OpenError, RecordHeader, SyncKey};
 use super::error::{HlcError, SettingsSyncError};
 use super::hlc::{Hlc, HlcClock, MAX_CLOCK_DRIFT_MS};
 use super::merge::{Resolution, resolve};
-use super::record::{MergeRule, RecordKey, Removal, SyncRecord};
+use super::record::{RecordKey, Removal, SyncRecord};
 use super::transport::{EntryHandle, FetchLimits, RemoteEntry};
 
 /// Tombstones stay on the server for 180 days after the deletion, so a device that was away
@@ -219,8 +222,6 @@ pub struct FetchRequest {
 enum EntryState {
     /// Same version as the local record or its last synced version.
     Known,
-    /// Loses against the local record, decided from the header.
-    Dominated,
     Fetch,
     Deferred,
     /// Listed larger than a record can be: ignored, never downloaded or deleted.
@@ -236,8 +237,8 @@ struct Entry {
     /// The listed size.
     size: u64,
     state: EntryState,
-    /// A full check downloads an entry that is known (or dominated) only to check it: its
-    /// state in a normal pass, which it falls back to when the limits leave no room.
+    /// A full check downloads an entry that is known only to check it: its state in a normal
+    /// pass, which it falls back to when the limits leave no room.
     recheck: Option<EntryState>,
 }
 
@@ -299,7 +300,6 @@ impl<'a> Planner<'a> {
                     {
                         Some(EntryState::Known)
                     }
-                    Some(lr) if dominated_by(lr, header.version) => Some(EntryState::Dominated),
                     _ => None,
                 };
                 match known {
@@ -368,7 +368,7 @@ impl<'a> Planner<'a> {
             let mut key = self.by_opaque.get(&opaque).map(|k| (*k).clone());
             for entry in entries {
                 match entry.state {
-                    EntryState::Known | EntryState::Dominated => {
+                    EntryState::Known => {
                         group
                             .present
                             .push((entry.handle, entry.header.version, false));
@@ -386,6 +386,9 @@ impl<'a> Planner<'a> {
                         Some(Err(error)) => {
                             if matches!(error, OpenError::Damaged | OpenError::HeaderMismatch(_)) {
                                 group.garbage.push(entry.handle);
+                            }
+                            if matches!(error, OpenError::Unsupported(_)) {
+                                group.held = true;
                             }
                             plan.notices.push(Notice::Rejected {
                                 handle: entry.handle,
@@ -489,22 +492,6 @@ fn apply_limits(
     }
 }
 
-/// Whether a remote version provably loses against the local record, from its header alone.
-fn dominated_by(local: &LocalRecord, remote: Hlc) -> bool {
-    let record = &local.record;
-    match record.kind().spec().merge {
-        // Fields of an older version can still be newer than the local ones.
-        MergeRule::PerField => false,
-        MergeRule::NewerWins => remote < record.version(),
-        // Local content: an older version loses, and an older tombstone deleted at most what
-        // is older still. Local tombstone: versions it deleted (and tombstones of those) lose.
-        MergeRule::EditBeatsDelete => match record.deleted() {
-            None => remote < record.version(),
-            Some(deleted) => remote <= deleted,
-        },
-    }
-}
-
 #[derive(Debug, Default)]
 struct Work<'a> {
     local: Option<&'a LocalRecord>,
@@ -516,8 +503,8 @@ struct Work<'a> {
     /// stored, so the folder heals. (Entries of newer versions, malformed ones, those of
     /// another key and those too large to download stay.)
     garbage: Vec<EntryHandle>,
-    /// An entry was deferred (clock ahead) or postponed (limits of the pass): the record is
-    /// left as it is in this pass.
+    /// An entry was deferred (clock ahead), postponed (limits of the pass) or written by a
+    /// newer app version: the record is left as it is in this pass.
     held: bool,
 }
 

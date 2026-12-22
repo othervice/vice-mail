@@ -742,6 +742,49 @@ async fn html_signatures_are_left_alone_by_a_reader_of_format_1() {
     assert_eq!(c.value(&card), a.value(&card));
 }
 
+/// Both devices know the signature when one makes it an HTML signature: the device that reads
+/// only format 1 neither uploads its old version again nor replaces the HTML signature with a
+/// later edit of its own, until it is updated.
+#[tokio::test]
+async fn a_known_signature_in_a_newer_format_is_not_replaced_by_an_older_reader() {
+    let (folder, mut a, mut b) = pair().await;
+    b.key.max_format = 1;
+    let card = signature(7);
+    a.put(&card, json!({ "name": "Card", "text": "Alex" }));
+    settle(&mut [&mut a, &mut b]).await;
+    assert!(b.value(&card).is_some());
+    a.advance(10);
+    a.put(
+        &card,
+        json!({ "name": "Card", "text": "Alex", "html": "<table>\n</table>\n", "kind": "html" }),
+    );
+    let html = a.value(&card);
+    a.pass().await;
+    let before = folder.entries();
+    for _ in 0..2 {
+        let report = b.pass().await;
+        assert_eq!((report.uploaded, report.deleted), (0, 0), "{report:?}");
+        assert!(a.pass().await.is_quiet());
+    }
+    // An edit on the older device is newer than the HTML signature, and waits.
+    b.advance(1_000);
+    b.put(&card, json!({ "name": "Card", "text": "Alex B." }));
+    let report = b.pass().await;
+    assert_eq!((report.uploaded, report.deleted), (0, 0), "{report:?}");
+    a.pass().await;
+    assert_eq!(a.value(&card), html);
+    assert_eq!(folder.entries(), before);
+    // Other records of the older device still sync.
+    b.put(&theme(), json!("dark"));
+    settle(&mut [&mut b, &mut a]).await;
+    assert_eq!(a.value(&theme()), Some(json!("dark")));
+    // Updated: the usual merge.
+    b.key.max_format = MAX_FORMAT_VERSION;
+    settle(&mut [&mut b, &mut a]).await;
+    assert_eq!(a.live(), b.live());
+    assert_eq!(entries_per_record(&folder).values().max(), Some(&1));
+}
+
 /// Stage 22 (decision 0072): a contact picture an older version wrote is ignored without a
 /// notice to the user (the status counts no rejected entry), never applied and left on the
 /// server for the devices that still use it.
