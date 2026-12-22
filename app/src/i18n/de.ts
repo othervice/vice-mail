@@ -365,6 +365,9 @@ export const de: Translation = {
     },
     problems: {
       close: "Der Entwurf ließ sich nicht auf dem Server ablegen. Er bleibt auf diesem Gerät.",
+      save: "Die letzten Änderungen am Entwurf ließen sich nicht speichern.",
+      send: "Die Nachricht wurde nicht gesendet. Sie bleibt als Entwurf.",
+      reminder: "Die Nachricht wurde nicht gesendet: Ihr Text erwähnt einen Anhang, es ist aber keiner dabei. Sie bleibt als Entwurf.",
       undo: "Zu spät zum Rückgängigmachen: Die Nachricht wird schon gesendet.",
       edit: "Die Nachricht ließ sich nicht zum Bearbeiten zurückholen.",
       resolve: "Deine Antwort ließ sich nicht speichern.",

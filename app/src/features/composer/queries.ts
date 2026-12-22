@@ -208,7 +208,7 @@ export function handleComposeEvent(queryClient: QueryClient, event: CoreEvent): 
       // Stage 27: deleted as a message, or written on again.
       for (const id of event.changed) void queryClient.invalidateQueries({ queryKey: draftDeletedQueryKey(id) });
       // Deleted or sent elsewhere (another window): the open composer has nothing left to edit.
-      if (store.openDraftId && event.removed.includes(store.openDraftId)) store.close();
+      if (store.session && store.openDraftId && event.removed.includes(store.openDraftId)) store.close(store.session.seq);
       break;
     case "outgoingChanged":
       mergeOutgoing(queryClient, event.accountId, event.mails);

@@ -41,6 +41,7 @@ import {
   type DraftSizeCheck,
   type DraftUpdate,
   type InlineImagesAdded,
+  type OutgoingMail,
   type QuoteLanguage,
   type TemplateFillProblem,
   type TemplateId,
@@ -233,7 +234,7 @@ function Composer({ seq, source }: { seq: number; source: ComposerSource }) {
   if (draft) return <ComposerForm seq={seq} initial={draft} prefill={source.kind === "new" ? source.prefill : undefined} />;
   const title = t(`composer.title.${loadingTitle(source.kind)}`);
   return (
-    <ComposerFrame seq={seq} title={title} heading={<ComposerTitle title={title} />} onClose={close}>
+    <ComposerFrame seq={seq} title={title} heading={<ComposerTitle title={title} />} onClose={() => { close(seq); }}>
       {error ? (
         <div className="px-6 py-4">
           <ErrorNotice
@@ -663,6 +664,10 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const timer = useRef<number | undefined>(undefined);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const finished = useRef(false);
+  /** Stage 31: uploads, a group's members and a move to another account that still run (`holdSend`). */
+  const pending = useRef(new Set<Promise<unknown>>());
+  /** The send (or "send later") under way; `committed`: it is at the core, closing cannot stop it. */
+  const sendRun = useRef<{ committed: boolean } | null>(null);
   /** Stage 29: the draft's account; only a move of the draft changes it. */
   const draftAccount = useRef(initial.accountId);
   const draftId = initial.id;
@@ -708,11 +713,43 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const saveNow = () => {
     if (dirty.current) void flush().catch(() => undefined);
   };
-  // Stage 19 (decision 0056): a group chosen in a recipient field becomes its members there.
-  const addGroup = (field: "to" | "cc" | "bcc", members: Address[]) => {
-    change({ [field]: addAddresses(latest.current[field], members) });
-    if (field !== "bcc") setGroupHint({ field, members });
+  /**
+   * Stage 31: `work` belongs to the mail, so a send waits for it before the draft is frozen. If it
+   * fails meanwhile, nothing is sent; whoever started the work shows why it failed.
+   */
+  const holdSend = (work: Promise<unknown>) => {
+    pending.current.add(work);
+    const done = () => {
+      pending.current.delete(work);
+    };
+    work.then(done, done);
   };
+  /** Waits for all of that and saves the draft as it goes out. Rejects when a part failed. */
+  const settle = async () => {
+    do {
+      await Promise.all(pending.current);
+      dirty.current = true; // the final save, also when nothing changed since the last one
+      await flush();
+    } while (pending.current.size > 0);
+  };
+  // Stage 19 (decision 0056): a group chosen in a recipient field becomes its members there.
+  const addGroup = (field: "to" | "cc" | "bcc", group: Promise<Address[]>) => {
+    holdSend(
+      group.then((members) => {
+        change({ [field]: addAddresses(latest.current[field], members) });
+        if (field !== "bcc") setGroupHint({ field, members });
+      }),
+    );
+  };
+
+  /** The draft goes to its server copy; it stays local when that fails (retried at the next start). */
+  const handToServer = () =>
+    composeIpc.closeDraft(draftId).then(
+      () => undefined,
+      (e: unknown) => {
+        report("close", toCoreError(e));
+      },
+    );
 
   // Replaced by another composer: save and hand the draft to the server copy. Not when the
   // session simply ended (closed, sent, discarded, removed elsewhere) or React only simulates an
@@ -721,17 +758,70 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     () => () => {
       window.clearTimeout(timer.current);
       const current = useComposerStore.getState().session;
-      if (finished.current || !current || current.seq === seq) return;
-      void flush()
-        .then(() => composeIpc.closeDraft(draftId))
-        .catch((e: unknown) => {
-          report("close", toCoreError(e));
-        });
+      // A send under way goes on; it saves the draft itself.
+      if (finished.current || sendRun.current || !current || current.seq === seq) return;
+      flush().then(handToServer, (e: unknown) => {
+        report("save", toCoreError(e));
+      });
     },
     // Runs once on unmount; `flush` reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  /** Asks the core for the size against the SMTP server's SIZE limit; offline is no error. */
+  function checkSize(): void {
+    composerIpc.checkDraftSize(draftId).then(
+      (check) => {
+        if (mounted.current) setSizeCheck(check);
+      },
+      (e: unknown) => {
+        if (mounted.current) setActionError({ context: "size", error: toCoreError(e) });
+      },
+    );
+  }
+
+  /** New inline images: into the text at the cursor as `cid:` images, then the size check. */
+  function applyAdded(result: InlineImagesAdded): void {
+    setDraft((d) => ({ ...d, attachments: result.draft.attachments, server: result.draft.server }));
+    const images = result.added.flatMap((a) => (a.contentId ? [{ contentId: a.contentId, alt: "" }] : []));
+    if (editorHandle.current) editorHandle.current.insertImages(images);
+    else if (sendRun.current && images.length > 0) {
+      // The form is gone, but its send still waits for these images: at the end of the text.
+      change({ bodyHtml: `${latest.current.bodyHtml}<p>${images.map((image) => `<img src="cid:${image.contentId}" alt="">`).join("")}</p>` });
+    }
+    if (images.length > 0) checkSize();
+  }
+
+  /** Takes dropped files: images into the text, the rest as attachments. Rejects when one failed. */
+  const addDropped = async (inline: readonly File[], attached: readonly File[]) => {
+    let failed: CoreError | null = null;
+    if (inline.length > 0) {
+      setAddingImages(true);
+      try {
+        applyAdded(await composerIpc.addInlineImageFiles(draftId, inline));
+      } catch (e) {
+        failed = toCoreError(e);
+        setActionError({ context: "images", error: failed });
+      } finally {
+        setAddingImages(false);
+      }
+    }
+    if (attached.length > 0) {
+      setAttaching(true);
+      try {
+        const saved = await composeIpc.attachFiles(draftId, attached);
+        setDraft((d) => ({ ...d, attachments: saved.attachments, server: saved.server, state: saved.state }));
+        checkSize();
+      } catch (e) {
+        failed = toCoreError(e);
+        setActionError({ context: "attach", error: failed });
+      } finally {
+        setAttaching(false);
+      }
+    }
+    if (failed) throw failed;
+  };
 
   // Stage 23 (decision 0082): files dropped on the window while the composer is open become
   // attachments, handed over as bytes (the page never sees a path).
@@ -742,30 +832,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     // Rich text: images go into the text (stage 10), everything else is attached.
     const inline = latest.current.format === "html" ? files.filter((file) => isImagePath(file.name)) : [];
     const attached = files.filter((file) => !inline.includes(file));
-    void (async () => {
-      if (inline.length > 0) {
-        setAddingImages(true);
-        try {
-          applyAdded(await composerIpc.addInlineImageFiles(draftId, inline));
-        } catch (e) {
-          setActionError({ context: "images", error: toCoreError(e) });
-        } finally {
-          setAddingImages(false);
-        }
-      }
-      if (attached.length > 0) {
-        setAttaching(true);
-        try {
-          const saved = await composeIpc.attachFiles(draftId, attached);
-          setDraft((d) => ({ ...d, attachments: saved.attachments, server: saved.server, state: saved.state }));
-          checkSize();
-        } catch (e) {
-          setActionError({ context: "attach", error: toCoreError(e) });
-        } finally {
-          setAttaching(false);
-        }
-      }
-    })();
+    holdSend(addDropped(inline, attached));
   });
   const dropping = fileDrop.over;
   // Files dragged over the window bring a minimised card back, so the drop shows where it goes.
@@ -808,37 +875,31 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  /** Asks the core for the size against the SMTP server's SIZE limit; offline is no error. */
-  function checkSize(): void {
-    composerIpc.checkDraftSize(draftId).then(
-      (check) => {
-        if (mounted.current) setSizeCheck(check);
-      },
-      (e: unknown) => {
-        if (mounted.current) setActionError({ context: "size", error: toCoreError(e) });
-      },
-    );
-  }
-
-  /** New inline images: into the text at the cursor as `cid:` images, then the size check. */
-  function applyAdded(result: InlineImagesAdded): void {
-    setDraft((d) => ({ ...d, attachments: result.draft.attachments, server: result.draft.server }));
-    const images = result.added.flatMap((a) => (a.contentId ? [{ contentId: a.contentId, alt: "" }] : []));
-    editorHandle.current?.insertImages(images);
-    if (images.length > 0) checkSize();
-  }
-
   const closeComposer = async () => {
+    if (sendRun.current) {
+      // A send that still waits (a large file on its way) is taken back and the form stays, so the
+      // user sees that nothing was sent; one already at the core closes the form itself.
+      if (sendRun.current.committed) return;
+      sendRun.current = null;
+      setSending(false);
+      setScheduling(false);
+      return;
+    }
     finished.current = true;
     window.clearTimeout(timer.current);
     try {
       await flush();
-      await composeIpc.closeDraft(draftId);
     } catch (e) {
-      // The draft stays local; the next save or the start of the app retries the server copy.
-      report("close", toCoreError(e));
+      // Stage 31: the text is nowhere but here: the form stays, with the reason (`saveError`).
+      finished.current = false;
+      if (mounted.current) {
+        setMinimised(false);
+        setSendError(null);
+      } else report("save", toCoreError(e));
+      return;
     }
-    close();
+    await handToServer();
+    close(seq);
   };
 
   // Stage 8: this draft in a window of its own. The panel here closes without handing the draft
@@ -851,10 +912,12 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     try {
       await flush();
       await uiIpc.openComposerWindow(draftId);
-      close();
+      close(seq);
     } catch (e) {
       finished.current = false;
-      setActionError({ context: "window", error: toCoreError(e) });
+      if (mounted.current) setActionError({ context: "window", error: toCoreError(e) });
+      else if (dirty.current) report("save", toCoreError(e));
+      else void handToServer();
     } finally {
       if (mounted.current) setOpeningWindow(false);
     }
@@ -866,7 +929,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     window.clearTimeout(timer.current);
     try {
       await composeIpc.deleteDraft(draftId);
-      close();
+      close(seq);
     } catch (e) {
       finished.current = false;
       setActionError({ context: "discard", error: toCoreError(e) });
@@ -899,46 +962,89 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     return run;
   };
 
+  interface HandOver {
+    /** The attachment reminder was answered ("Send anyway"). */
+    checked: boolean;
+    /** The same once more, after that answer. */
+    again: () => void;
+    /** Freezes the draft in the core. */
+    hand: () => Promise<OutgoingMail>;
+    setBusy: (busy: boolean) => void;
+    setError: (error: CoreError | null) => void;
+  }
+
+  /**
+   * A send or a "send later": waits until the mail is whole (`settle`), asks about a missing
+   * attachment, then hands the draft to the core. One at a time. It goes on when another composer
+   * takes this one's place; what it has to say then goes to the notices.
+   */
+  const handOver = async ({ checked, again, hand, setBusy, setError }: HandOver) => {
+    if (sendRun.current || frozen) return;
+    const run = { committed: false };
+    sendRun.current = run;
+    const takenBack = () => sendRun.current !== run;
+    setBusy(true);
+    setError(null);
+    try {
+      await settle();
+      await optionsQueue.current;
+      if (takenBack()) return;
+      const word = checked ? null : await reminderIpc.checkAttachmentReminder(draftId);
+      if (takenBack()) return;
+      if (word !== null) {
+        if (mounted.current) setAttachmentAsk({ word, proceed: again });
+        else {
+          report("reminder", null);
+          void handToServer();
+        }
+        return;
+      }
+      if (pending.current.size > 0) await settle(); // added during the question to the core
+      if (takenBack()) return;
+      run.committed = true;
+      const mail = await hand();
+      finished.current = true;
+      track(mail);
+      close(seq);
+    } catch (e) {
+      if (takenBack()) return;
+      if (mounted.current) {
+        setMinimised(false);
+        setError(toCoreError(e));
+      } else {
+        report("send", toCoreError(e));
+        void handToServer();
+      }
+    } finally {
+      if (!takenBack()) {
+        sendRun.current = null;
+        setBusy(false);
+      }
+    }
+  };
+
   /**
    * Sends after the undo delay; `archive` first turns on "archive the original" (Send and archive).
    * Stage 20: asks first when the text speaks of an attachment and none is there (`checked`: the
    * user answered "Send anyway").
    */
-  const send = async (archive = false, checked = false) => {
-    if (sending || frozen) return;
-    setSending(true);
-    setSendError(null);
-    try {
-      dirty.current = true; // the final save, also when nothing changed since the last one
-      await flush();
-      await optionsQueue.current;
-      if (!checked) {
-        const word = await reminderIpc.checkAttachmentReminder(draftId);
-        if (word !== null) {
-          setSending(false);
-          setAttachmentAsk({
-            word,
-            proceed: () => {
-              void send(archive, true);
-            },
-          });
-          return;
+  const send = (archive = false, checked = false) =>
+    handOver({
+      checked,
+      again: () => {
+        void send(archive, true);
+      },
+      hand: async () => {
+        if (archive && !sendOptions.archiveOriginal) {
+          const next = { ...sendOptions, archiveOriginal: true };
+          await parityIpc.setDraftSendOptions(draftId, next);
+          setSendOptions(next);
         }
-      }
-      if (archive && !sendOptions.archiveOriginal) {
-        const next = { ...sendOptions, archiveOriginal: true };
-        await parityIpc.setDraftSendOptions(draftId, next);
-        setSendOptions(next);
-      }
-      const mail = await composeIpc.sendDraft(draftId, crypto.randomUUID());
-      finished.current = true;
-      track(mail);
-      close();
-    } catch (e) {
-      setSendError(toCoreError(e));
-      setSending(false);
-    }
-  };
+        return composeIpc.sendDraft(draftId, crypto.randomUUID());
+      },
+      setBusy: setSending,
+      setError: setSendError,
+    });
 
   const unfreeze = async () => {
     try {
@@ -949,30 +1055,38 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     }
   };
 
-  const pick = async () => {
-    setAttaching(true);
-    try {
-      await flush().catch(() => undefined);
-      const saved = await composeIpc.pickAttachments(draftId);
-      setDraft((d) => ({ ...d, attachments: saved.attachments, server: saved.server }));
-      checkSize();
-    } catch (e) {
-      setActionError({ context: "attach", error: toCoreError(e) });
-    } finally {
-      setAttaching(false);
-    }
+  const pick = () => {
+    const work = async () => {
+      setAttaching(true);
+      try {
+        await flush().catch(() => undefined);
+        const saved = await composeIpc.pickAttachments(draftId);
+        setDraft((d) => ({ ...d, attachments: saved.attachments, server: saved.server }));
+        checkSize();
+      } catch (e) {
+        setActionError({ context: "attach", error: toCoreError(e) });
+        throw e;
+      } finally {
+        setAttaching(false);
+      }
+    };
+    holdSend(work());
   };
 
-  const pickImages = async () => {
-    setAddingImages(true);
-    try {
-      await flush().catch(() => undefined);
-      applyAdded(await composerIpc.pickInlineImages(draftId));
-    } catch (e) {
-      setActionError({ context: "images", error: toCoreError(e) });
-    } finally {
-      setAddingImages(false);
-    }
+  const pickImages = () => {
+    const work = async () => {
+      setAddingImages(true);
+      try {
+        await flush().catch(() => undefined);
+        applyAdded(await composerIpc.pickInlineImages(draftId));
+      } catch (e) {
+        setActionError({ context: "images", error: toCoreError(e) });
+        throw e;
+      } finally {
+        setAddingImages(false);
+      }
+    };
+    holdSend(work());
   };
 
   /** Fills the template for this draft (first To recipient) and puts it where the cursor is. */
@@ -1024,35 +1138,16 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
    * Stage 20: the attachment reminder is asked now, while the user is here; the send itself later
    * never asks.
    */
-  const scheduleAt = async (sendAt: number, checked = false) => {
-    if (scheduling || frozen) return;
-    setScheduling(true);
-    setLaterError(null);
-    try {
-      dirty.current = true;
-      await flush();
-      if (!checked) {
-        const word = await reminderIpc.checkAttachmentReminder(draftId);
-        if (word !== null) {
-          setScheduling(false);
-          setAttachmentAsk({
-            word,
-            proceed: () => {
-              void scheduleAt(sendAt, true);
-            },
-          });
-          return;
-        }
-      }
-      const mail = await composerIpc.scheduleSend(draftId, crypto.randomUUID(), { sendAt });
-      finished.current = true;
-      track(mail);
-      close();
-    } catch (e) {
-      setLaterError(toCoreError(e));
-      setScheduling(false);
-    }
-  };
+  const scheduleAt = (sendAt: number, checked = false) =>
+    handOver({
+      checked,
+      again: () => {
+        void scheduleAt(sendAt, true);
+      },
+      hand: () => composerIpc.scheduleSend(draftId, crypto.randomUUID(), { sendAt }),
+      setBusy: setScheduling,
+      setError: setLaterError,
+    });
 
   const removeAttachment = async (attachment: DraftAttachment) => {
     try {
@@ -1070,6 +1165,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
    * account's Drafts folder and saves it in the new one's). The move runs in the queue of saves:
    * what was typed before goes to the old account first, what is typed meanwhile is saved with the
    * new address once the draft has moved. The signature follows the address unless one was chosen.
+   * Stage 31: a send waits for the move and does not go out from the old address when it fails.
    */
   const chooseSender = (target: ComposeIdentity) => {
     setSenderError(null);
@@ -1106,6 +1202,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
       } catch (e) {
         setSaveState("idle");
         setSenderError({ error: toCoreError(e), accountId: target.accountId });
+        throw e;
       } finally {
         setMoving(false);
         // Typed while it moved: saved now, with the new address.
@@ -1118,6 +1215,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
       }
     });
     queue.current = run.catch(() => undefined);
+    holdSend(run);
   };
 
   const switchFormat = (format: DraftUpdate["format"]) => {
@@ -1275,9 +1373,10 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
     ) : undefined;
 
   // ---- The "…" menu: every option that has no place of its own (stage 23, decision 0086).
-  const optionSections: MenuSection[] = [];
+  // Put together by assignment, not `push`: the entries' handlers read refs when they run.
+  let optionSections: MenuSection[] = [];
   if (pool.length > 0) {
-    optionSections.push({
+    optionSections = [...optionSections, {
       id: "signature",
       label: t("writing.signature.label"),
       entries: [
@@ -1326,9 +1425,9 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
           "data-testid": "composer-signature-none",
         },
       ],
-    });
+    }];
   } else if (signature) {
-    optionSections.push({
+    optionSections = [...optionSections, {
       id: "signature",
       entries: [
         {
@@ -1342,10 +1441,10 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
           "data-testid": "composer-include-signature",
         },
       ],
-    });
+    }];
   }
   if (hasQuote) {
-    optionSections.push({
+    optionSections = [...optionSections, {
       id: "quote",
       entries: [
         {
@@ -1359,9 +1458,9 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
           "data-testid": "composer-include-quote",
         },
       ],
-    });
+    }];
     if (fields.includeQuote) {
-      optionSections.push({
+      optionSections = [...optionSections, {
         id: "quote-position",
         label: t("composer.quote.position"),
         entries: QUOTE_POSITIONS.map(
@@ -1376,10 +1475,10 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
             "data-testid": `composer-quote-${position}`,
           }),
         ),
-      });
+      }];
     }
   }
-  optionSections.push({
+  optionSections = [...optionSections, {
     id: "send",
     label: t("composer.sendOptions.whenSending"),
     entries: [
@@ -1409,8 +1508,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
         "data-testid": "composer-read-receipt",
       },
     ],
-  });
-  optionSections.push({
+  }];
+  optionSections = [...optionSections, {
     id: "format",
     label: t("composer.format.label"),
     entries: FORMATS.map(
@@ -1425,7 +1524,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
         "data-testid": `composer-format-${format}`,
       }),
     ),
-  });
+  }];
 
   // ---- The arrow of the send button: "Send later" with its suggestions, then "Send and archive".
   const sendSections = (openedAt: number): MenuSection[] => {
@@ -1507,7 +1606,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
         void closeComposer();
       }}
       status={status}
-      actions={<OpenComposerWindowButton disabled={frozen} busy={openingWindow} onOpen={() => void openInWindow()} />}
+      actions={<OpenComposerWindowButton disabled={busySending} busy={openingWindow} onOpen={() => void openInWindow()} />}
       onKeyDown={onKeyDown}
       dropping={dropping}
       minimised={minimised}
@@ -1676,7 +1775,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
                 label={t("composer.from")}
                 name={t("composer.identityMenu", { identity: identityText(identity) })}
                 tooltip={false}
-                disabled={frozen || moving}
+                disabled={busySending || moving}
                 sections={identitySections}
                 className={(open) => cx(CHIP_BUTTON, open && OPEN)}
                 data-testid="composer-identity"
@@ -1789,9 +1888,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
               disabled={frozen}
               autoFocus={editorKey === 0 && (kind === "reply" || kind === "reply_all")}
               imageSources={imageSources}
-              onInsertImage={() => {
-                void pickImages();
-              }}
+              onInsertImage={pickImages}
               handleRef={editorHandle}
               onPasteResult={(result) => {
                 const notable = result.kind !== "cleaned" || result.imagesRemoved > 0 || result.formattingSimplified;
@@ -1976,9 +2073,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
               aria-label={t("composer.attachments.add")}
               aria-busy={attaching || undefined}
               disabled={frozen || attaching}
-              onClick={() => {
-                void pick();
-              }}
+              onClick={pick}
               className={ROW_BUTTON}
               data-testid="composer-attach"
             >
@@ -2056,7 +2151,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
             <button
               type="button"
               aria-label={t("composer.discard.label")}
-              disabled={frozen}
+              disabled={busySending}
               onClick={() => {
                 setConfirmDiscard(true);
               }}
@@ -2078,7 +2173,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
           }}
           onAddAttachment={() => {
             setAttachmentAsk(null);
-            void pick();
+            pick();
           }}
           onCancel={() => {
             setAttachmentAsk(null);

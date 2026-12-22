@@ -30,9 +30,10 @@ interface RecipientFieldProps {
   /**
    * Stage 19 (decision 0056): a contact group was chosen: the parent adds its members (to its
    * newest list; they arrive from the core a moment later) and may suggest Bcc for many
-   * recipients. Without it, groups are not suggested.
+   * recipients. Without it, groups are not suggested. Stage 31: the parent gets the promise, so a
+   * send can wait for the members; the field says itself when they could not be read.
    */
-  onGroup?: (members: Address[]) => void;
+  onGroup?: (members: Promise<Address[]>) => void;
   /**
    * Stage 23 (decision 0086): the composer card's look: 24 px insets, a small grey label,
    * chips on the chip tone without a hairline.
@@ -107,14 +108,11 @@ export function RecipientField({
   // Stage 19: a group becomes its members (the parent adds them when they arrived).
   const takeGroup = (group: ContactListSummary) => {
     setGroupError(null);
-    contactListIpc.get(group.id).then(
-      (list) => {
-        onGroup?.(list.members.map((m): Address => ({ name: m.name, email: m.email })));
-      },
-      (e: unknown) => {
-        setGroupError(toCoreError(e));
-      },
-    );
+    const members = contactListIpc.get(group.id).then((list) => list.members.map((m): Address => ({ name: m.name, email: m.email })));
+    members.catch((e: unknown) => {
+      setGroupError(toCoreError(e));
+    });
+    onGroup?.(members);
   };
   const take = (option: Option) => {
     if (option.kind === "group") takeGroup(option.group);
@@ -143,6 +141,8 @@ export function RecipientField({
     const chosen = listOpen ? options[highlighted] : undefined;
     if ((event.key === "Enter" || (event.key === "Tab" && !event.shiftKey)) && chosen) {
       event.preventDefault();
+      // Cmd/Ctrl+Enter takes the suggestion; it does not send in the same breath.
+      if (event.metaKey || event.ctrlKey) event.stopPropagation();
       take(chosen);
       return;
     }

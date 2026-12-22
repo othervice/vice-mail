@@ -382,15 +382,19 @@ function ProblemNotice({ problem, onDismiss }: { problem: ComposerProblem; onDis
       role="alert"
       className="pointer-events-auto flex w-full max-w-(--ui-notice-width) items-start gap-3 rounded-card border border-danger bg-surface-raised px-4 py-3 shadow-floating"
       data-testid="composer-problem"
-      data-error-code={problem.error.code}
+      data-error-code={problem.error?.code}
     >
       <Icon icon={CircleExclamationPoint} className="text-danger" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="text-13 font-medium text-primary">
           {problem.context === "reschedule" ? t("sendLater.rescheduleFailed") : t(`composer.problems.${problem.context}`)}
         </p>
-        <p className="text-12 text-secondary">{t(`errors.codes.${problem.error.code}.title`)}</p>
-        <p className="text-12 text-secondary">{t(`errors.codes.${problem.error.code}.hint`)}</p>
+        {problem.error && (
+          <>
+            <p className="text-12 text-secondary">{t(`errors.codes.${problem.error.code}.title`)}</p>
+            <p className="text-12 text-secondary">{t(`errors.codes.${problem.error.code}.hint`)}</p>
+          </>
+        )}
       </div>
       <button
         type="button"

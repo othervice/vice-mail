@@ -191,7 +191,7 @@ describe("the composer card (decision 0086)", () => {
     });
     // One identity: a chip without a menu.
     act(() => {
-      useComposerStore.getState().close();
+      useComposerStore.getState().close(useComposerStore.getState().session?.seq ?? 0);
     });
   });
 

@@ -46,8 +46,13 @@ export interface TrackedSend {
 /** A step outside the open composer failed (closing, undo, an answer in a notice). */
 export interface ComposerProblem {
   id: number;
-  context: "close" | "undo" | "edit" | "resolve" | "retry" | "restore" | "reschedule";
-  error: IpcError;
+  /**
+   * `save`, `send`, `reminder` (stage 31): of a draft whose form is gone (another one took its
+   * place): its last changes, its send, or a send that would have asked for an attachment.
+   */
+  context: "close" | "save" | "send" | "reminder" | "undo" | "edit" | "resolve" | "retry" | "restore" | "reschedule";
+  /** Null for `reminder`: nothing failed, the user has to look at the draft again. */
+  error: IpcError | null;
 }
 
 interface ComposerState {
@@ -63,8 +68,11 @@ interface ComposerState {
   /** Sends shown as notices, oldest first. */
   sends: readonly TrackedSend[];
   open: (source: ComposerSource) => void;
-  /** Closes the composer. It saves and hands the draft to the server copy itself on unmount. */
-  close: () => void;
+  /**
+   * Closes the composer opened as `seq`; nothing when another one is open by now (a send or a save
+   * of the old one that ends late must not close the new one).
+   */
+  close: (seq: number) => void;
   setOpenDraft: (draftId: DraftId | null) => void;
   /** A send the user just started. */
   track: (mail: OutgoingMail) => void;
@@ -81,7 +89,7 @@ interface ComposerState {
   /** The offer to reopen drafts left from the last session was taken or declined. */
   restoreDone: boolean;
   finishRestore: () => void;
-  report: (context: ComposerProblem["context"], error: IpcError) => void;
+  report: (context: ComposerProblem["context"], error: IpcError | null) => void;
   dismissProblem: (id: number) => void;
 }
 
@@ -131,8 +139,8 @@ export const useComposerStore = create<ComposerState>()((set) => ({
       restoreDone: true,
     });
   },
-  close: () => {
-    set({ session: null, openDraftId: null });
+  close: (seq) => {
+    set((state) => (state.session?.seq === seq ? { session: null, openDraftId: null } : state));
   },
   setOpenDraft: (draftId) => {
     set({ openDraftId: draftId });

@@ -371,6 +371,9 @@ export const en = {
     },
     problems: {
       close: "The draft could not be stored on the server. It is kept on this device.",
+      save: "The last changes to the draft could not be saved.",
+      send: "The message was not sent. It is kept as a draft.",
+      reminder: "The message was not sent: its text mentions an attachment, but none is attached. It is kept as a draft.",
       undo: "Too late to undo: the message is already being sent.",
       edit: "The message could not be taken back for editing.",
       resolve: "Your answer could not be recorded.",
