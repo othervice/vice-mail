@@ -329,15 +329,15 @@ function installPageHelpers() {
       /** Scrolls the list until the row of message `id` (at list position `position`) is rendered. */
       async reveal(id, position) {
         const list = $('[data-testid="message-list"]');
-        for (let i = 0; i < 200 && !this.row(id); i += 1) {
+        for (let i = 0; i < 8 && !this.row(id); i += 1) {
           const options = [...list.querySelectorAll('[role="option"]')];
           const first = options[0];
           const last = options[options.length - 1];
           const firstPos = Number(first?.getAttribute("aria-posinset") ?? 1);
           const lastPos = Number(last?.getAttribute("aria-posinset") ?? 1);
           const height = first ? first.getBoundingClientRect().height : 44;
-          if (position + 1 > lastPos) list.scrollTop += Math.min(list.clientHeight, (position + 1 - lastPos) * height + height);
-          else if (position + 1 < firstPos) list.scrollTop -= Math.min(list.clientHeight, (firstPos - position - 1) * height + height);
+          if (position + 1 > lastPos) list.scrollTop += (position + 1 - lastPos) * height;
+          else if (position + 1 < firstPos) list.scrollTop -= (firstPos - position - 1) * height + height;
           list.dispatchEvent(new Event("scroll"));
           await new Promise((resolve) => setTimeout(resolve, 40));
         }
@@ -449,7 +449,9 @@ const frameContent = () => browser.execute(() => window.__e2e.frameContent());
 /** Opens message `id` by a click on its row; waits up to `timeoutMs` for it to be rendered. */
 async function openMessage(id, { position = null, timeoutMs = 20000 } = {}) {
   if (position !== null) {
-    const shown = await browser.execute((m, p) => window.__e2e.reveal(m, p), id, position);
+    // A few steps per call: timers of a covered window are slow, and one script may take 30 s.
+    let shown = false;
+    for (let i = 0; i < 25 && !shown; i += 1) shown = await browser.execute((m, p) => window.__e2e.reveal(m, p), id, position);
     assert.ok(shown, `the row of message ${id} (position ${position}) could not be scrolled into the list`);
   }
   const result = await browser.execute((m, t) => window.__e2e.open(m, t), id, timeoutMs);
