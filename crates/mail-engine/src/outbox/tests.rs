@@ -49,6 +49,12 @@ struct Server {
     log: Vec<String>,
     /// Apply the next command with this name, then break the connection.
     cut_after: Option<&'static str>,
+    /// Every login is refused with this.
+    refuse_login: Option<BackendError>,
+    /// Login attempts that reached the server.
+    logins: usize,
+    /// Commands with this name are refused with this, before anything happens.
+    refuse: BTreeMap<&'static str, BackendError>,
 }
 
 impl Server {
@@ -118,6 +124,13 @@ impl WriteConnector for FakeConnector {
         if self.offline.load(Ordering::SeqCst) {
             return Err(BackendError::ConnectionRefused);
         }
+        {
+            let mut server = lock(&self.server);
+            server.logins += 1;
+            if let Some(err) = &server.refuse_login {
+                return Err(err.clone());
+            }
+        }
         Ok(FakeWriter {
             server: Arc::clone(&self.server),
             caps: self.caps.clone(),
@@ -145,6 +158,9 @@ impl FakeWriter {
         }
         let mut server = lock(&self.server);
         server.log.push(verb.to_owned());
+        if let Some(err) = server.refuse.get(verb) {
+            return Err(err.clone());
+        }
         Ok(server)
     }
 
@@ -982,6 +998,41 @@ async fn undo_and_opposites_cancel_before_anything_is_sent() {
         );
         assert_eq!(server.find("m1@fake"), [("INBOX".to_owned(), 1)]);
     }
+    bed.outbox.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_rejected_login_is_not_repeated_until_it_has_a_new_chance() {
+    let bed = Bed::new(2, true).await;
+    lock(&bed.server).refuse_login = Some(BackendError::AuthFailed("wrong".into()));
+    let at = bed.inbox_ref(1).await;
+    let result = bed
+        .outbox
+        .apply(MailAction::Flag, vec![at])
+        .await
+        .expect("apply");
+    let op = bed.op_of(result.batch).await;
+    // Far longer than the test's backoff; neither time, nor a network change, nor more work
+    // leads to another login.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    bed.outbox.wake_all();
+    let other = bed.inbox_ref(2).await;
+    bed.outbox
+        .apply(MailAction::Flag, vec![other])
+        .await
+        .expect("apply");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(lock(&bed.server).logins, 1);
+    let waiting = bed.store.operation(op.id).await.expect("read").expect("op");
+    assert_eq!(waiting.state, OperationState::Queued, "still wanted");
+
+    // Still wrong: one login. Then right: the queue runs.
+    bed.outbox.wake(bed.account);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(lock(&bed.server).logins, 2);
+    lock(&bed.server).refuse_login = None;
+    bed.outbox.wake(bed.account);
+    bed.wait(op.id, OperationState::Confirmed).await;
     bed.outbox.shutdown().await;
 }
 

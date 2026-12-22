@@ -1,17 +1,23 @@
 //! The outbox worker of one account: its own writer connection (independent of the sync's
 //! connections and IDLE), connects when there is work, executes the queue in order, waits out
-//! a backoff when the server is unreachable, and logs out after a quiet `linger`.
+//! a backoff when the server is unreachable, and logs out after a quiet `linger`. An error only
+//! the user can fix (a rejected login, a certificate) is not retried by a timer; see
+//! [`wait_for_user`].
 //!
 //! Every step runs in its own Tokio task with the connection moved in and back out, so a panic
 //! (imap-proto can panic on exotic responses) costs the connection, never the app; the
 //! operations it was sending stay in flight and are checked after reconnecting.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use mail_model::{Access, AccountId, BackendError, CoreError, MailWriter, WriteConnector};
+use mail_model::{
+    Access, AccountId, BackendError, CoreError, ErrorCode, MailWriter, WriteConnector,
+};
 use mail_store::{StoreError, StoredAccount};
 use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
 
 use super::Shared;
 use super::exec::{self, Connection, StepError};
@@ -24,6 +30,19 @@ const LOGOUT_LIMIT: Duration = Duration::from_secs(2);
 /// must not wait for the hours the lid was closed, so the wall clock is looked at again.
 const MAX_DUE_WAIT: Duration = Duration::from_secs(30);
 
+/// After a rejected login, new actions of the user lead to another one at most this often: many
+/// rejected logins in a row can lock the account or block the address.
+const LOGIN_PAUSE: Duration = Duration::from_secs(5 * 60);
+
+/// How the outbox reaches a running worker.
+#[derive(Default)]
+pub(crate) struct Signals {
+    /// There may be work, or the server may be reachable again.
+    pub(crate) kick: Notify,
+    /// Set before `kick` when a login has a new chance ([`super::Outbox::wake`]).
+    pub(crate) login_again: AtomicBool,
+}
+
 /// What woke the worker.
 enum Wake {
     Kick,
@@ -34,9 +53,10 @@ enum Wake {
 pub(crate) async fn run<C: WriteConnector + 'static>(
     shared: Arc<Shared<C>>,
     account: AccountId,
-    kick: Arc<Notify>,
+    signals: Arc<Signals>,
     mut stop: watch::Receiver<bool>,
 ) {
+    let kick = &signals.kick;
     let mut conn: Option<Connection<C::Writer>> = None;
     let mut failures: u32 = 0;
     let mut jitter = SplitMix64::from_entropy();
@@ -58,7 +78,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
             Err(err) => {
                 tracing::error!(%account, error = %err, "outbox could not read its queue");
                 failures = failures.saturating_add(1);
-                match wait(&kick, &mut stop, Some(backoff(failures, &mut jitter))).await {
+                match wait(kick, &mut stop, Some(backoff(failures, &mut jitter))).await {
                     Wake::Stop => break,
                     Wake::Kick | Wake::Timer => continue,
                 }
@@ -72,7 +92,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
             }
             // Keep the connection for a moment (the next action is often seconds away).
             let linger = conn.is_some().then_some(shared.config.linger);
-            match wait(&kick, &mut stop, linger).await {
+            match wait(kick, &mut stop, linger).await {
                 Wake::Stop => break,
                 Wake::Kick => {}
                 Wake::Timer => {
@@ -104,7 +124,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
                     u64::try_from(next.saturating_sub(now)).unwrap_or(0).max(1),
                 )
                 .min(MAX_DUE_WAIT);
-                match wait(&kick, &mut stop, Some(delay)).await {
+                match wait(kick, &mut stop, Some(delay)).await {
                     Wake::Stop => break,
                     Wake::Kick | Wake::Timer => continue,
                 }
@@ -117,13 +137,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
             Ok(None) => break,
             Err(err) => {
                 tracing::error!(%account, error = %err, "outbox could not read the account");
-                match wait(
-                    &kick,
-                    &mut stop,
-                    Some(backoff(failures.max(1), &mut jitter)),
-                )
-                .await
-                {
+                match wait(kick, &mut stop, Some(backoff(failures.max(1), &mut jitter))).await {
                     Wake::Stop => break,
                     Wake::Kick | Wake::Timer => continue,
                 }
@@ -139,7 +153,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
             if let Some(open) = conn.take() {
                 logout(open.writer).await;
             }
-            match wait(&kick, &mut stop, None).await {
+            match wait(kick, &mut stop, None).await {
                 Wake::Stop => break,
                 Wake::Kick | Wake::Timer => continue,
             }
@@ -177,11 +191,19 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
                     )))
                 }
             };
-            if let Some(err) = retry {
+            if let Some(err) = &retry
+                && needs_user(err)
+            {
+                tracing::warn!(%account, code = ?err.code(), "send waits for the user");
+                match wait_for_user(err, &signals, &mut stop).await {
+                    Wake::Stop => break,
+                    Wake::Kick | Wake::Timer => failures = 0,
+                }
+            } else if let Some(err) = retry {
                 failures = failures.saturating_add(1);
                 let delay = backoff(failures, &mut jitter);
                 tracing::info!(%account, code = ?err.code(), ?delay, "send waits");
-                match wait(&kick, &mut stop, Some(delay)).await {
+                match wait(kick, &mut stop, Some(delay)).await {
                     Wake::Stop => break,
                     Wake::Kick => failures = 0,
                     Wake::Timer => {}
@@ -192,16 +214,24 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
 
         let open = match conn.take() {
             Some(open) => open,
-            None => match connect(&shared, &stored).await {
+            None => match connect(&shared, &stored, &signals).await {
                 Ok(writer) => {
                     tracing::info!(%account, "outbox connected");
                     Connection::new(writer)
+                }
+                Err(err) if needs_user(&err) => {
+                    tracing::warn!(%account, code = ?err.code(), error = %err, "outbox cannot connect; waiting for the user");
+                    match wait_for_user(&err, &signals, &mut stop).await {
+                        Wake::Stop => break,
+                        Wake::Kick | Wake::Timer => failures = 0,
+                    }
+                    continue;
                 }
                 Err(err) => {
                     failures = failures.saturating_add(1);
                     let delay = backoff(failures, &mut jitter);
                     tracing::info!(%account, code = ?err.code(), error = %err, ?delay, "outbox cannot connect; waiting");
-                    match wait(&kick, &mut stop, Some(delay)).await {
+                    match wait(kick, &mut stop, Some(delay)).await {
                         Wake::Stop => break,
                         Wake::Kick => failures = 0,
                         Wake::Timer => {}
@@ -257,7 +287,7 @@ pub(crate) async fn run<C: WriteConnector + 'static>(
         failures = failures.saturating_add(1);
         let delay = backoff(failures, &mut jitter);
         tracing::debug!(%account, code = ?error.code(), ?delay, "outbox retries later");
-        match wait(&kick, &mut stop, Some(delay)).await {
+        match wait(kick, &mut stop, Some(delay)).await {
             Wake::Stop => break,
             Wake::Kick => failures = 0,
             Wake::Timer => {}
@@ -283,10 +313,49 @@ async fn wait(kick: &Notify, stop: &mut watch::Receiver<bool>, timer: Option<Dur
     }
 }
 
+/// Whether the server (or the sign-in provider) refused in a way no repetition changes. Local
+/// trouble, such as a locked keychain, is retried.
+fn needs_user(err: &CoreError) -> bool {
+    match err {
+        CoreError::Mail(err) => !err.is_transient(),
+        _ => err.code() == ErrorCode::OauthSignInRequired,
+    }
+}
+
+/// Waits without a timer after an error only the user can fix. A kick ends it; after a rejected
+/// login only one that gives the login a new chance, or one after [`LOGIN_PAUSE`].
+async fn wait_for_user(
+    err: &CoreError,
+    signals: &Signals,
+    stop: &mut watch::Receiver<bool>,
+) -> Wake {
+    let login = matches!(
+        err.code(),
+        ErrorCode::AuthFailed | ErrorCode::OauthSignInRequired
+    );
+    let since = Instant::now();
+    loop {
+        match wait(&signals.kick, stop, None).await {
+            Wake::Stop => return Wake::Stop,
+            Wake::Kick | Wake::Timer => {
+                if !login
+                    || signals.login_again.swap(false, Ordering::SeqCst)
+                    || since.elapsed() >= LOGIN_PAUSE
+                {
+                    return Wake::Kick;
+                }
+            }
+        }
+    }
+}
+
 async fn connect<C: WriteConnector>(
     shared: &Shared<C>,
     account: &StoredAccount,
+    signals: &Signals,
 ) -> Result<C::Writer, CoreError> {
+    // Whatever was announced before is used up by this login.
+    signals.login_again.store(false, Ordering::SeqCst);
     // Stage 14: a password or an access token (renewed once if the server rejects it).
     shared
         .credentials
