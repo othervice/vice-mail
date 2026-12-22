@@ -587,6 +587,9 @@ async fn an_account_matched_by_address_on_joining_keeps_its_servers() {
         )
         .await
         .expect("account");
+    core.set_mcp_account_access(mine.id, mail_model::McpAccountAccess::Read)
+        .await
+        .expect("AI access");
     core.preview_settings_sync_join(mine.id, passphrase())
         .await
         .expect("preview");
@@ -595,6 +598,15 @@ async fn an_account_matched_by_address_on_joining_keeps_its_servers() {
     let accounts = core.store_for_tests().accounts().await.expect("accounts");
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].id, victim.account, "matched by address");
+    // Its access for AI clients follows it to the new id at once.
+    assert_eq!(
+        core.mcp_access_of(&victim.account),
+        mail_mcp::AccountAccess::Read
+    );
+    assert_eq!(
+        core.mcp_access_of(&mine.id),
+        mail_mcp::AccountAccess::Hidden
+    );
     assert_eq!(accounts[0].imap.host, "imap.fake.test");
     assert_eq!(accounts[0].smtp.host, "smtp.fake.test");
     assert_eq!(status.server_changes.len(), 1);

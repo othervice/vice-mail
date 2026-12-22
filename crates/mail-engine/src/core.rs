@@ -1638,6 +1638,10 @@ impl<C: Connector> AppCore<C> {
             Ok(None) => {}
             Err(err) => tracing::warn!(account = %new, error = %err, "matched account unreadable"),
         }
+        // Its AI access moved with it, but the published settings still name the old id.
+        if let Err(err) = self.mcp_reload().await {
+            tracing::warn!(error = %err, "MCP settings could not be republished");
+        }
     }
 
     // Stage 9 (`crate::comfort`) works through these.
