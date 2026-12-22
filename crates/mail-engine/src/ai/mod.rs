@@ -51,7 +51,7 @@ use mail_model::{
 use mail_store::{NewAiRequest, StoredMessage};
 
 use crate::core::{AppCore, Connector};
-use crate::credentials::CredentialRef;
+use crate::credentials::{CredentialRef, Credentials};
 use crate::reading::FoundLinks;
 use crate::search::LocalZone;
 
@@ -337,6 +337,40 @@ impl<C: Connector> Session<'_, C> {
     }
 }
 
+/// Changes the key of a profile in the keychain, then runs `save` for the profile. If that
+/// fails, the stored profile still names its earlier server, so the earlier key is put back; a
+/// new key must never stay with a server it was not entered for (V-02). If it cannot be put
+/// back, the entry is deleted.
+async fn change_key_and_save(
+    credentials: &Credentials,
+    entry: &CredentialRef,
+    key: settings::KeyAction,
+    save: impl Future<Output = Result<(), CoreError>>,
+) -> Result<(), CoreError> {
+    if matches!(key, settings::KeyAction::Keep) {
+        return save.await;
+    }
+    // An unreadable earlier key cannot be put back; that must not stop the user from replacing it.
+    let earlier = credentials.get(entry).await.ok().flatten();
+    match key {
+        settings::KeyAction::Set(key) => credentials.set(entry, key).await?,
+        settings::KeyAction::Keep | settings::KeyAction::Remove => {
+            credentials.delete(entry).await?;
+        }
+    }
+    let Err(err) = save.await else {
+        return Ok(());
+    };
+    let restored = match earlier {
+        Some(earlier) => credentials.set(entry, earlier).await.is_ok(),
+        None => false,
+    };
+    if !restored && let Err(err) = credentials.delete(entry).await {
+        tracing::error!(error = %err, "the key of an AI profile that was not saved could not be removed");
+    }
+    Err(err)
+}
+
 impl<C: Connector> AppCore<C> {
     async fn ai_stored(&self) -> Result<StoredAi, CoreError> {
         settings::load(self.store_ref()?).await
@@ -578,6 +612,7 @@ impl<C: Connector> AppCore<C> {
     /// Creates or changes a provider profile. The key goes to the keychain; a changed host
     /// withdraws the consent. A changed server (scheme, host or port) without a new key removes
     /// the stored key (V-02): the keychain entry goes first, and if that fails nothing is saved.
+    /// If saving the profile fails, the keychain entry is put back ([`change_key_and_save`]).
     pub async fn save_ai_profile(
         &self,
         input: AiProfileInput,
@@ -592,16 +627,13 @@ impl<C: Connector> AppCore<C> {
         mail_ai::build_provider(check, rustls_for_check()?.as_ref())
             .map_err(|err| CoreError::InvalidArgument(err.to_string()))?;
         let entry = CredentialRef::for_ai_profile(&profile.id);
-        match key {
-            settings::KeyAction::Keep => {}
-            settings::KeyAction::Remove => {
-                self.credentials_ref().delete(&entry).await?;
-            }
-            settings::KeyAction::Set(key) => {
-                self.credentials_ref().set(&entry, key).await?;
-            }
-        }
-        settings::save(store, &stored).await?;
+        change_key_and_save(
+            self.credentials_ref(),
+            &entry,
+            key,
+            settings::save(store, &stored),
+        )
+        .await?;
         drop(_admin);
         tracing::info!(
             profile = %profile.id,
