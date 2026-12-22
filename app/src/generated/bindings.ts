@@ -1026,6 +1026,16 @@ export const commands = {
 	 *  background (`quit` false) or the app quits. Only from the main window.
 	 */
 	closeMainWindow: (quit: boolean, options?: InvokeOptions) => typedError<null, IpcError>(__TAURI_INVOKE("close_main_window", { quit }, options)),
+	/**
+	 *  Stage 31: this window's page listens to `saveDraftsAsked` now; from here on its window closes,
+	 *  and the app quits, only after it saved its open drafts (or took too long).
+	 */
+	draftSavesReady: (options?: InvokeOptions) => __TAURI_INVOKE<void>("draft_saves_ready", undefined, options),
+	/**
+	 *  The answer to `saveDraftsAsked`: this window's page has nothing left to save. `failed`: a
+	 *  draft could not be saved; the shell goes on all the same and logs it.
+	 */
+	draftsSaved: (request: number, failed: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drafts_saved", { request, failed }, options),
 };
 
 /** Events */
@@ -1033,6 +1043,7 @@ export const events = {
 	closeToBackgroundAsked: makeEvent<CloseToBackgroundAsked, CloseToBackgroundAsked>("close-to-background-asked"),
 	coreEvent: makeEvent<CoreEvent, CoreEvent>("core-event"),
 	newMailPopupChanged: makeEvent<NewMailPopup, NewMailPopup>("new-mail-popup-changed"),
+	saveDraftsAsked: makeEvent<SaveDraftsAsked, SaveDraftsAsked>("save-drafts-asked"),
 };
 
 /* Constants */
@@ -5271,6 +5282,14 @@ export type SaveAttachmentResult =
 { kind: "saved"; path: string } | 
 /**  The user closed the dialog. */
 { kind: "cancelled" };
+
+/**
+ *  Stage 31: the page saves its open drafts now and answers with `drafts_saved(request)`. Its
+ *  window is about to close, or the app to quit.
+ */
+export type SaveDraftsAsked = {
+	request: number,
+};
 
 /**  Stage 28: a saved HTML signature and what cleaning removed. */
 export type SavedHtmlSignature = {

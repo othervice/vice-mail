@@ -10,6 +10,7 @@ mod backdrop;
 mod badge;
 pub mod commands;
 mod default_app;
+pub mod drafts;
 #[cfg(feature = "e2e")]
 mod e2e;
 mod eml_files;
@@ -423,11 +424,15 @@ pub fn specta_builder<R: Runtime>() -> Builder<R> {
             commands::desktop::set_desktop_texts::<tauri::Wry>,
             commands::desktop::main_window_ready::<tauri::Wry>,
             commands::desktop::close_main_window::<tauri::Wry>,
+            // Stage 31: typed text is saved before a window closes or the app quits.
+            commands::desktop::draft_saves_ready::<tauri::Wry>,
+            commands::desktop::drafts_saved::<tauri::Wry>,
         ])
         .events(collect_events![
             CoreEventMessage,
             popup::NewMailPopupChanged,
-            lifecycle::CloseToBackgroundAsked
+            lifecycle::CloseToBackgroundAsked,
+            drafts::SaveDraftsAsked
         ])
         .error_handling(ErrorHandlingMode::Result)
         // IPC types are one-way (arguments in, results and events out): one alias per type.

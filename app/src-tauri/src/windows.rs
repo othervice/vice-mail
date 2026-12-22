@@ -357,6 +357,8 @@ fn open_window<R: Runtime>(
         Err(err) => return Err(err),
     };
     finish(&window)?;
+    // Stage 31: closing it waits until its page saved what was typed.
+    crate::drafts::follow_window(app, &window);
     if let Some(core) = app.try_state::<mail_engine::AppCore>() {
         crate::window_theme::follow(window.clone(), core.subscribe());
     }

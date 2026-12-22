@@ -1830,6 +1830,53 @@ fn requests_wait_for_the_main_window_s_page() {
         .expect("straight through now");
 }
 
+/// Stage 31: before the app goes, the page that listens is asked to save and waited for; a page
+/// that does not answer keeps the app only for a moment.
+#[test]
+fn the_app_waits_for_its_pages_to_save_drafts() {
+    let h = harness(|_| {});
+    h.app.manage(drafts::DraftSaves::default());
+    let (tx, rx) = mpsc::channel::<u32>();
+    h.app.listen_any("save-drafts-asked", move |event| {
+        let payload: Value = serde_json::from_str(event.payload()).expect("JSON payload");
+        let request = payload["request"].as_u64().expect("request");
+        let _ = tx.send(u32::try_from(request).expect("u32"));
+    });
+    let flush = || {
+        let app = h.app.handle().clone();
+        tauri::async_runtime::spawn(async move { drafts::flush(&app).await })
+    };
+    let finish = |task: tauri::async_runtime::JoinHandle<()>| {
+        tauri::async_runtime::block_on(task).expect("flush");
+    };
+    // No page listens yet: nobody is asked.
+    finish(flush());
+    assert!(rx.try_recv().is_err());
+
+    invoke(&h, "draft_saves_ready", json!({})).expect("ready");
+    let started = std::time::Instant::now();
+    let task = flush();
+    let request = rx.recv_timeout(Duration::from_secs(5)).expect("asked");
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(!task.inner().is_finished(), "the page is still saving");
+    invoke(
+        &h,
+        "drafts_saved",
+        json!({ "request": request, "failed": false }),
+    )
+    .expect("saved");
+    finish(task);
+    assert!(started.elapsed() < drafts::SAVE_TIMEOUT);
+
+    // The page hangs: given up after the timeout.
+    let started = std::time::Instant::now();
+    let task = flush();
+    rx.recv_timeout(Duration::from_secs(5)).expect("asked");
+    finish(task);
+    assert!(started.elapsed() >= drafts::SAVE_TIMEOUT);
+    assert!(started.elapsed() < drafts::SAVE_TIMEOUT * 3);
+}
+
 /// Stage 21: only the main window may close itself into the background through the command.
 #[test]
 fn only_the_main_window_answers_the_close_note() {

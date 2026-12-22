@@ -51,6 +51,7 @@ import {
 import { OpenComposerWindowButton, useComposerInWindow } from "../windows/composerPlacement";
 import { takeReturnFocus, useComposerStore, type ComposePrefill, type ComposerSource } from "../../stores/composer";
 import { useComposerBridge } from "../../stores/composerBridge";
+import { registerDraftSave } from "../../stores/draftSaves";
 import { boundShortcuts } from "../../stores/shortcuts";
 import { useSignatures, useTemplates } from "../snippets/queries";
 import { matchesShortcut } from "../actions/shortcuts";
@@ -668,6 +669,8 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   const pending = useRef(new Set<Promise<unknown>>());
   /** The send (or "send later") under way; `committed`: it is at the core, closing cannot stop it. */
   const sendRun = useRef<{ committed: boolean } | null>(null);
+  /** Ends the promise to save when the window closes or the app quits (`registerDraftSave`). */
+  const stopSaves = useRef<(() => void) | null>(null);
   /** Stage 29: the draft's account; only a move of the draft changes it. */
   const draftAccount = useRef(initial.accountId);
   const draftId = initial.id;
@@ -754,15 +757,26 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
   // Replaced by another composer: save and hand the draft to the server copy. Not when the
   // session simply ended (closed, sent, discarded, removed elsewhere) or React only simulates an
   // unmount (StrictMode in development keeps the same session).
+  // Stage 31: until the last save is done, the draft is also saved when the window closes.
   useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-      const current = useComposerStore.getState().session;
-      // A send under way goes on; it saves the draft itself.
-      if (finished.current || sendRun.current || !current || current.seq === seq) return;
-      flush().then(handToServer, (e: unknown) => {
-        report("save", toCoreError(e));
-      });
+    () => {
+      const stop = registerDraftSave(() => (finished.current ? queue.current : flush()));
+      stopSaves.current = stop;
+      return () => {
+        window.clearTimeout(timer.current);
+        const current = useComposerStore.getState().session;
+        // A send under way goes on; it saves the draft itself, and stops the saves when it is done.
+        if (sendRun.current) return;
+        if (finished.current || !current || current.seq === seq) {
+          void queue.current.finally(stop);
+          return;
+        }
+        void flush()
+          .then(handToServer, (e: unknown) => {
+            report("save", toCoreError(e));
+          })
+          .finally(stop);
+      };
     },
     // Runs once on unmount; `flush` reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1020,6 +1034,7 @@ function ComposerForm({ seq, initial, prefill }: { seq: number; initial: Draft; 
         sendRun.current = null;
         setBusy(false);
       }
+      if (!mounted.current) stopSaves.current?.();
     }
   };
 
