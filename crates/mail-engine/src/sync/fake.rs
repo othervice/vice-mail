@@ -54,6 +54,12 @@ pub(crate) struct Faults {
     pub panic_on_fetch: bool,
     /// The connection breaks after this many more `fetch_headers` calls (once).
     pub cut_after_fetches: Option<usize>,
+    /// `fetch_headers` leaves these UIDs of the mailbox out, though they are there.
+    pub omit_headers: Vec<(&'static str, Uid)>,
+    /// `fetch_headers` that asks for one of these is refused.
+    pub refuse_headers: Vec<(&'static str, Uid)>,
+    /// Every `fetch_headers` in this mailbox is refused with this text.
+    pub refuse_fetch: Option<(&'static str, String)>,
     /// Each `fetch_headers` takes this long.
     pub fetch_delay: Duration,
     /// Every body fetch (structure, messages, sections) fails with this.
@@ -76,6 +82,8 @@ pub(crate) struct ServerState {
     pub logins: usize,
     /// UIDs returned by `fetch_headers`, in total.
     pub fetched: usize,
+    /// What `fetch_headers` was asked for, in order.
+    pub header_requests: Vec<(String, UidSet)>,
     /// Access mode of every read connect attempt (sync, IDLE, reading, login check).
     pub access: Vec<Access>,
     /// Stage 14: how every connect attempt logged in (password or access token).
@@ -130,6 +138,7 @@ impl FakeServer {
             faults: Faults::default(),
             logins: 0,
             fetched: 0,
+            header_requests: Vec::new(),
             access: Vec::new(),
             auths: Vec::new(),
             writer_attempts: 0,
@@ -277,6 +286,16 @@ impl FakeServer {
                         .map(move |(uid, m)| (name.clone(), *uid, m.flags.clone()))
                 })
                 .collect()
+        })
+    }
+
+    /// How often `fetch_headers` was asked for this message.
+    pub(crate) fn asked_for(&self, mailbox: &str, uid: Uid) -> usize {
+        self.read(|s| {
+            s.header_requests
+                .iter()
+                .filter(|(name, uids)| name == mailbox && uids.contains(uid))
+                .count()
         })
     }
 
@@ -1014,7 +1033,28 @@ impl MailBackend for FakeBackend {
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
         }
+        self.server.with(|s| {
+            s.header_requests.push((mailbox.name.clone(), uids.clone()));
+            let here = |(name, uid): &(&str, Uid)| *name == mailbox.name && uids.contains(*uid);
+            if s.faults.refuse_headers.iter().any(here) {
+                return Err(BackendError::Rejected(
+                    "UID FETCH: NO [SERVERBUG] internal error".into(),
+                ));
+            }
+            match &s.faults.refuse_fetch {
+                Some((name, text)) if *name == mailbox.name => {
+                    Err(BackendError::Rejected(text.clone()))
+                }
+                _ => Ok(()),
+            }
+        })?;
         let headers: Vec<MessageHeader> = self.server.read(|s| {
+            let omit = |uid: Uid| {
+                s.faults
+                    .omit_headers
+                    .iter()
+                    .any(|(name, left_out)| *name == mailbox.name && *left_out == uid)
+            };
             let Some(mb) = s
                 .mailboxes
                 .get(&mailbox.name)
@@ -1024,7 +1064,7 @@ impl MailBackend for FakeBackend {
             };
             mb.messages
                 .iter()
-                .filter(|(uid, _)| uids.contains(**uid))
+                .filter(|(uid, _)| uids.contains(**uid) && !omit(**uid))
                 .map(|(uid, m)| FakeServer::header(m.serial, *uid, m))
                 .collect()
         });

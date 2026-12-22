@@ -337,6 +337,15 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 - IDLE on the inbox of each account, other folders at an interval. After sleep or a
   network change reconnect, with exponential backoff and the option to cancel.
 - All data is never refetched when a targeted sync is enough.
+- Stage 31: **mail missing here** that the server lists below the stored UIDNEXT (a move that ended
+  in a conflict, headers the server left out) is fetched again with the next pass, without
+  notification or local rules. Not UIDs with a move, delete or Gmail archive the outbox knows
+  (waiting, on its way, confirmed; `Store::uids_taken_out`), and not mail marked `\Deleted`. The
+  same message is asked for at most 3 times per run of the app (`Omitted` in `sync/pass.rs`, kept
+  across reconnects).
+- Stage 31: **a refusal belongs to one mailbox.** A NO to a header FETCH is repeated in halves until
+  the refused message is alone and left out; a busy server (`[UNAVAILABLE]`, `[LIMIT]`, `[INUSE]`,
+  HTTP errors) and any other refusal skip the mailbox in this pass, never the rest of the account.
 
 **Sync tasks (stage 2, 0008)**
 - Per account a supervisor task with the state machine (`sync_state.rs`). Connected: worker
@@ -362,6 +371,16 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 - Operations are phrased idempotently: "set flag" instead of "toggle flag"; a move
   checks before the retry whether the mail is already at the target.
 - After a crash, `in_flight` operations are first checked against the server, then retried.
+- Stage 31: a refused SELECT means "folder gone" only if LIST no longer shows the folder. While the
+  server does not open a folder, an in-flight move or append stays in flight and is checked again
+  after the backoff (each check is an attempt); then it fails and the message shows again.
+- Stage 31: errors only the user can fix (login, certificate) are not retried by a timer. After a
+  rejected login the queue waits for a successful sync login or new credentials (`Outbox::wake`);
+  a new action tries again at most every 5 minutes.
+- Stage 31: a draft version is appended (again) only for a draft with the same account and
+  Message-ID that is neither deleted nor frozen. One that arrives after the draft was deleted as a
+  message (0095) is removed again (`remove_copy`); the deleted version goes to the trash. A send is queued only for the draft version it was
+  built from (`DraftVersion`); if the draft changed meanwhile, the message is built again.
 - From stage 16 (0033), **Send and archive:** `SendJob.archive_original` (per draft, for
   replies via the setting `compose.archive_on_reply`) schedules, only in the transaction that confirms the
   acceptance, the action `archive` for the locations of the original in the batch of the send; without
@@ -519,6 +538,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 
 **Connections (0002)**
 - Every connection has read and write deadlines (default 30 s); a silent connection is detected, not waited out.
+- A login answered with `[UNAVAILABLE]`, `[LIMIT]`, `[INUSE]`, `[SERVERBUG]` or a text about too
+  many connections is a busy server (`server_rejected`, backoff), not a wrong password (stage 31).
 - Login via LOGIN; if user name or password contain non-ASCII characters, via
   `AUTHENTICATE PLAIN` (UTF-8, with SASL-IR if offered), see 0008. Accounts that sign in with
   Microsoft or Google (0042) log in with the access token via `AUTHENTICATE XOAUTH2`, via
@@ -615,7 +636,9 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
 - Push via EventSource (RFC 8620, 7.3) in `idle`; without EventSource the engine polls.
 - Writing via the outbox as with IMAP: `Email/set` (keywords, `mailboxIds`, destroy),
   `Email/import`, `Mailbox/set`; sending via `EmailSubmission/set`, the Sent copy is filed by the
-  app. Conflicts via the counter value per mail.
+  app. After that call only a refusal of the submission itself or a method error the RFC guarantees
+  to have had no effect counts as "not sent"; `serverPartialFail`, unknown errors and answers that
+  do not name the submission are `send_unclear` (stage 31). Conflicts via the counter value per mail.
 - The sync account of the settings sync must speak IMAP.
 
 **Sign-in with Microsoft and Google (stage 14, blocks B and C, 0042)**

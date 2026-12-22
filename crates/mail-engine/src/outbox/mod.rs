@@ -15,6 +15,9 @@
 //! - **Crash safety:** before a command is sent its operations are marked `in_flight`. After a
 //!   restart ([`Outbox::start`]) or a lost connection they are checked against the server and
 //!   repeated only if they demonstrably did not happen (`exec` module docs).
+//! - **Rejected logins** are not repeated by a timer (that could lock the account): the queue
+//!   waits until the sync logged in again or there is a new password ([`Outbox::wake`]); a new
+//!   action tries again at most every few minutes.
 //! - **Failures and conflicts:** a refusal reverts the local change (`failed`, the user can
 //!   [`Outbox::retry`] or [`Outbox::discard`]); if the message was moved, deleted or modified
 //!   elsewhere meanwhile, the server wins (`conflict`).
@@ -38,6 +41,7 @@ mod tests;
 mod transfer_server_tests;
 
 use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, RwLock};
 use std::time::Duration;
 
@@ -48,7 +52,7 @@ use mail_model::{
     OperationKind, OperationState, OutboxCounts, OutboxEvent, SendState, Timeouts, WriteConnector,
 };
 use mail_store::{OutboxChange, Store};
-use tokio::sync::{Notify, broadcast, watch};
+use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
 use crate::clock::{Clock, SystemClock};
@@ -337,7 +341,7 @@ impl<C> Shared<C> {
 }
 
 struct WorkerHandle {
-    kick: Arc<Notify>,
+    signals: Arc<worker::Signals>,
     stop: watch::Sender<bool>,
     task: JoinHandle<()>,
 }
@@ -686,19 +690,37 @@ impl<C: WriteConnector + 'static> Outbox<C> {
         Ok(())
     }
 
-    /// The account can probably reach its server again (the sync reconnected, the network
-    /// changed): retry at once instead of waiting out the backoff.
+    /// The account can probably log in to its server again (the sync reconnected, there is a new
+    /// password or sign-in): retry at once instead of waiting out the backoff, also after a
+    /// rejected login.
     pub fn wake(&self, account: AccountId) {
         let workers = self.lock();
         if let Some(worker) = workers.get(&account) {
-            worker.kick.notify_one();
+            worker.signals.login_again.store(true, Ordering::SeqCst);
+            worker.signals.kick.notify_one();
         }
     }
 
-    /// [`Outbox::wake`] for every account with a worker.
+    /// The account's tasks start again (it took another id): a worker if operations wait, as at
+    /// [`Outbox::start`]. [`Outbox::wake`] only reaches one that runs already.
+    pub(crate) async fn resume(&self, account: AccountId) -> Result<(), CoreError> {
+        if !self
+            .shared
+            .store
+            .pending_operations(account)
+            .await?
+            .is_empty()
+        {
+            self.kick(account);
+        }
+        Ok(())
+    }
+
+    /// The network is back (every account with a worker): retry at once. Like the sync, a
+    /// rejected login is not repeated for this.
     pub fn wake_all(&self) {
         for worker in self.lock().values() {
-            worker.kick.notify_one();
+            worker.signals.kick.notify_one();
         }
     }
 
@@ -805,17 +827,24 @@ impl<C: WriteConnector + 'static> Outbox<C> {
         if let Some(worker) = workers.get(&account)
             && !worker.task.is_finished()
         {
-            worker.kick.notify_one();
+            worker.signals.kick.notify_one();
             return;
         }
-        let kick = Arc::new(Notify::new());
+        let signals = Arc::new(worker::Signals::default());
         let (stop, stop_rx) = watch::channel(false);
         let task = tokio::spawn(worker::run(
             Arc::clone(&self.shared),
             account,
-            Arc::clone(&kick),
+            Arc::clone(&signals),
             stop_rx,
         ));
-        workers.insert(account, WorkerHandle { kick, stop, task });
+        workers.insert(
+            account,
+            WorkerHandle {
+                signals,
+                stop,
+                task,
+            },
+        );
     }
 }

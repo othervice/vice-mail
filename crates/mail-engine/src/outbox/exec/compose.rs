@@ -13,7 +13,9 @@
 //!
 //! **Append.** Before the command the target's UIDNEXT is recorded (`mark`), and for drafts the
 //! version it replaces. After a crash, a copy with the Message-ID at or above the mark is this
-//! operation's copy; the APPEND is repeated only if there is none. The replaced version is
+//! operation's copy; the APPEND is repeated only if there is none, and for a draft only while it
+//! is still the one the version was recorded for (same account and Message-ID, not deleted, not
+//! frozen for sending). The replaced version is
 //! removed after the new one is on the server, and only if its UID still holds the draft's
 //! Message-ID (never someone else's mail).
 
@@ -271,23 +273,22 @@ impl<W: MailWriter> Step<'_, W> {
     }
 
     /// A copy with `message_id` that arrived in `target` at or above `mark` (this operation's).
+    /// The inner error: the server does not say (see [`Step::unknown`]).
     async fn find_new_copy(
         &mut self,
         target: &TargetMailbox,
         mark: TargetMark,
         message_id: &str,
-    ) -> Result<Option<Uid>, StepError> {
+    ) -> Result<Result<Option<Uid>, BackendError>, StepError> {
         // A fresh SELECT: an earlier one of the same mailbox has an old UIDNEXT.
         self.conn.selected = None;
-        let opened = match self.conn.open(&target.name).await {
+        let opened = match self.open(&target.name).await? {
             Ok(opened) => opened,
-            Err(err) => {
-                refusal(err)?;
-                return Ok(None);
-            }
+            Err(BackendError::MailboxNotFound(_)) => return Ok(Ok(None)),
+            Err(err) => return Ok(Err(err)),
         };
         if opened.uid_validity != mark.uid_validity || opened.uid_next <= mark.uid_next {
-            return Ok(None);
+            return Ok(Ok(None));
         }
         let arrived = self
             .conn
@@ -295,24 +296,24 @@ impl<W: MailWriter> Step<'_, W> {
             .fetch_headers(&opened, &UidSet::range(mark.uid_next, Uid::MAX))
             .await
             .map_err(lost)?;
-        Ok(arrived
+        Ok(Ok(arrived
             .iter()
             .filter(|h| h.message_id.as_deref() == Some(message_id))
             .map(|h| h.uid)
-            .max())
+            .max()))
     }
 
-    /// Removes `copy` if its UID still holds its Message-ID. Returns whether it did.
-    async fn remove_if_ours(&mut self, copy: &ServerCopy) -> Result<bool, StepError> {
-        let opened = match self.conn.open(&copy.mailbox.name).await {
+    /// Removes `copy` if its UID still holds its Message-ID. `Some` if the server refused, so the
+    /// copy may still be there.
+    async fn remove_if_ours(&mut self, copy: &ServerCopy) -> Result<Option<IpcError>, StepError> {
+        let opened = match self.open(&copy.mailbox.name).await? {
             Ok(opened) => opened,
-            Err(err) => {
-                refusal(err)?;
-                return Ok(false);
-            }
+            // The folder is gone, and the copy with it.
+            Err(BackendError::MailboxNotFound(_)) => return Ok(None),
+            Err(err) => return Ok(Some(refusal(err)?)),
         };
         if opened.uid_validity != copy.uid_validity {
-            return Ok(false);
+            return Ok(None);
         }
         let uids = UidSet::from_uids([copy.uid]);
         let headers = self
@@ -328,23 +329,22 @@ impl<W: MailWriter> Step<'_, W> {
             if !headers.is_empty() {
                 tracing::warn!(account = %self.account, "a draft's old UID holds another message; left alone");
             }
-            return Ok(false);
+            return Ok(None);
         }
         match self.conn.writer.expunge_messages(&opened, &uids).await {
             Ok(_) => {
                 self.server_mailboxes.insert(copy.mailbox.mailbox_id);
-                Ok(true)
+                Ok(None)
             }
-            Err(err) => {
-                let error = refusal(err)?;
-                tracing::warn!(account = %self.account, code = ?error.code, "removing an old draft version was refused");
-                Ok(false)
-            }
+            Err(err) => Ok(Some(refusal(err)?)),
         }
     }
 
+    /// Removes the version a new one replaces. Not for a draft deleted as a message meanwhile
+    /// (0095): that version is what the user moved to the trash, and its move still waits.
     async fn remove_replaced(
         &mut self,
+        source: &AppendSource,
         replaced: Option<&ServerCopy>,
         new: Option<&ServerCopy>,
     ) -> Result<(), StepError> {
@@ -354,7 +354,19 @@ impl<W: MailWriter> Step<'_, W> {
         if new.is_some_and(|n| n.uid == old.uid && n.mailbox.name == old.mailbox.name) {
             return Ok(());
         }
-        self.remove_if_ours(old).await?;
+        if let AppendSource::Draft { draft, .. } = source
+            && self
+                .store
+                .draft(draft.clone())
+                .await?
+                .is_some_and(|draft| draft.deleted.is_some())
+        {
+            return Ok(());
+        }
+        // The new version is on the server, so the append counts; the old one stays beside it.
+        if let Some(error) = self.remove_if_ours(old).await? {
+            tracing::warn!(account = %self.account, code = ?error.code, "removing an old draft version was refused");
+        }
         Ok(())
     }
 
@@ -364,6 +376,7 @@ impl<W: MailWriter> Step<'_, W> {
         &mut self,
         op: &StoredOperation,
         source: &AppendSource,
+        message_id_header: &str,
     ) -> Result<Option<(Vec<u8>, AppendSource, Option<ServerCopy>)>, StepError> {
         let root = files::compose_dir(self.store);
         match source {
@@ -386,16 +399,21 @@ impl<W: MailWriter> Step<'_, W> {
                 }
             }
             AppendSource::Draft { draft, .. } => {
-                let Some(stored) = self.store.draft(draft.clone()).await? else {
-                    // Discarded meanwhile: nothing to save.
-                    self.appended(op, None);
+                // Only the draft this version was recorded for: not one discarded meanwhile,
+                // moved to another account or written on under a new Message-ID (0097), deleted
+                // as a message (0095), or frozen for sending. Such an operation ends without
+                // effect, also on the draft's record of its copy: the send removes that copy.
+                let current = self.store.draft(draft.clone()).await?.filter(|stored| {
+                    stored.account == op.account
+                        && stored.message_id_header == message_id_header
+                        && stored.deleted.is_none()
+                        && stored.state == DraftState::Editing
+                });
+                let Some(stored) = current else {
+                    tracing::info!(account = %self.account, operation = %op.id, "the draft version is no longer wanted; nothing appended");
+                    self.confirm(op, None, None, None);
                     return Ok(None);
                 };
-                if stored.state != DraftState::Editing {
-                    // Frozen for sending: its copy is removed once it is sent.
-                    self.appended(op, None);
-                    return Ok(None);
-                }
                 let identities = self.store.compose_identities(stored.account).await?;
                 let Some(sender) = build::sender_of(&stored, &identities)
                     .or_else(|| build::default_sender(&identities))
@@ -454,12 +472,18 @@ impl<W: MailWriter> Step<'_, W> {
         else {
             return Ok(());
         };
-        if op.state == OperationState::InFlight
-            && let Some(mark) = mark
-            && let Some(uid) = self
+        let arrived = match mark.filter(|_| op.state == OperationState::InFlight) {
+            Some(mark) => match self
                 .find_new_copy(&target, mark, &message_id_header)
                 .await?
-        {
+            {
+                Ok(found) => found.map(|uid| (mark, uid)),
+                // Sending it again now could make a second copy.
+                Err(why) => return self.unknown(vec![op], why).await,
+            },
+            None => None,
+        };
+        if let Some((mark, uid)) = arrived {
             tracing::info!(account = %self.account, operation = %op.id, "append had arrived; finishing it");
             let copy = ServerCopy {
                 mailbox: target.clone(),
@@ -467,7 +491,8 @@ impl<W: MailWriter> Step<'_, W> {
                 uid,
                 message_id_header: message_id_header.clone(),
             };
-            self.remove_replaced(replace.as_ref(), Some(&copy)).await?;
+            self.remove_replaced(&source, replace.as_ref(), Some(&copy))
+                .await?;
             self.appended(&op, Some(copy));
             return Ok(());
         }
@@ -480,7 +505,9 @@ impl<W: MailWriter> Step<'_, W> {
             _ if draft_flag => vec![Flag::Seen, Flag::Draft],
             _ => vec![Flag::Seen],
         };
-        let Some((bytes, source, replace)) = self.append_bytes(&op, &source).await? else {
+        let Some((bytes, source, replace)) =
+            self.append_bytes(&op, &source, &message_id_header).await?
+        else {
             return Ok(());
         };
         let mark = match self.target_mark(&target).await {
@@ -494,7 +521,7 @@ impl<W: MailWriter> Step<'_, W> {
         let mut planned = op;
         planned.payload = OperationPayload::Append {
             target: target.clone(),
-            source,
+            source: source.clone(),
             message_id_header: message_id_header.clone(),
             draft_flag,
             mark: Some(mark),
@@ -507,10 +534,11 @@ impl<W: MailWriter> Step<'_, W> {
             Ok(appended) => {
                 let uid = match appended {
                     Some(at) if at.uid_validity == mark.uid_validity => Some(at.uid),
-                    _ => {
-                        self.find_new_copy(&target, mark, &message_id_header)
-                            .await?
-                    }
+                    // Refused: the version is there, its UID just stays unknown.
+                    _ => self
+                        .find_new_copy(&target, mark, &message_id_header)
+                        .await?
+                        .unwrap_or_default(),
                 };
                 let copy = uid.map(|uid| ServerCopy {
                     mailbox: target.clone(),
@@ -518,7 +546,7 @@ impl<W: MailWriter> Step<'_, W> {
                     uid,
                     message_id_header: message_id_header.clone(),
                 });
-                self.remove_replaced(replace.as_ref(), copy.as_ref())
+                self.remove_replaced(&source, replace.as_ref(), copy.as_ref())
                     .await?;
                 self.appended(&op, copy);
             }
@@ -541,8 +569,10 @@ impl<W: MailWriter> Step<'_, W> {
         let Some(op) = self.begin(vec![op]).await?.pop() else {
             return Ok(());
         };
-        self.remove_if_ours(&copy).await?;
-        self.confirm(&op, None, None, None);
+        match self.remove_if_ours(&copy).await? {
+            None => self.confirm(&op, None, None, None),
+            Some(error) => self.fail(&op, error),
+        }
         Ok(())
     }
 

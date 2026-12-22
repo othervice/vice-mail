@@ -101,8 +101,8 @@ pub use categories::{
 pub use comfort_api::{CategoryStep, InboxMailboxes};
 pub use compose::{MDN_SENT_KEYWORD, StoredReceiptAnswer};
 pub use compose_api::{
-    ContactSource, DraftContent, MAX_DRAFTS_PAGE, NewDraftRow, ReceivedReceipt, StoredContact,
-    StoredDraft,
+    ContactSource, DraftContent, DraftVersion, MAX_DRAFTS_PAGE, NewDraftRow, ReceivedReceipt,
+    StoredContact, StoredDraft,
 };
 pub use contact_lists::{ListSummary, NewListMember, StoredContactList, StoredListMember};
 pub use contacts::MAX_SEARCH_WORDS;

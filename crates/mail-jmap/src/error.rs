@@ -135,10 +135,30 @@ impl MethodError {
             kind: args
                 .get("type")
                 .and_then(Value::as_str)
-                .unwrap_or("serverFail")
+                .unwrap_or("unknown")
                 .to_owned(),
             description: args.get("description").and_then(Value::as_str).map(short),
         }
+    }
+
+    /// Whether this error means that the call changed nothing: the method-level errors of RFC
+    /// 8620 (section 3.6.2, and 5.3 for `/set`), all but `serverPartialFail`. An error that is
+    /// not on the list may have had an effect.
+    pub(crate) fn guarantees_no_effect(&self) -> bool {
+        matches!(
+            self.kind.as_str(),
+            "serverUnavailable"
+                | "serverFail"
+                | "unknownMethod"
+                | "invalidArguments"
+                | "invalidResultReference"
+                | "forbidden"
+                | "accountNotFound"
+                | "accountNotSupportedByMethod"
+                | "accountReadOnly"
+                | "requestTooLarge"
+                | "stateMismatch"
+        )
     }
 
     pub(crate) fn into_backend(self, method: &str) -> BackendError {

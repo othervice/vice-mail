@@ -270,6 +270,7 @@ async fn drafts_are_saved_with_revisions_and_frozen_while_sending() {
         .store
         .enqueue_send(
             draft.id.clone(),
+            None,
             job(&draft.id, false),
             Some(D * 1000 + 10_000),
             "send-1".into(),
@@ -309,6 +310,7 @@ async fn drafts_are_saved_with_revisions_and_frozen_while_sending() {
         .store
         .enqueue_send(
             draft.id.clone(),
+            None,
             job(&draft.id, false),
             None,
             "send-1".into(),
@@ -387,7 +389,13 @@ async fn an_in_flight_send_cannot_be_cancelled_and_a_sent_one_has_follow_ups() {
     assert!(f.store.drafts_to_save().await.expect("to save").is_empty());
 
     f.store
-        .enqueue_send(draft.id.clone(), job(&draft.id, false), None, "send".into())
+        .enqueue_send(
+            draft.id.clone(),
+            None,
+            job(&draft.id, false),
+            None,
+            "send".into(),
+        )
         .await
         .expect("send");
     let op = send_op(&f).await;
@@ -467,7 +475,13 @@ async fn a_server_copy_or_a_missing_sent_folder_means_no_append() {
     let f = writable().await;
     let draft = new_draft(&f, 3).await;
     f.store
-        .enqueue_send(draft.id.clone(), job(&draft.id, false), None, "send".into())
+        .enqueue_send(
+            draft.id.clone(),
+            None,
+            job(&draft.id, false),
+            None,
+            "send".into(),
+        )
         .await
         .expect("send");
     let op = send_op(&f).await;
@@ -503,6 +517,7 @@ async fn a_server_copy_or_a_missing_sent_folder_means_no_append() {
     f.store
         .enqueue_send(
             draft.id.clone(),
+            None,
             job(&draft.id, false),
             None,
             "send-2".into(),
@@ -544,7 +559,13 @@ async fn an_unclear_send_waits_for_the_user() {
     let f = writable().await;
     let draft = new_draft(&f, 5).await;
     f.store
-        .enqueue_send(draft.id.clone(), job(&draft.id, false), None, "send".into())
+        .enqueue_send(
+            draft.id.clone(),
+            None,
+            job(&draft.id, false),
+            None,
+            "send".into(),
+        )
         .await
         .expect("send");
     let op = send_op(&f).await;
@@ -1500,6 +1521,7 @@ async fn every_stage_5_query_uses_its_index() {
             f.store
                 .enqueue_send(
                     draft.id.clone(),
+                    None,
                     job(&draft.id, false),
                     None,
                     format!("s{n}"),

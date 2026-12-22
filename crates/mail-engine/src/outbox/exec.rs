@@ -18,7 +18,13 @@
 //! check can tell this operation's copy from an older copy of the same message. Checking an
 //! in-flight move ([`Step::verify_move`]): copy in the target and original gone → confirmed;
 //! copy and original both there (the COPY fallback broke before EXPUNGE) → only the expunge is
-//! repeated, never the copy; no copy and original there → sent again; neither → conflict.
+//! repeated, never the copy; no copy and original there → sent again; neither → conflict. A
+//! mailbox the server does not open right now answers none of these questions: the operation stays
+//! in flight and is checked again after a pause, and fails (reverted, the message shows again)
+//! only when that does not help.
+//!
+//! **A refused SELECT** says "no such mailbox" only if the folder list confirms it
+//! ([`Step::open`]); many servers name no reason for a temporary refusal.
 //!
 //! **Folder marks** (stage 21, decision 0063) set or clear `\Seen` on the UIDs the operation
 //! recorded, in parts of at most [`MARK_PART_RANGES`] ranges and [`MARK_PART_UIDS`] UIDs per
@@ -160,7 +166,9 @@ fn refusal(err: BackendError) -> Result<IpcError, StepError> {
         | BackendError::InvalidState(_)
         | BackendError::Unsupported(_)
         | BackendError::ReadOnly(_)
-        | BackendError::MailboxNotFound(_) => Ok(IpcError::from(CoreError::Mail(err))),
+        | BackendError::MailboxNotFound(_)
+        // Stage 20 (decision 0060): the mailbox is full; another connection does not change that.
+        | BackendError::OverQuota(_) => Ok(IpcError::from(CoreError::Mail(err))),
         other => Err(StepError::Connection(other)),
     }
 }
@@ -232,10 +240,7 @@ impl<W: MailWriter> Step<'_, W> {
         match &first.payload {
             OperationPayload::SetFlag { .. } => self.set_flags(group).await,
             OperationPayload::Move { .. } if first.state == OperationState::InFlight => {
-                for op in group {
-                    self.verify_move(op, None).await?;
-                }
-                Ok(())
+                self.verify_moves(group, None).await
             }
             OperationPayload::Move { .. } => self.moves(group).await,
             OperationPayload::Expunge { .. } => self.expunge(group).await,
@@ -367,13 +372,27 @@ impl<W: MailWriter> Step<'_, W> {
             .collect())
     }
 
+    /// SELECT for an operation. A NO without a known reason counts as "no such mailbox" only if
+    /// the server does not list the mailbox (any more); otherwise it is a refusal like any other.
+    async fn open(
+        &mut self,
+        name: &str,
+    ) -> Result<Result<SelectedMailbox, BackendError>, StepError> {
+        match self.conn.open(name).await {
+            Err(BackendError::MailboxNotFound(_)) if self.listed(name).await? => Ok(Err(
+                BackendError::Rejected("the server did not open a folder it lists".into()),
+            )),
+            other => Ok(other),
+        }
+    }
+
     /// Opens the source mailbox of a group. `None` after recording why it cannot be used.
     async fn open_source(
         &mut self,
         ops: &[StoredOperation],
         source: &SourceLocation,
     ) -> Result<Option<SelectedMailbox>, StepError> {
-        let outcome = match self.conn.open(&source.mailbox_name).await {
+        let outcome = match self.open(&source.mailbox_name).await? {
             Ok(opened) if opened.uid_validity == source.uid_validity => return Ok(Some(opened)),
             Ok(_) => Err(ConflictReason::MailboxReset),
             Err(BackendError::MailboxNotFound(_)) => Err(ConflictReason::MailboxGone),
@@ -594,9 +613,7 @@ impl<W: MailWriter> Step<'_, W> {
                 // Refused, possibly half way (the COPY fallback): look at what happened, as
                 // after a crash, and only then decide.
                 let error = refusal(err)?;
-                for op in begun {
-                    self.verify_move(op, Some(error.clone())).await?;
-                }
+                self.verify_moves(begun, Some(&error)).await?;
             }
         }
         Ok(())
@@ -620,22 +637,21 @@ impl<W: MailWriter> Step<'_, W> {
     }
 
     /// The copy this move made in the target: a message that arrived at or above the recorded
-    /// UIDNEXT with the same Message-ID (or, without one, the same size).
+    /// UIDNEXT with the same Message-ID (or, without one, the same size). The inner error: the
+    /// server does not say (see [`Step::unknown`]).
     async fn find_copy(
         &mut self,
         target: &TargetMailbox,
         mark: TargetMark,
         source: &SourceLocation,
-    ) -> Result<Option<Uid>, StepError> {
-        let opened = match self.conn.open(&target.name).await {
+    ) -> Result<Result<Option<Uid>, BackendError>, StepError> {
+        let opened = match self.open(&target.name).await? {
             Ok(opened) => opened,
-            Err(err) => {
-                refusal(err)?;
-                return Ok(None);
-            }
+            Err(BackendError::MailboxNotFound(_)) => return Ok(Ok(None)),
+            Err(err) => return Ok(Err(err)),
         };
         if opened.uid_validity != mark.uid_validity || opened.uid_next <= mark.uid_next {
-            return Ok(None);
+            return Ok(Ok(None));
         }
         let arrived: Vec<MessageHeader> = self
             .conn
@@ -647,52 +663,92 @@ impl<W: MailWriter> Step<'_, W> {
             Some(id) => h.message_id.as_deref() == Some(id.as_str()),
             None => h.size == source.size,
         };
-        Ok(arrived.iter().filter(|h| same(h)).map(|h| h.uid).min())
+        Ok(Ok(arrived.iter().filter(|h| same(h)).map(|h| h.uid).min()))
     }
 
-    /// The source mailbox, if the message is still in it.
+    /// The source mailbox, if the message is still in it. The inner error: the server does not
+    /// say (see [`Step::unknown`]).
     async fn source_with(
         &mut self,
         source: &SourceLocation,
-    ) -> Result<Option<SelectedMailbox>, StepError> {
-        let opened = match self.conn.open(&source.mailbox_name).await {
+    ) -> Result<Result<Option<SelectedMailbox>, BackendError>, StepError> {
+        let opened = match self.open(&source.mailbox_name).await? {
             Ok(opened) if opened.uid_validity == source.uid_validity => opened,
-            Ok(_) => return Ok(None),
-            Err(err) => {
-                refusal(err)?;
-                return Ok(None);
-            }
+            Ok(_) | Err(BackendError::MailboxNotFound(_)) => return Ok(Ok(None)),
+            Err(err) => return Ok(Err(err)),
         };
         let present = self
             .current_flags(&opened, &UidSet::from_uids([source.uid]))
             .await?;
-        Ok(present.contains_key(&source.uid).then_some(opened))
+        Ok(Ok(present.contains_key(&source.uid).then_some(opened)))
+    }
+
+    /// What became of these in-flight operations cannot be seen now, because the server refused
+    /// to open a mailbox: they stay in flight and are checked again after the worker's backoff.
+    /// Each check counts as an attempt; when they are used up the operation fails with `why`.
+    async fn unknown(
+        &mut self,
+        ops: Vec<StoredOperation>,
+        why: BackendError,
+    ) -> Result<(), StepError> {
+        let mut again = Vec::with_capacity(ops.len());
+        for op in ops {
+            if op.attempts >= self.max_attempts {
+                self.fail(&op, refusal(why.clone())?);
+            } else {
+                again.push(op);
+            }
+        }
+        if again.is_empty() {
+            return Ok(());
+        }
+        self.begin(again).await?;
+        Err(StepError::Connection(why))
+    }
+
+    /// [`Step::verify_move`] for a group with the same source and target mailbox.
+    async fn verify_moves(
+        &mut self,
+        ops: Vec<StoredOperation>,
+        refused: Option<&IpcError>,
+    ) -> Result<(), StepError> {
+        let mut ops = ops.into_iter();
+        while let Some(op) = ops.next() {
+            if let Some(why) = self.verify_move(&op, refused.cloned()).await? {
+                let rest = std::iter::once(op).chain(ops).collect();
+                return self.unknown(rest, why).await;
+            }
+        }
+        Ok(())
     }
 
     /// Decides an in-flight (or half refused) move by what the server shows; see the module
     /// docs. `refusal`: the server refused it just now, so "nothing happened" means failed
-    /// rather than "send again".
+    /// rather than "send again". Returns the refusal if the server does not show it now.
     async fn verify_move(
         &mut self,
-        op: StoredOperation,
+        op: &StoredOperation,
         refused: Option<IpcError>,
-    ) -> Result<(), StepError> {
+    ) -> Result<Option<BackendError>, StepError> {
         let OperationPayload::Move {
             source,
             target,
             mark,
         } = op.payload.clone()
         else {
-            return Ok(());
+            return Ok(None);
         };
         let copy = match mark {
-            Some(mark) => self
-                .find_copy(&target, mark, &source)
-                .await?
-                .map(|uid| (mark.uid_validity, uid)),
+            Some(mark) => match self.find_copy(&target, mark, &source).await? {
+                Ok(found) => found.map(|uid| (mark.uid_validity, uid)),
+                Err(why) => return Ok(Some(why)),
+            },
             None => None,
         };
-        let original = self.source_with(&source).await?;
+        let original = match self.source_with(&source).await? {
+            Ok(original) => original,
+            Err(why) => return Ok(Some(why)),
+        };
         match (copy, original) {
             (Some(copy), Some(mailbox)) => {
                 tracing::info!(account = %self.account, operation = %op.id, "move had copied but not removed the original; finishing it");
@@ -701,25 +757,25 @@ impl<W: MailWriter> Step<'_, W> {
                     Ok(outcome) => {
                         let notice = (outcome == ExpungeOutcome::LeftDeleted)
                             .then_some(OperationNotice::LeftMarkedDeleted);
-                        self.confirm(&op, None, Some(copy), notice);
+                        self.confirm(op, None, Some(copy), notice);
                     }
                     Err(err) => {
                         let error = refusal(err)?;
-                        self.fail(&op, error);
+                        self.fail(op, error);
                     }
                 }
             }
-            (Some(copy), None) => self.confirm(&op, None, Some(copy), None),
+            (Some(copy), None) => self.confirm(op, None, Some(copy), None),
             (None, Some(_)) => match refused {
-                Some(error) => self.fail(&op, error),
+                Some(error) => self.fail(op, error),
                 None => {
                     tracing::info!(account = %self.account, operation = %op.id, "move did not happen; sending it again");
-                    Box::pin(self.moves(vec![op])).await?;
+                    Box::pin(self.moves(vec![op.clone()])).await?;
                 }
             },
-            (None, None) => self.conflict(&op, ConflictReason::Gone, None),
+            (None, None) => self.conflict(op, ConflictReason::Gone, None),
         }
-        Ok(())
+        Ok(None)
     }
 
     // -- folder marks (stage 21) -------------------------------------------------------------
@@ -739,7 +795,7 @@ impl<W: MailWriter> Step<'_, W> {
         let Some(op) = self.within_attempts(vec![op]).pop() else {
             return Ok(());
         };
-        let opened = match self.conn.open(&mailbox.name).await {
+        let opened = match self.open(&mailbox.name).await? {
             Ok(opened) if opened.uid_validity == uid_validity => opened,
             Ok(_) => {
                 self.conflict(&op, ConflictReason::MailboxReset, None);
@@ -874,10 +930,10 @@ impl<W: MailWriter> Step<'_, W> {
 
     // -- rename and delete (audit 24.11.2026) -------------------------------------------------
 
-    /// Whether the server lists a mailbox with this wire name.
+    /// Whether the server lists a mailbox with this wire name that can be opened.
     async fn listed(&mut self, name: &str) -> Result<bool, StepError> {
         let remote = self.conn.writer.list_mailboxes().await.map_err(lost)?;
-        Ok(remote.iter().any(|m| m.name == name))
+        Ok(remote.iter().any(|m| m.name == name && m.is_selectable()))
     }
 
     /// The folder list from the server, into the store (the renamed or deleted folder's rows).
@@ -1082,6 +1138,8 @@ mod tests {
     fn refusals_fail_the_operation_and_broken_connections_end_the_step() {
         assert!(refusal(BackendError::Rejected("NO".into())).is_ok());
         assert!(refusal(BackendError::MailboxNotFound("X".into())).is_ok());
+        let full = refusal(BackendError::OverQuota("NO [OVERQUOTA]".into())).expect("a refusal");
+        assert_eq!(full.code, mail_model::ErrorCode::OverQuota);
         assert!(matches!(
             refusal(BackendError::ConnectionLost("eof".into())),
             Err(StepError::Connection(_))

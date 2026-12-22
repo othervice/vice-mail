@@ -15,7 +15,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::{JoinError, JoinSet};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::pass::{self, Scope};
+use super::pass::{self, Omitted, Scope};
 use super::{Env, emit};
 
 /// Longest wait for LOGOUT when a session ends on purpose.
@@ -202,6 +202,7 @@ impl Session {
         env: &Env<C>,
         account: AccountId,
         connect: ConnectConfig,
+        omitted: &Arc<Omitted>,
     ) -> Self {
         let (events_tx, events) = mpsc::unbounded_channel();
         let reporter = Reporter {
@@ -222,6 +223,7 @@ impl Session {
             passes_rx,
             shutdown_rx,
             Arc::clone(&dirty),
+            Arc::clone(omitted),
         ));
         Self {
             tasks,
@@ -359,6 +361,7 @@ async fn worker<C: MailConnector>(
     mut passes: mpsc::UnboundedReceiver<()>,
     mut shutdown: watch::Receiver<bool>,
     dirty: Arc<Dirty>,
+    omitted: Arc<Omitted>,
 ) -> Result<(), CoreError> {
     let mut backend = env.connector.connect(&connect).await?;
     let idle = backend.capabilities().idle;
@@ -387,7 +390,7 @@ async fn worker<C: MailConnector>(
             biased;
             // Dropping the pass mid-command leaves the connection unusable: no LOGOUT.
             _ = shutdown.wait_for(|stop| *stop) => return Ok(()),
-            outcome = pass::run(&mut backend, &env.store, &env.config, &reporter, scope.clone()) => outcome,
+            outcome = pass::run(&mut backend, &env.store, &env.config, &reporter, &omitted, scope.clone()) => outcome,
         }
         .map_err(CoreError::from)?;
         tracing::debug!(

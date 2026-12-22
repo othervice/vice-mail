@@ -83,6 +83,14 @@ pub(crate) const PENDING_FLAGS_IN: &str = "
     WHERE mailbox_id = ?1 AND kind = 'set_flag' AND state IN ('queued', 'in_flight')
     ORDER BY uid, id";
 
+/// Operations that take a message out of the mailbox (by location): moves, deletes and, on
+/// Gmail, `\Inbox` taken off. Failed ones put the location back, and after a conflict the server
+/// decides, so neither counts.
+pub(crate) const TAKEN_OUT_OF: &str = "
+    SELECT uid, payload FROM operation
+    WHERE mailbox_id = ?1 AND uid IS NOT NULL AND kind IN ('move', 'expunge', 'set_flag')
+      AND state IN ('queued', 'in_flight', 'confirmed')";
+
 pub(crate) const LOCATION_FLAGS: &str = "
     SELECT uid, seen, flagged, answered, draft, deleted, keywords, modseq
     FROM message_location WHERE mailbox_id = ?1 AND message_id = ?2";
@@ -431,6 +439,37 @@ pub(crate) fn generation(
         .optional()?
         .flatten()
         .map(UidValidity))
+}
+
+/// See [`crate::Store::uids_taken_out`].
+pub(crate) fn uids_taken_out(
+    conn: &Connection,
+    mailbox: MailboxId,
+    uid_validity: UidValidity,
+) -> Result<UidSet, StoreError> {
+    let rows = conn
+        .prepare_cached(TAKEN_OUT_OF)?
+        .query_map([mailbox.0], |r| {
+            Ok((r.get::<_, Uid>(0)?, payload_at(r, 1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(UidSet::from_uids(rows.into_iter().filter_map(
+        |(uid, payload)| {
+            let source = match &payload {
+                OperationPayload::Move { source, .. } | OperationPayload::Expunge { source } => {
+                    source
+                }
+                OperationPayload::SetFlag {
+                    source,
+                    flag: Flag::Label(label),
+                    value: false,
+                    ..
+                } if label == mail_model::INBOX_LABEL => source,
+                _ => return None,
+            };
+            (source.uid_validity == uid_validity).then_some(uid)
+        },
+    )))
 }
 
 /// The location of `source` as it is stored now, if it is still the same message at the same

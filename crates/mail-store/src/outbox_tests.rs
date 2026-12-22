@@ -472,6 +472,71 @@ async fn moves_remove_the_location_and_failures_put_it_back() {
     );
 }
 
+/// What the sync must not take for a missing message: UIDs the user moved or deleted, in the same
+/// generation, until the operation failed or lost a conflict.
+#[tokio::test]
+async fn uids_taken_out_by_moves_and_deletes_are_known_until_the_server_wins() {
+    let (f, refs) = writable(5).await;
+    let taken = async || {
+        f.store
+            .uids_taken_out(f.inbox, UV)
+            .await
+            .expect("uids")
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    act(&f, MailAction::Flag, &refs[4..5], "flag").await;
+    assert!(taken().await.is_empty(), "a flag takes nothing out");
+    let mut ops = Vec::new();
+    for n in 0..4 {
+        let action = if n == 3 {
+            MailAction::DeletePermanently
+        } else {
+            MailAction::Archive
+        };
+        let change = act(&f, action, &refs[n..=n], &format!("out-{n}")).await;
+        ops.push(change.operations[0].id);
+    }
+    assert_eq!(taken().await, [1, 2, 3, 4]);
+    f.store
+        .finish_operations(vec![
+            (
+                ops[0],
+                OperationResult::Confirmed {
+                    flags: None,
+                    moved_to: None,
+                    notice: None,
+                },
+            ),
+            (
+                ops[1],
+                OperationResult::Conflict {
+                    reason: ConflictReason::Gone,
+                    flags: None,
+                },
+            ),
+            (
+                ops[2],
+                OperationResult::Failed {
+                    error: IpcError::from(mail_model::CoreError::Mail(
+                        mail_model::BackendError::Rejected("no".into()),
+                    )),
+                },
+            ),
+        ])
+        .await
+        .expect("finish");
+    assert_eq!(taken().await, [1, 4], "done lately, and still waiting");
+    assert!(
+        f.store
+            .uids_taken_out(f.inbox, UidValidity(UV.0 + 1))
+            .await
+            .expect("uids")
+            .is_empty(),
+        "another generation"
+    );
+}
+
 #[tokio::test]
 async fn roles_confirmation_and_unknown_messages_are_typed_errors() {
     let (f, at) = writable(1).await;

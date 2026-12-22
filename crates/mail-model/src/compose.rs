@@ -911,6 +911,11 @@ pub enum DraftError {
     #[error("draft {0} is being sent")]
     Sending(DraftId),
 
+    /// Stage 31: the draft was saved again or moved to another account after the message to send
+    /// was built from it; the engine builds it again.
+    #[error("draft {0} changed while it was being prepared for sending")]
+    Changed(DraftId),
+
     /// The undo delay is over: the submission started and cannot be stopped.
     #[error("operation {0} is already being sent")]
     TooLate(OperationId),
@@ -954,7 +959,7 @@ impl DraftError {
     pub fn code(&self) -> ErrorCode {
         match self {
             Self::NotFound(_) => ErrorCode::NotFound,
-            Self::Sending(_) | Self::TooLate(_) => ErrorCode::SendInProgress,
+            Self::Sending(_) | Self::Changed(_) | Self::TooLate(_) => ErrorCode::SendInProgress,
             Self::NoRecipients | Self::InvalidAddress(_) => ErrorCode::InvalidAddress,
             Self::AttachmentTooLarge { .. } => ErrorCode::AttachmentTooLarge,
             Self::NeedsDecision(_) => ErrorCode::ConfirmationRequired,
@@ -970,6 +975,7 @@ impl DraftError {
         match self {
             Self::NotFound(_) => "The draft no longer exists.",
             Self::Sending(_) => "The message is being sent; cancel sending to change it.",
+            Self::Changed(_) => "The message was changed while it was being sent; send it again.",
             Self::TooLate(_) => "Sending has started and can no longer be cancelled.",
             Self::NoRecipients => "The message has no recipient.",
             Self::InvalidAddress(_) => "An email address is not valid.",

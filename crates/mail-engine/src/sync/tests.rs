@@ -691,6 +691,199 @@ async fn accounts_resume_after_a_restart_without_fetching_again() {
     );
 }
 
+/// A full pass, from start to end; returns the events seen.
+async fn full_pass(h: &mut Harness, account: AccountId) -> Vec<CoreEvent> {
+    h.idle().await;
+    h.settle().await;
+    h.core.reload_folders(account).await.expect("reload");
+    let (_, mut seen) = h.status(|s| s.state == AccountState::Syncing).await;
+    let (_, more) = h.status(|s| s.state == AccountState::Idle).await;
+    seen.extend(more);
+    seen
+}
+
+fn announced(events: &[CoreEvent]) -> bool {
+    events
+        .iter()
+        .any(|e| matches!(e, CoreEvent::NewMail { .. }))
+}
+
+fn uid_validity(server: &FakeServer, mailbox: &str) -> mail_model::UidValidity {
+    mail_model::UidValidity(server.read(|s| s.mailboxes[mailbox].uid_validity))
+}
+
+/// What a move that ended in a conflict left behind before stage 31: the message lies on the
+/// server, below the stored UIDNEXT, and is missing here.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mail_missing_here_but_not_on_the_server_comes_back_without_an_announcement() {
+    let server = FakeServer::new();
+    let uids = server.deliver("INBOX", 5, false);
+    let mut h = Harness::new(Arc::clone(&server), sync_config()).await;
+    let id = h.add().await;
+    h.idle().await;
+    let inbox = h.mailbox(id, "INBOX").await;
+    let store = h.core.store_ref().expect("store");
+    let hidden = mail_model::UidSet::from_uids([uids[1], uids[3]]);
+    store
+        .remove_uids(inbox.id, uid_validity(&server, "INBOX"), hidden)
+        .await
+        .expect("hide");
+    assert_eq!(h.count(inbox.id).await, 3);
+
+    let events = full_pass(&mut h, id).await;
+    assert_eq!(h.count(inbox.id).await, 5);
+    assert!(!announced(&events), "{events:#?}");
+    // Nothing is missing any more, so nothing is fetched again.
+    let fetched = server.read(|s| s.fetched);
+    full_pass(&mut h, id).await;
+    assert_eq!(server.read(|s| s.fetched), fetched);
+
+    // Marked deleted on the server: what a move leaves behind there stays hidden.
+    server.with(|s| {
+        if let Some(message) = s
+            .mailboxes
+            .get_mut("INBOX")
+            .and_then(|mb| mb.messages.get_mut(&uids[0]))
+        {
+            message.flags.deleted = true;
+        }
+    });
+    h.core
+        .store_ref()
+        .expect("store")
+        .remove_uids(
+            inbox.id,
+            uid_validity(&server, "INBOX"),
+            mail_model::UidSet::from_uids([uids[0]]),
+        )
+        .await
+        .expect("hide");
+    let before = server.asked_for("INBOX", uids[0]);
+    for _ in 0..3 {
+        full_pass(&mut h, id).await;
+    }
+    assert_eq!(h.count(inbox.id).await, 4);
+    assert_eq!(server.asked_for("INBOX", uids[0]), before + 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn mail_with_a_move_or_delete_on_its_way_is_not_fetched_again() {
+    let server = FakeServer::new();
+    server.add_mailbox("Later");
+    let uids = server.deliver("INBOX", 3, true);
+    let mut h = Harness::new(Arc::clone(&server), sync_config()).await;
+    let id = h.add().await;
+    h.idle().await;
+    let inbox = h.mailbox(id, "INBOX").await;
+    let later = h.mailbox(id, "Later").await;
+    let store = h.core.store_ref().expect("store");
+    // Recorded only: nothing runs it, like an outbox without a connection.
+    store.set_writes_enabled(id, true).await.expect("writes on");
+    let newest = store
+        .list_messages(inbox.id, None, 1)
+        .await
+        .expect("list")
+        .items[0]
+        .id;
+    store
+        .enqueue_action(
+            mail_model::MailAction::Move { target: later.id },
+            vec![mail_model::MessageRef {
+                mailbox_id: inbox.id,
+                message_id: newest,
+            }],
+            "move".into(),
+        )
+        .await
+        .expect("move");
+    assert_eq!(h.count(inbox.id).await, 2);
+    full_pass(&mut h, id).await;
+    assert_eq!(h.count(inbox.id).await, 2, "it does not come back");
+    assert_eq!(server.asked_for("INBOX", uids[2]), 1, "the first sync only");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn headers_the_server_leaves_out_are_asked_for_a_few_times_only() {
+    let server = FakeServer::new();
+    let uids = server.deliver("INBOX", 4, true);
+    server.with(|s| s.faults.omit_headers = vec![("INBOX", uids[1])]);
+    let mut h = Harness::new(Arc::clone(&server), sync_config()).await;
+    let id = h.add().await;
+    h.idle().await;
+    let inbox = h.mailbox(id, "INBOX").await;
+    for _ in 0..5 {
+        full_pass(&mut h, id).await;
+    }
+    // Reconnecting does not start over.
+    h.core.resume();
+    h.status(|s| s.state == AccountState::Syncing).await;
+    h.idle().await;
+    assert_eq!(h.count(inbox.id).await, 3);
+    assert_eq!(server.asked_for("INBOX", uids[1]), 3);
+
+    // A new message left out once is there with the next pass, not announced then.
+    let new = server.deliver("Archive", 1, false)[0];
+    server.with(|s| s.faults.omit_headers.push(("Archive", new)));
+    full_pass(&mut h, id).await;
+    let archive = h.mailbox(id, "Archive").await;
+    assert_eq!(h.count(archive.id).await, 0);
+    server.with(|s| s.faults.omit_headers.clear());
+    let events = full_pass(&mut h, id).await;
+    assert_eq!(h.count(archive.id).await, 1);
+    assert!(!announced(&events));
+
+    // The next start tries again.
+    h.core.shutdown().await;
+    let (dir, keychain) = (h.dir, h.keychain);
+    drop(h.core);
+    let mut h = Harness::reopen(dir, Arc::clone(&server), keychain, sync_config()).await;
+    h.idle().await;
+    assert_eq!(h.count(inbox.id).await, 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_unreadable_message_or_folder_does_not_stop_the_account() {
+    let server = FakeServer::new();
+    let uids = server.deliver("INBOX", 40, true);
+    server.deliver("Archive", 5, true);
+    server.with(|s| s.faults.refuse_headers = vec![("INBOX", uids[20])]);
+    let mut h = Harness::new(Arc::clone(&server), sync_config()).await;
+    let id = h.add().await;
+    let (_, events) = h.status(|s| s.state == AccountState::Idle).await;
+    assert!(
+        !events.iter().any(|e| matches!(
+            e,
+            CoreEvent::AccountStatusChanged { status, .. } if status.error.is_some()
+        )),
+        "{events:#?}"
+    );
+    let inbox = h.mailbox(id, "INBOX").await;
+    let archive = h.mailbox(id, "Archive").await;
+    assert_eq!(h.count(inbox.id).await, 39, "all but the damaged one");
+    assert_eq!(h.count(archive.id).await, 5);
+
+    // A busy server: the folder waits, the others go on, and its new mail is announced later.
+    server.with(|s| {
+        s.faults.refuse_fetch = Some(("INBOX", "UID FETCH: NO [UNAVAILABLE] later".into()));
+    });
+    h.settle().await;
+    let requests = server.read(|s| s.header_requests.len());
+    server.deliver("INBOX", 3, false);
+    server.deliver("Archive", 1, true);
+    h.status(|s| s.state == AccountState::Syncing).await;
+    full_pass(&mut h, id).await;
+    assert_eq!(h.count(inbox.id).await, 39);
+    assert_eq!(h.count(archive.id).await, 6);
+    assert!(
+        server.read(|s| s.header_requests.len()) - requests <= 5,
+        "no halving against a busy server"
+    );
+    server.with(|s| s.faults.refuse_fetch = None);
+    let events = full_pass(&mut h, id).await;
+    assert_eq!(h.count(inbox.id).await, 42);
+    assert!(announced(&events), "{events:#?}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_keychain_entry_is_an_error_state() {
     let server = FakeServer::new();

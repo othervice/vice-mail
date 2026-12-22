@@ -503,6 +503,67 @@ async fn a_version_on_its_way_to_the_old_account_is_removed_when_it_arrives() {
     );
 }
 
+/// Stage 31: a message built from an older version of the draft, or for the account the draft has
+/// left, is not queued.
+#[tokio::test]
+async fn a_send_built_from_another_version_of_the_draft_is_not_queued() {
+    let f = alice().await;
+    let bob = add_bob(&f.store, true).await;
+    let bob_identity = identity_of(&f.store, bob).await;
+    let draft = reply(&f, 5).await;
+    let options = f
+        .store
+        .set_draft_send_options(draft.id.clone(), true, false, None)
+        .await
+        .expect("change");
+    let (moved, _) = f
+        .store
+        .move_draft(
+            draft.id.clone(),
+            bob_identity,
+            "moved-5@example.net".into(),
+            "move-5".into(),
+        )
+        .await
+        .expect("move");
+    for old in [&draft, &options] {
+        let err = f
+            .store
+            .enqueue_send(
+                draft.id.clone(),
+                Some(old.version()),
+                job(&draft.id, None),
+                None,
+                "send-old".into(),
+            )
+            .await
+            .expect_err("another version");
+        assert!(
+            matches!(err, StoreError::Draft(DraftError::Changed(_))),
+            "{err}"
+        );
+    }
+    let now = f
+        .store
+        .draft(draft.id.clone())
+        .await
+        .expect("read")
+        .expect("draft");
+    assert_eq!((now.state, now.outgoing), (DraftState::Editing, None));
+    let change = f
+        .store
+        .enqueue_send(
+            draft.id.clone(),
+            Some(moved.version()),
+            job(&draft.id, None),
+            None,
+            "send-new".into(),
+        )
+        .await
+        .expect("send");
+    assert_eq!(change.account, bob);
+}
+
 #[tokio::test]
 async fn read_only_targets_unknown_identities_and_frozen_drafts_are_refused() {
     let f = alice().await;
@@ -592,6 +653,7 @@ async fn read_only_targets_unknown_identities_and_frozen_drafts_are_refused() {
     f.store
         .enqueue_send(
             draft.id.clone(),
+            None,
             job(&draft.id, None),
             Some(D * 1000 + 3_600_000),
             "send".into(),
@@ -659,6 +721,7 @@ async fn sent_from_bob(f: &Fixture, bob: AccountId, n: u128) -> crate::OutboxCha
         .store
         .enqueue_send(
             moved.id.clone(),
+            None,
             job(&moved.id, Some(f.account)),
             None,
             format!("send-{n}"),

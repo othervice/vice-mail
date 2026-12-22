@@ -268,6 +268,11 @@ const EXPECTED: &[(&str, &str, &[&str])] = &[
         &["SEARCH operation USING INDEX operation_location (mailbox_id=?)"],
     ),
     (
+        "messages taken out of a mailbox",
+        outbox::TAKEN_OUT_OF,
+        &["SEARCH operation USING INDEX operation_location (mailbox_id=? AND uid>?)"],
+    ),
+    (
         "local flags",
         outbox::LOCATION_FLAGS,
         &["SEARCH message_location USING PRIMARY KEY (mailbox_id=? AND message_id=?)"],

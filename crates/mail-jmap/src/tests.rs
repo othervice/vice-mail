@@ -52,6 +52,8 @@ struct State {
     requests: Vec<String>,
     cannot_calculate: bool,
     reject_submission: Option<Value>,
+    /// The answer to a submission after it was taken: its arguments, or a method error.
+    submission_answer: Option<Result<Value, Value>>,
     submissions: Vec<Value>,
     push: bool,
     /// The authorization scheme of every request (`basic`, `bearer`, `none`).
@@ -698,6 +700,9 @@ impl Fake {
                     return Ok(json!({"accountId": ACCOUNT, "notCreated": {key: error}}));
                 }
                 self.lock().submissions.push(submission.clone());
+                if let Some(answer) = self.lock().submission_answer.clone() {
+                    return answer;
+                }
                 if args["onSuccessDestroyEmail"]
                     .as_array()
                     .is_some_and(|l| !l.is_empty())
@@ -1385,6 +1390,46 @@ async fn sending_imports_submits_and_cleans_up() {
         .await
         .expect_err("no identity");
     assert!(matches!(err, BackendError::Rejected(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_submission_that_may_exist_is_unclear_and_never_an_error_to_retry() {
+    let fake = Fake::start().await;
+    let sender = JmapSender::new(tls()).insecure_loopback_for_tests();
+    let config = config(&fake, Access::ReadWrite);
+    let envelope = Envelope {
+        from: USER.into(),
+        recipients: vec!["bob@example.test".into()],
+    };
+    let message = b"From: alice@example.test\r\nTo: bob@example.test\r\nSubject: Hi\r\n\r\nHi\r\n";
+    for answer in [
+        Err(json!({"type": "serverPartialFail"})),
+        Err(json!({"type": "urn:example:something-new"})),
+        Err(json!({})),
+        Ok(json!({"accountId": ACCOUNT})),
+        Ok(json!({"accountId": ACCOUNT, "created": null, "notCreated": null})),
+    ] {
+        fake.lock().submission_answer = Some(answer.clone());
+        let outcome = sender.send(&config, &envelope, message).await;
+        assert!(
+            matches!(outcome, Ok(SendOutcome::Unclear(_))),
+            "{answer:?}: {outcome:?}"
+        );
+    }
+
+    // An error the standard guarantees to have had no effect: nothing was sent, try later.
+    let copies = fake.lock().emails.len();
+    fake.lock().submission_answer = Some(Err(json!({"type": "serverUnavailable"})));
+    let err = sender
+        .send(&config, &envelope, message)
+        .await
+        .expect_err("not sent");
+    assert!(err.is_transient(), "{err:?}");
+    assert_eq!(
+        fake.lock().emails.len(),
+        copies,
+        "the imported copy is gone"
+    );
 }
 
 #[tokio::test]

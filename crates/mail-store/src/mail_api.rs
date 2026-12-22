@@ -351,6 +351,18 @@ impl Store {
             .await
     }
 
+    /// The UIDs of the mailbox (in this generation) the user moved or deleted here, as far as the
+    /// outbox still knows: waiting, on their way, or done lately. That the server still lists one
+    /// of them does not mean it is missing here.
+    pub async fn uids_taken_out(
+        &self,
+        mailbox: MailboxId,
+        uid_validity: UidValidity,
+    ) -> Result<UidSet, StoreError> {
+        self.read(move |conn| crate::outbox::uids_taken_out(conn, mailbox, uid_validity))
+            .await
+    }
+
     /// Records that every message below `uid_next` has been fetched (end of a new-mail pass).
     pub async fn set_uid_next(
         &self,

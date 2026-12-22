@@ -445,14 +445,39 @@ async fn login<S: Transport>(
     }
 }
 
+/// Whether a refused login says nothing about the user name or password and is worth retrying:
+/// the RFC 5530 codes for a busy or failing server, and the texts servers without such a code
+/// use for too many open connections (Gmail: `[ALERT] Too many simultaneous connections`,
+/// Dovecot: `Maximum number of connections from user+IP exceeded`). Anything else, also "too
+/// many failed logins", stays a rejected login: repeating it could lock the account.
+fn refused_for_now(text: &str) -> bool {
+    const LOGIN_CODES: [&str; 4] = [
+        "[AUTHENTICATIONFAILED]",
+        "[AUTHORIZATIONFAILED]",
+        "[EXPIRED]",
+        "[PRIVACYREQUIRED]",
+    ];
+    const SERVER_CODES: [&str; 4] = ["[UNAVAILABLE]", "[LIMIT]", "[INUSE]", "[SERVERBUG]"];
+    const ABOUT_THE_LOGIN: [&str; 5] = ["PASSWORD", "CREDENTIAL", "INVALID", "FAILED", "ATTEMPT"];
+    let text = text.to_ascii_uppercase();
+    let has = |words: &[&str]| words.iter().any(|word| text.contains(word));
+    if has(&LOGIN_CODES) {
+        return false;
+    }
+    has(&SERVER_CODES)
+        || (has(&["TOO MANY", "MAXIMUM NUMBER OF"])
+            && has(&["CONNECTION", "SESSION"])
+            && !has(&ABOUT_THE_LOGIN))
+}
+
 fn login_error(err: async_imap::error::Error) -> BackendError {
     use async_imap::error::Error as E;
     match err {
-        // LOGIN refused (NO or BAD): the user has to fix something; a temporary refusal
-        // (`[UNAVAILABLE]`, RFC 5530) is worth retrying.
+        // LOGIN refused (NO or BAD): the user has to fix something, unless the server clearly
+        // says that it is not about the user name or password.
         E::No(text) | E::Bad(text) => {
             let text = status_text(&text);
-            if text.to_ascii_uppercase().contains("[UNAVAILABLE]") {
+            if refused_for_now(&text) {
                 BackendError::Rejected(format!("LOGIN: {text}"))
             } else {
                 BackendError::AuthFailed(text)
@@ -883,4 +908,41 @@ pub(crate) fn mailbox_status(attrs: &[StatusAttribute]) -> MailboxStatus {
         }
     }
     status
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_clear_refusals_of_the_server_are_worth_retrying() {
+        for text in [
+            "[UNAVAILABLE] try later",
+            "[LIMIT] Too many connections",
+            "[INUSE] mailbox in use",
+            "[SERVERBUG] Internal error occurred",
+            "Some(Alert) Too many simultaneous connections. (Failure)",
+            "[ALERT] Too many simultaneous connections. (Failure)",
+            "Maximum number of connections from user+IP exceeded (mail_max_userip_connections=10)",
+            "Too many open sessions for this user",
+        ] {
+            assert!(refused_for_now(text), "{text}");
+        }
+        for text in [
+            "",
+            "LOGIN failed.",
+            "[AUTHENTICATIONFAILED] Authentication failed.",
+            "[AUTHENTICATIONFAILED] Too many connections",
+            "[AUTHORIZATIONFAILED] no",
+            "[EXPIRED] password expired",
+            "[CONTACTADMIN] account disabled",
+            "Some(Alert) Invalid credentials (Failure)",
+            "Too many login failures",
+            "Too many failed login attempts from this connection",
+            "Too many invalid passwords in this session",
+            "[ALERT] Application-specific password required",
+        ] {
+            assert!(!refused_for_now(text), "{text}");
+        }
+    }
 }

@@ -16,6 +16,23 @@ use crate::{Store, StoreError, accounts, compose, contacts};
 /// Most drafts one list returns.
 pub const MAX_DRAFTS_PAGE: u32 = 500;
 
+/// Which state of a draft something was made from: it changes with every save and when the draft
+/// moves to another account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftVersion {
+    pub account: AccountId,
+    pub revision: i64,
+}
+
+impl StoredDraft {
+    pub fn version(&self) -> DraftVersion {
+        DraftVersion {
+            account: self.account,
+            revision: self.revision,
+        }
+    }
+}
+
 /// A local draft as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredDraft {
@@ -350,17 +367,22 @@ impl Store {
 
     /// Freezes the draft and records its `send` operation, executed from `not_before` on.
     /// `ReadOnly` without writes, `Sending` if it is frozen already; the same request twice
-    /// changes nothing.
+    /// changes nothing. `built_from`: the version of the draft `job` was built from; `Changed`
+    /// when the draft is another one by now (the message would go out with an old text, or
+    /// through the account the draft has left).
     pub async fn enqueue_send(
         &self,
         id: DraftId,
+        built_from: Option<DraftVersion>,
         job: SendJob,
         not_before: Option<i64>,
         request: String,
     ) -> Result<OutboxChange, StoreError> {
         let now = now_millis();
-        self.write(move |tx| compose::enqueue_send(tx, &id, job, not_before, &request, now))
-            .await
+        self.write(move |tx| {
+            compose::enqueue_send(tx, &id, built_from, job, not_before, &request, now)
+        })
+        .await
     }
 
     /// Stage 16: records the `send` of a read receipt (`job.receipt_for` names the original)
