@@ -1631,8 +1631,10 @@ impl<C: Connector> AppCore<C> {
             Ok(Some(account)) => {
                 tracing::info!(%old, %new, "account matched with the settings sync");
                 self.spawn_sync(account, None);
-                if let Some(outbox) = &self.inner.outbox {
-                    outbox.wake(new);
+                if let Some(outbox) = &self.inner.outbox
+                    && let Err(err) = outbox.resume(new).await
+                {
+                    tracing::warn!(account = %new, error = %err, "waiting operations unreadable");
                 }
             }
             Ok(None) => {}

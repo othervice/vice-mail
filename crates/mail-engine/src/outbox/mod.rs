@@ -701,6 +701,21 @@ impl<C: WriteConnector + 'static> Outbox<C> {
         }
     }
 
+    /// The account's tasks start again (it took another id): a worker if operations wait, as at
+    /// [`Outbox::start`]. [`Outbox::wake`] only reaches one that runs already.
+    pub(crate) async fn resume(&self, account: AccountId) -> Result<(), CoreError> {
+        if !self
+            .shared
+            .store
+            .pending_operations(account)
+            .await?
+            .is_empty()
+        {
+            self.kick(account);
+        }
+        Ok(())
+    }
+
     /// The network is back (every account with a worker): retry at once. Like the sync, a
     /// rejected login is not repeated for this.
     pub fn wake_all(&self) {

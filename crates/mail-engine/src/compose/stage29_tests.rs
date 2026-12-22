@@ -455,6 +455,28 @@ async fn a_version_waiting_for_the_old_drafts_folder_never_gets_there() {
     );
 }
 
+/// Stage 31: the settings sync gives an account the id it has in the folder; its tasks stop and
+/// start again, and what waits in the outbox goes on without another action.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn waiting_operations_go_on_after_the_account_was_matched() {
+    let bed = bed().await;
+    let draft = written(&bed, "Matched").await;
+    bed.server
+        .with(|s| s.faults.writer_connect = Some(BackendError::ConnectionRefused));
+    bed.core.close_draft(draft.id.clone()).await.expect("close");
+    bed.until("an append waiting", || async {
+        operations(&bed, bed.account)
+            .await
+            .into_iter()
+            .find(|o| o.kind == OperationKind::Append)
+    })
+    .await;
+    // The same id stands for the new one: only the restart of the tasks matters here.
+    bed.core.rekeyed_account(bed.account, bed.account).await;
+    bed.server.with(|s| s.faults.writer_connect = None);
+    settled(&bed, bed.account).await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_only_accounts_unknown_addresses_and_drafts_on_their_way_are_refused() {
     let bed = bed().await;
