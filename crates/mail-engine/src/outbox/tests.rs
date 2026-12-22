@@ -49,6 +49,8 @@ struct Server {
     log: Vec<String>,
     /// Apply the next command with this name, then break the connection.
     cut_after: Option<&'static str>,
+    /// Break the connection when a command with this name arrives, before it is applied.
+    cut_before: Option<&'static str>,
     /// Every login is refused with this.
     refuse_login: Option<BackendError>,
     /// Login attempts that reached the server.
@@ -158,6 +160,12 @@ impl FakeWriter {
         }
         let mut server = lock(&self.server);
         server.log.push(verb.to_owned());
+        if server.cut_before == Some(verb) {
+            server.cut_before = None;
+            self.offline.store(true, Ordering::SeqCst);
+            self.broken = true;
+            return Err(BackendError::ConnectionLost(format!("cut before {verb}")));
+        }
         if let Some(err) = server.refuse.get(verb) {
             return Err(err.clone());
         }
@@ -288,6 +296,26 @@ impl MailBackend for FakeWriter {
 }
 
 impl MailWriter for FakeWriter {
+    async fn append(
+        &mut self,
+        mailbox: &str,
+        _flags: &[Flag],
+        message: &[u8],
+    ) -> Result<Option<mail_model::AppendUid>, BackendError> {
+        let mut server = self.begin("APPEND")?;
+        let text = String::from_utf8_lossy(message).into_owned();
+        let id = text
+            .lines()
+            .find_map(|l| l.strip_prefix("Message-ID: <"))
+            .and_then(|l| l.strip_suffix('>'))
+            .unwrap_or_else(|| panic!("no Message-ID: {text}"));
+        let uid = server.add(mailbox, id);
+        let uid_validity = UidValidity(server.boxes[mailbox].uid_validity);
+        drop(server);
+        self.end("APPEND")?;
+        Ok(Some(mail_model::AppendUid { uid_validity, uid }))
+    }
+
     async fn mailbox_status(&mut self, name: &str) -> Result<MailboxStatus, BackendError> {
         let server = self.begin("STATUS")?;
         let b = server
@@ -457,6 +485,7 @@ fn remote(name: &str) -> RemoteMailbox {
         "Archive" => Some("\\Archive"),
         "Trash" => Some("\\Trash"),
         "Junk" => Some("\\Junk"),
+        "Drafts" => Some("\\Drafts"),
         _ => None,
     };
     RemoteMailbox {
@@ -1069,3 +1098,6 @@ mod gmail;
 
 // Stage 21: marking folders as read (decision 0063).
 mod mark_read;
+
+// Draft versions and their removal (decisions 0018, 0095, 0097).
+mod drafts;

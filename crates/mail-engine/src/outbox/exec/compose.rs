@@ -302,17 +302,17 @@ impl<W: MailWriter> Step<'_, W> {
             .max())
     }
 
-    /// Removes `copy` if its UID still holds its Message-ID. Returns whether it did.
-    async fn remove_if_ours(&mut self, copy: &ServerCopy) -> Result<bool, StepError> {
+    /// Removes `copy` if its UID still holds its Message-ID. `Some` if the server refused, so the
+    /// copy may still be there.
+    async fn remove_if_ours(&mut self, copy: &ServerCopy) -> Result<Option<IpcError>, StepError> {
         let opened = match self.conn.open(&copy.mailbox.name).await {
             Ok(opened) => opened,
-            Err(err) => {
-                refusal(err)?;
-                return Ok(false);
-            }
+            // The folder is gone, and the copy with it.
+            Err(BackendError::MailboxNotFound(_)) => return Ok(None),
+            Err(err) => return Ok(Some(refusal(err)?)),
         };
         if opened.uid_validity != copy.uid_validity {
-            return Ok(false);
+            return Ok(None);
         }
         let uids = UidSet::from_uids([copy.uid]);
         let headers = self
@@ -328,18 +328,14 @@ impl<W: MailWriter> Step<'_, W> {
             if !headers.is_empty() {
                 tracing::warn!(account = %self.account, "a draft's old UID holds another message; left alone");
             }
-            return Ok(false);
+            return Ok(None);
         }
         match self.conn.writer.expunge_messages(&opened, &uids).await {
             Ok(_) => {
                 self.server_mailboxes.insert(copy.mailbox.mailbox_id);
-                Ok(true)
+                Ok(None)
             }
-            Err(err) => {
-                let error = refusal(err)?;
-                tracing::warn!(account = %self.account, code = ?error.code, "removing an old draft version was refused");
-                Ok(false)
-            }
+            Err(err) => Ok(Some(refusal(err)?)),
         }
     }
 
@@ -354,7 +350,10 @@ impl<W: MailWriter> Step<'_, W> {
         if new.is_some_and(|n| n.uid == old.uid && n.mailbox.name == old.mailbox.name) {
             return Ok(());
         }
-        self.remove_if_ours(old).await?;
+        // The new version is on the server, so the append counts; the old one stays beside it.
+        if let Some(error) = self.remove_if_ours(old).await? {
+            tracing::warn!(account = %self.account, code = ?error.code, "removing an old draft version was refused");
+        }
         Ok(())
     }
 
@@ -541,8 +540,10 @@ impl<W: MailWriter> Step<'_, W> {
         let Some(op) = self.begin(vec![op]).await?.pop() else {
             return Ok(());
         };
-        self.remove_if_ours(&copy).await?;
-        self.confirm(&op, None, None, None);
+        match self.remove_if_ours(&copy).await? {
+            None => self.confirm(&op, None, None, None),
+            Some(error) => self.fail(&op, error),
+        }
         Ok(())
     }
 
