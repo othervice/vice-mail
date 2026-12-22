@@ -2,7 +2,7 @@ import type { QueryKey } from "@tanstack/react-query";
 import { useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
-import { conversationIpc, toCoreError, type Account, type Mailbox, type MessageId, type MessageListItem } from "../../services/ipc";
+import { conversationIpc, toCoreError, type Account, type Mailbox, type MessageListItem } from "../../services/ipc";
 import { useNoticeStore } from "../../stores/notices";
 import { FollowUpPicker } from "../comfort/FollowUpPicker";
 import { SnoozePicker } from "../comfort/SnoozePicker";
@@ -126,7 +126,7 @@ interface FolderActionOverlaysProps {
   actions: FolderActions;
   /** The folders of the actions' account. */
   mailboxes: readonly Mailbox[];
-  /** The messages the list has loaded: the pickers act on their current state, by id. */
+  /** The messages the list has loaded: the pickers act on their current state. */
   loaded: readonly MessageListItem[];
   /** Where the focus goes when a picker or dialog closes. */
   focusList: () => void;
@@ -141,7 +141,8 @@ export function FolderActionOverlays({ actions, mailboxes, loaded, focusList }: 
   const { controller, mailbox, transferRequest, setTransferRequest, transfer } = actions;
   const { overlay } = controller;
   const byId = new Map(loaded.map((item) => [item.id, item]));
-  const fresh = (ids: readonly MessageId[]) => ids.flatMap((id) => byId.get(id) ?? []);
+  /** As the list has them now, where it has loaded them (it holds one message per conversation). */
+  const fresh = (items: readonly MessageListItem[]) => items.map((item) => byId.get(item.id) ?? item);
   return (
     <>
       {overlay?.kind === "confirmDelete" && (
@@ -183,12 +184,12 @@ export function FolderActionOverlays({ actions, mailboxes, loaded, focusList }: 
       )}
       {overlay?.kind === "move" && (
         <MovePicker
-          count={overlay.ids.length}
+          count={overlay.items.length}
           mailboxes={mailboxes}
           current={mailbox}
           otherAccounts={actions.otherFolders}
           onChoose={(target) => {
-            const items = fresh(overlay.ids);
+            const items = fresh(overlay.items);
             controller.closeOverlay();
             actions.moveOrAsk(target, items, overlay.exact ?? false);
           }}
@@ -212,10 +213,10 @@ export function FolderActionOverlays({ actions, mailboxes, loaded, focusList }: 
       )}
       {overlay?.kind === "tags" && (
         <TagEditor
-          items={fresh(overlay.ids)}
+          items={fresh(overlay.items)}
           known={loaded}
           onAdd={(tag) =>
-            controller.apply({ type: "addKeyword", keyword: tag }, fresh(overlay.ids), {
+            controller.apply({ type: "addKeyword", keyword: tag }, fresh(overlay.items), {
               detail: tag,
               ownErrors: ["invalid_keyword"],
               exact: overlay.exact ?? false,
@@ -224,7 +225,7 @@ export function FolderActionOverlays({ actions, mailboxes, loaded, focusList }: 
           onRemove={(tag) =>
             controller.apply(
               { type: "removeKeyword", keyword: tag },
-              fresh(overlay.ids).filter((item) => item.keywords.some((k) => k.toLowerCase() === tag.toLowerCase())),
+              fresh(overlay.items).filter((item) => item.keywords.some((k) => k.toLowerCase() === tag.toLowerCase())),
               { detail: tag, exact: overlay.exact ?? false },
             )
           }
