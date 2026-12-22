@@ -499,6 +499,10 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   / "Not spam" of accounts that may not write. Measured in `docs/testing/spam-filter.md`.
 
 **Sending**
+- A mail goes out whole or not at all (stage 31): the composer hands a draft to `sendDraft` or
+  `scheduleSend` only once uploads, the members of a chosen group and a move to another sender account
+  are done and saved; if one of them fails, nothing is sent and the composer says why. Closing the
+  composer while it waits takes the send back.
 - The Message-ID is created when the draft is created and stays the same across all attempts
   (before the first one, a move to another account gives the draft a new one in the new
   sender's domain, 0097).
@@ -866,6 +870,13 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   destroys the window and its web view and the app keeps running; Tauri's exit request when the
   last window is gone (`ExitRequested` without a code) is held back, an exit with a code
   (`AppHandle::exit`, the tray's Quit, the updater's restart) and macOS's own Quit end the app.
+  **Typed text is saved first** (stage 31, 0099, `drafts.rs`): pages that said they listen
+  (`draftSavesReady`; main, message and composer windows) are asked to save their open composer and
+  quick reply (`saveDraftsAsked`) and answer with `draftsSaved`. A `CloseRequested` is held back
+  until its page answered; `lifecycle::quit` (tray, ⌘Q, the close note) and whatever else ends the
+  app call `drafts::flush` and go on. At most 2 s for all pages together: a page that hangs never
+  keeps a window or the app. ⌘Q is the app's own menu item, because macOS's ends the process
+  without asking; "Quit" in the Dock menu and logging out still do.
   The first close asks the page once (`closeToBackgroundAsked`, answered by `closeMainWindow`).
   `lifecycle::show_main_window` builds a new main window (on the async runtime; WebView2 deadlocks
   when a window is built from a main-thread handler) where the last one was: Dock click

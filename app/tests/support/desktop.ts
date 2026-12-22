@@ -19,6 +19,9 @@ export interface DesktopFakeState {
   /** Answers to the close note: `false` into the background, `true` quit. */
   readonly closes: boolean[];
   readonly readyCalls: number;
+  /** Stage 31: the page said it saves drafts when asked, and its answers. */
+  readonly savesReady: number;
+  readonly draftsSaved: { request: number; failed: boolean }[];
 }
 
 const HOUR = 3_600_000;
@@ -33,6 +36,8 @@ export function createDesktopFake(
   const texts: DesktopTexts[] = [];
   const closes: boolean[] = [];
   let readyCalls = 0;
+  let savesReady = 0;
+  const draftsSaved: { request: number; failed: boolean }[] = [];
 
   function paused(choice: PauseNotifications): NotificationPause {
     const now = Date.now();
@@ -77,6 +82,12 @@ export function createDesktopFake(
       case "main_window_ready":
         readyCalls += 1;
         return null;
+      case "draft_saves_ready":
+        savesReady += 1;
+        return null;
+      case "drafts_saved":
+        draftsSaved.push({ request: args["request"] as number, failed: args["failed"] === true });
+        return null;
       case "close_main_window":
         closes.push(args["quit"] === true);
         return null;
@@ -100,6 +111,10 @@ export function createDesktopFake(
     get readyCalls() {
       return readyCalls;
     },
+    get savesReady() {
+      return savesReady;
+    },
+    draftsSaved,
   };
   return { handle, state };
 }

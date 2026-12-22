@@ -37,13 +37,15 @@ export type Exactness = boolean | ReadonlySet<MessageId>;
 const NO_IDS: ReadonlySet<MessageId> = new Set();
 
 /**
- * Overlays an action opens: the one dialog (permanent delete) and the two pickers. `exact`: opened
- * for messages themselves, not for conversation rows (decision 0039).
+ * Overlays an action opens: the one dialog (permanent delete) and the two pickers. They keep the
+ * messages, not their ids: the list has only one message of each conversation loaded, so the one
+ * the reading pane shows (or a child row) may not be among its rows. `exact`: opened for messages
+ * themselves, not for conversation rows (decision 0039).
  */
 export type ActionOverlay =
   | { kind: "confirmDelete"; items: readonly MessageListItem[]; exact?: Exactness }
-  | { kind: "move"; ids: readonly MessageId[]; exact?: Exactness }
-  | { kind: "tags"; ids: readonly MessageId[]; exact?: Exactness };
+  | { kind: "move"; items: readonly MessageListItem[]; exact?: Exactness }
+  | { kind: "tags"; items: readonly MessageListItem[]; exact?: Exactness };
 
 /** An action that found no folder for its role (`missing_mailbox`): the inline question. */
 export interface MissingMailbox {
@@ -102,6 +104,16 @@ function chunks<T>(items: readonly T[], size: number): T[][] {
   const parts: T[][] = [];
   for (let i = 0; i < items.length; i += size) parts.push(items.slice(i, i + size));
   return parts;
+}
+
+/** `items` after a tag was added or removed: those the list has not loaded do not follow it. */
+function withKeyword(items: readonly MessageListItem[], action: MailAction): readonly MessageListItem[] {
+  if (action.type !== "addKeyword" && action.type !== "removeKeyword") return items;
+  const lower = action.keyword.toLowerCase();
+  return items.map((item) => {
+    const others = item.keywords.filter((keyword) => keyword.toLowerCase() !== lower);
+    return { ...item, keywords: action.type === "addKeyword" ? [...others, action.keyword] : others };
+  });
 }
 
 /**
@@ -300,6 +312,7 @@ export function useActionController({ account, mailbox, list, conversations = fa
         undo: undoable ? { accountId: account.id, batches } : null,
       });
     }
+    if (!failure) setOverlay((open) => (open?.kind === "tags" ? { ...open, items: withKeyword(open.items, action) } : open));
     if (failure && !options.ownErrors?.includes(failure.code)) {
       handleError(failure, action, items, options.errorContext ?? "action", exact);
     }
@@ -361,10 +374,10 @@ export function useActionController({ account, mailbox, list, conversations = fa
       setOverlay({ kind: "confirmDelete", items, exact });
     },
     openMove: (items) => {
-      setOverlay({ kind: "move", ids: items.map((item) => item.id), exact });
+      setOverlay({ kind: "move", items, exact });
     },
     openTags: (items) => {
-      setOverlay({ kind: "tags", ids: items.map((item) => item.id), exact });
+      setOverlay({ kind: "tags", items, exact });
     },
     undo: () => {
       if (lastUndo) void undoAction(queryClient, lastUndo);

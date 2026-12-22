@@ -24,6 +24,8 @@ import { SourceRoot } from "../features/source/SourceWindow";
 import { FirstStartGate } from "../features/first-start/FirstStartGate";
 // Stage 21 (decision 0069): the one-time note when the main window is first closed.
 import { CloseHintHost } from "../features/desktop/CloseHint";
+// Stage 31: typed text is saved before the window closes or the app quits.
+import { useDraftSaves } from "../features/desktop/useDraftSaves";
 import { AppShell } from "./AppShell";
 import { useCoreEvents } from "./useCoreEvents";
 
@@ -46,6 +48,7 @@ function AppRoot() {
   const preferences = usePreferences();
   const appInfo = useAppInfo();
   const eventsError = useCoreEvents();
+  useDraftSaves();
   // Stage 8: which window this is (the query of the page), its layout and the UI preferences.
   const [route] = useState(currentWindowRoute);
   const ui = useUiPreferencesSync({ migrate: route.kind === "main" });

@@ -2388,6 +2388,21 @@ export const desktopIpc = {
   mainWindowReady: (): Promise<void> => infallible(() => desktopCommands.mainWindowReady()).then(() => undefined),
   /** The answer to the one-time note: into the background, or quit. */
   closeMainWindow: (quit: boolean): Promise<void> => done(call(() => desktopCommands.closeMainWindow(quit))),
+  /** Stage 31: this page saves its drafts when the shell asks (`onSaveDraftsAsked`). */
+  draftSavesReady: (): Promise<void> => infallible(() => desktopCommands.draftSavesReady()).then(() => undefined),
+  /** The page saved what was typed (`failed`: not all of it); the window may close, the app quit. */
+  draftsSaved: (request: number, failed: boolean): Promise<void> =>
+    infallible(() => desktopCommands.draftsSaved(request, failed)).then(() => undefined),
+  /** The window is about to close or the app to quit: the page saves its open drafts. */
+  onSaveDraftsAsked: async (handler: (request: number) => void): Promise<Unsubscribe> => {
+    try {
+      return await desktopEvents.saveDraftsAsked.listen((event) => {
+        handler(event.payload.request);
+      });
+    } catch (e) {
+      throw toCoreError(e);
+    }
+  },
   /** The user closed the main window for the first time: the page explains running in the background. */
   onCloseToBackgroundAsked: async (handler: () => void): Promise<Unsubscribe> => {
     try {

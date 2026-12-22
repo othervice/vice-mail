@@ -4,8 +4,8 @@
 //!   window go, web view and all, and keeps the process: sync, the new-mail popup, notifications,
 //!   the counter and the tray icon go on. Tauri asks to exit when the last window is gone
 //!   (`ExitRequested` without a code); that request is held back. An exit with a code
-//!   ([`quit`], the updater's restart) and macOS's own Quit (⌘Q, Dock menu) end the app as
-//!   before. With "keep running" off the app quits with its last window, as before stage 21;
+//!   ([`quit`], the updater's restart) and macOS's own Quit (Dock menu, logging out) end the app
+//!   as before. With "keep running" off the app quits with its last window, as before stage 21;
 //!   after a start in the background only once a main window was open, so that closing the
 //!   new-mail popup does not end it.
 //! - **The first time** the window is closed that way, it stays open once and its page explains
@@ -19,6 +19,9 @@
 //!   page once it says it listens (`main_window_ready`).
 //! - **Started in the background** (`--background`, the login item of decision 0070): no window
 //!   at all until one of the above.
+//! - **What was typed is saved first** (stage 31, [`crate::drafts`]): a close is held back until
+//!   the page saved its open drafts, and [`quit`] waits for every page. ⌘Q goes through [`quit`]
+//!   as well ([`own_quit_item`]): macOS's own menu item would end the app at once.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -224,8 +227,9 @@ impl Lifecycle {
         self.state().frame
     }
 
-    fn begin_quit(&self) {
-        self.state().quitting = true;
+    /// `false` if the app is quitting already.
+    fn begin_quit(&self) -> bool {
+        !std::mem::replace(&mut self.state().quitting, true)
     }
 }
 
@@ -242,6 +246,11 @@ pub fn install<R: Runtime>(app: &AppHandle<R>, core: &AppCore) {
         BackgroundSettings::default()
     });
     app.manage(Lifecycle::new(settings, hint.unwrap_or(false)));
+    app.manage(crate::drafts::DraftSaves::default());
+    #[cfg(target_os = "macos")]
+    if let Err(err) = own_quit_item(app) {
+        tracing::warn!(%err, "the app menu keeps macOS's own Quit");
+    }
 }
 
 /// Wires the main window: closing it, its scale changing, it going away.
@@ -256,7 +265,11 @@ pub fn follow_main_window<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow
             let Some(lifecycle) = app.try_state::<Lifecycle>() else {
                 return;
             };
-            match lifecycle.close_action() {
+            let action = lifecycle.close_action();
+            if action != CloseAction::Explain && crate::drafts::hold_close(&app, &handle, api) {
+                return;
+            }
+            match action {
                 CloseAction::Close => {}
                 CloseAction::Background => {
                     remember_frame(&lifecycle, &handle);
@@ -279,6 +292,7 @@ pub fn follow_main_window<R: Runtime>(app: &AppHandle<R>, window: &WebviewWindow
             if let Some(lifecycle) = app.try_state::<Lifecycle>() {
                 lifecycle.main_window_gone();
             }
+            crate::drafts::window_gone(&app, handle.label());
         }
         _ => {}
     });
@@ -316,13 +330,63 @@ pub async fn close_main_window<R: Runtime>(app: &AppHandle<R>, quit_app: bool) {
     }
 }
 
-/// Quits the app (tray menu, the close note, the second start on Windows never does).
+/// Quits the app (tray menu, ⌘Q, the close note, the second start on Windows never does) once
+/// the open pages saved their drafts; the wait is short ([`crate::drafts::SAVE_TIMEOUT`]).
 pub fn quit<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(lifecycle) = app.try_state::<Lifecycle>() {
-        lifecycle.begin_quit();
+    if let Some(lifecycle) = app.try_state::<Lifecycle>()
+        && !lifecycle.begin_quit()
+    {
+        return;
     }
     tracing::info!("quit requested");
-    app.exit(0);
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        crate::drafts::flush(&app).await;
+        app.exit(0);
+    });
+}
+
+/// Puts the app's own "Quit" (⌘Q, the same text) in place of the predefined one in the app menu:
+/// that one ends the process without asking the app, so open drafts could not be saved.
+#[cfg(target_os = "macos")]
+pub fn own_quit_item<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    use tauri::menu::{MenuItem, PredefinedMenuItem};
+
+    const QUIT_ID: &str = "app-quit";
+    let Some(menu) = app.menu() else {
+        return Ok(());
+    };
+    // Tauri's default menu: the app menu comes first, "Quit" is its last item.
+    let items = menu.items()?;
+    let Some(app_menu) = items.first().and_then(|item| item.as_submenu()) else {
+        return Ok(());
+    };
+    let text = PredefinedMenuItem::quit(app, None)?.text()?;
+    let own_items = app_menu.items()?;
+    let Some(predefined) = own_items
+        .last()
+        .and_then(|item| item.as_predefined_menuitem())
+        .filter(|item| item.text().is_ok_and(|t| t == text))
+    else {
+        tracing::warn!(
+            "the app menu has no Quit at its end; Command-Q quits without saving drafts"
+        );
+        return Ok(());
+    };
+    app_menu.append(&MenuItem::with_id(
+        app,
+        QUIT_ID,
+        &text,
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?)?;
+    app_menu.remove(predefined)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == QUIT_ID {
+            quit(app);
+        }
+    });
+    Ok(())
 }
 
 /// Brings the main window to the front; builds it first if it was closed (or never opened).
@@ -458,7 +522,8 @@ mod tests {
         assert!(!lifecycle.keeps_running(None));
         // Quit.
         lifecycle.set_settings(BackgroundSettings::default());
-        lifecycle.begin_quit();
+        assert!(lifecycle.begin_quit());
+        assert!(!lifecycle.begin_quit(), "once");
         assert!(lifecycle.quitting());
         assert_eq!(lifecycle.close_action(), CloseAction::Close);
         assert!(!lifecycle.keeps_running(None));

@@ -1,5 +1,6 @@
 import type { QueryKey } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import type { Account, Mailbox, MessageId, MessageListItem } from "../../services/ipc";
 import { QuickActions } from "../actions/ActionButtons";
 import { FolderActionOverlays, FolderMissingPrompt, useFolderActions, type FolderActions } from "../actions/FolderActions";
@@ -7,6 +8,7 @@ import { tagsOf } from "../actions/keywords";
 import { folderMenuScope, MessageMenu, type MenuScope } from "../actions/MessageMenu";
 import { QUICK_ACTIONS, type ActionContext, type ActionHost } from "../actions/registry";
 import type { ShortcutPlatform } from "../actions/shortcuts";
+import type { ActionController } from "../actions/useActionController";
 import type { MessageListHandle, RowMenuRequest } from "../messages/MessageList";
 import type { SwipeTarget } from "../messages/swipe/plan";
 import { useOtherAccountFolders } from "../organize/transfer";
@@ -38,6 +40,8 @@ interface ScopeControllerProps {
   loaded: readonly MessageListItem[];
   register: (id: string, actions: FolderActions | null) => void;
   onHidden: (id: string, ids: ReadonlySet<MessageId>) => void;
+  onAsking: (id: string, asking: boolean) => void;
+  promptSlot: HTMLElement | null;
   snoozeLeaves: boolean;
 }
 
@@ -46,7 +50,7 @@ interface ScopeControllerProps {
  * with the question for a missing folder, the pickers and dialogs it opens. The list reaches it
  * through `register` when a row's quick action or the context menu runs.
  */
-function ScopeController({ id, account, mailbox, mailboxes, list, conversations, listKey, loaded, register, onHidden, snoozeLeaves }: ScopeControllerProps) {
+function ScopeController({ id, account, mailbox, mailboxes, list, conversations, listKey, loaded, register, onHidden, onAsking, promptSlot, snoozeLeaves }: ScopeControllerProps) {
   const actions = useFolderActions({ account, mailbox, list, conversations, listKey, snoozeLeaves });
   const hiddenIds = actions.controller.hiddenIds;
   // The latest controller after every render: its hosts close over its current state.
@@ -62,12 +66,17 @@ function ScopeController({ id, account, mailbox, mailboxes, list, conversations,
   useLayoutEffect(() => {
     onHidden(id, hiddenIds);
   }, [id, hiddenIds, onHidden]);
+  const { missing, overlay, comfort } = actions.controller;
+  const asking = Boolean(missing || overlay || comfort.snoozeItems || comfort.followUpItems || actions.transferRequest);
+  useLayoutEffect(() => {
+    onAsking(id, asking);
+  }, [id, asking, onAsking]);
   const focusList = () => {
     list.current?.focus();
   };
   return (
     <>
-      <FolderMissingPrompt actions={actions} mailboxes={mailboxes} focusList={focusList} />
+      {promptSlot && createPortal(<FolderMissingPrompt actions={actions} mailboxes={mailboxes} focusList={focusList} />, promptSlot)}
       <FolderActionOverlays actions={actions} mailboxes={mailboxes} loaded={loaded} focusList={focusList} />
     </>
   );
@@ -105,6 +114,9 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
   // Stage 27: actions asked for a folder before its controller registered, run when it does.
   const [waiting] = useState(() => new Map<string, ((actions: FolderActions) => void)[]>());
   const [hiddenBy, setHiddenBy] = useState<ReadonlyMap<string, ReadonlySet<MessageId>>>(new Map());
+  /** Folders whose controller shows a question, a picker or a dialog: its keys win. */
+  const [asking, setAsking] = useState<ReadonlySet<string>>(new Set());
+  const [promptSlot, setPromptSlot] = useState<HTMLElement | null>(null);
   const [menu, setMenu] = useState<RowMenuRequest | null>(null);
   const [scopes, setScopes] = useState<readonly Scope[]>([]);
   // Every account's folders (no account has the empty id).
@@ -146,6 +158,18 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
     },
     [],
   );
+  const onAsking = useMemo(
+    () => (id: string, on: boolean) => {
+      setAsking((current) => {
+        if (current.has(id) === on) return current;
+        const next = new Set(current);
+        if (on) next.add(id);
+        else next.delete(id);
+        return next;
+      });
+    },
+    [],
+  );
   const hiddenIds = useMemo(() => new Set([...hiddenBy.values()].flatMap((ids) => [...ids])), [hiddenBy]);
 
   /**
@@ -161,11 +185,11 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
     waiting.set(scope.id, [...(waiting.get(scope.id) ?? []), act]);
     setScopes((current) => (current.some((known) => known.id === scope.id) ? current : [...current, scope]));
   };
-  /** The host of a folder's controller for `childIds`, looked up when an action runs. */
-  const hostOf = (scope: Scope, childIds: ReadonlySet<MessageId>): ActionHost => {
+  /** A host of the folder's controller (`pick`), looked up when an action runs. */
+  const hostWith = (scope: Scope, pick: (controller: ActionController) => ActionHost): ActionHost => {
     const host = (act: (host: ActionHost) => void) => {
       withActions(scope, (actions) => {
-        act(actions.controller.hostFor(childIds));
+        act(pick(actions.controller));
       });
     };
     return {
@@ -242,6 +266,18 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
       },
     };
   };
+
+  /** The host for rows of which `childIds` act alone (child rows of unfolded conversations). */
+  const hostOf = (scope: Scope, childIds: ReadonlySet<MessageId>): ActionHost => hostWith(scope, (controller) => controller.hostFor(childIds));
+  /**
+   * Stage 31: the actions of the reading pane, for the row (`row`), a child row that acts alone
+   * (`child`) or the one message a conversation shows (`message`). The pane goes with its row, before the core's answer; the folder's controller
+   * stays and shows the question for a missing folder.
+   */
+  const paneHost = (item: MessageListItem, acts: "row" | "child" | "message"): ActionHost =>
+    hostWith(scopeOf(item), (controller) =>
+      acts === "row" ? controller.host : acts === "child" ? controller.hostFor(new Set([item.id])) : controller.messageHost,
+    );
 
   const ctxOf = (rows: readonly MessageListItem[]): ActionContext | null => {
     const first = rows[0];
@@ -331,6 +367,8 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
             loaded={items}
             register={register}
             onHidden={onHidden}
+            onAsking={onAsking}
+            promptSlot={promptSlot}
             snoozeLeaves={snoozeLeaves}
           />
         );
@@ -349,5 +387,17 @@ export function useMixedActions({ accounts, list, conversations, items, listKey,
     </>
   );
 
-  return { hiddenIds, renderQuickActions, swipeTarget, onRowMenu: setMenu, element };
+  return {
+    hiddenIds,
+    renderQuickActions,
+    swipeTarget,
+    onRowMenu: setMenu,
+    element,
+    /** For the reading pane (`MixedReading`). */
+    pane: { host: paneHost, asking: asking.size > 0 },
+    /** The question for a missing folder; the view puts it where it can be seen (`promptPlace`). */
+    prompt: <div ref={setPromptSlot} className="contents" />,
+  };
 }
+
+export type MixedPaneActions = ReturnType<typeof useMixedActions>["pane"];

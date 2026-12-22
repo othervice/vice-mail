@@ -1,9 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { comfortIpc, contactsIpc, parityIpc, reminderIpc, spamIpc, type BlockedSender } from "../../services/ipc";
+import { comfortIpc, contactsIpc, parityIpc, reminderIpc, spamIpc, toCoreError, type BlockedSender } from "../../services/ipc";
 import { blockedSendersQueryKey } from "../blocked/queries";
 import { refreshContacts } from "../contacts/queries";
-import type { ComfortNotice } from "../../stores/notices";
+import { useNoticeStore, type ComfortNotice } from "../../stores/notices";
 import { refreshComfortLists } from "./queries";
 import { formatSnoozeTime } from "./snooze";
 import { undoAction } from "../actions/undo";
@@ -14,6 +14,11 @@ export interface ComfortNoticeText {
   error: boolean;
   /** "Undo" of a snooze: brings the messages back at once. */
   undo: ((queryClient: QueryClient) => void) | null;
+}
+
+/** An "Undo" that did not work says so, instead of only taking its notice away. */
+function undoFailed(e: unknown): void {
+  useNoticeStore.getState().push({ kind: "error", context: "undo", error: toCoreError(e) });
 }
 
 /** What a stage 9 notice says, in the UI's language. */
@@ -31,7 +36,7 @@ export function comfortNoticeText(t: TFunction, language: string, notice: Comfor
         undo: (queryClient) => {
           void comfortIpc
             .unsnoozeMessages([...messageIds])
-            .catch(() => undefined)
+            .catch(undoFailed)
             .finally(() => {
               refreshComfortLists(queryClient, null);
             });
@@ -51,7 +56,7 @@ export function comfortNoticeText(t: TFunction, language: string, notice: Comfor
         undo: (queryClient) => {
           void reminderIpc
             .clearFollowUp([...messageIds])
-            .catch(() => undefined)
+            .catch(undoFailed)
             .finally(() => {
               refreshComfortLists(queryClient, null);
             });
@@ -73,7 +78,15 @@ export function comfortNoticeText(t: TFunction, language: string, notice: Comfor
         undo: (queryClient) => {
           void (async () => {
             let list: BlockedSender[] | null = null;
-            for (const address of addresses) list = await parityIpc.unblockSender(address).catch(() => list);
+            let failure: unknown = null;
+            for (const address of addresses) {
+              try {
+                list = await parityIpc.unblockSender(address);
+              } catch (e) {
+                failure ??= e;
+              }
+            }
+            if (failure !== null) undoFailed(failure);
             if (list) queryClient.setQueryData(blockedSendersQueryKey, list);
             else void queryClient.invalidateQueries({ queryKey: blockedSendersQueryKey });
             refreshComfortLists(queryClient, null);
@@ -94,7 +107,7 @@ export function comfortNoticeText(t: TFunction, language: string, notice: Comfor
         undo: (queryClient) => {
           void contactsIpc
             .undoContactSpam(email, undo)
-            .catch(() => undefined)
+            .catch(undoFailed)
             .finally(() => {
               refreshContacts(queryClient);
               void queryClient.invalidateQueries({ queryKey: blockedSendersQueryKey });
@@ -132,7 +145,7 @@ export function comfortNoticeText(t: TFunction, language: string, notice: Comfor
         undo: (queryClient) => {
           void spamIpc
             .markLocally([...messageIds], true)
-            .catch(() => undefined)
+            .catch(undoFailed)
             .finally(() => {
               void queryClient.invalidateQueries({ queryKey: ["spam", "verdict"] });
               void queryClient.invalidateQueries({ queryKey: ["messages"] });

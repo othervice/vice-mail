@@ -15,7 +15,7 @@ import { buildRowsWithoutSections } from "../messages/rows";
 import type { FocusRequest } from "../reading/ReadingPane";
 import { ListResizeHandle } from "../layout/ListResizeHandle";
 import { NoMessageSelected } from "../reading/NoMessageSelected";
-import { useReadingLayout } from "../layout/useReadingLayout";
+import { PROMPT_OVER_PANE, useReadingLayout } from "../layout/useReadingLayout";
 import { useMixedActions } from "../unified/MixedActions";
 import { unionIds, useDropRows } from "../organize/useDropRows";
 import { MixedReading } from "../unified/MixedReading";
@@ -112,8 +112,10 @@ function HitList({ query, accounts, label, platform, header, footer, onUse }: Hi
 
   return (
     <div className={layout.container} data-reading-pane={layout.position}>
+      {mixed.element}
+      {layout.promptPlace(open) === "pane" && <div className={PROMPT_OVER_PANE}>{mixed.prompt}</div>}
       <div {...layout.listColumn(open)}>
-        {mixed.element}
+        {layout.promptPlace(open) === "list" && mixed.prompt}
         {header}
         <MessageList
           source={source}
@@ -173,6 +175,7 @@ function HitList({ query, accounts, label, platform, header, footer, onUse }: Hi
             platform={platform}
             list={list}
             layout={layout}
+            actions={mixed.pane}
             conversation={conversations && !selection.childIds.has(single.id)}
             ident={rowKey}
             onShowMessage={(messageId) => {

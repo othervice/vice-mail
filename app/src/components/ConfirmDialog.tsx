@@ -78,11 +78,13 @@ export function ConfirmDialog({
     cancelRef.current?.focus();
     // Escape cancels and the focus stays inside even when the focus was lost to the page (a
     // re-render, the window losing and regaining focus): the dialog's own handler only sees keys
-    // pressed inside it.
+    // pressed inside it. No other key reaches the window's shortcuts either: they would act on
+    // the mail behind the question.
     const onDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || (event.target instanceof Node && host.contains(event.target))) return;
-      event.preventDefault();
+      if (event.target instanceof Node && host.contains(event.target)) return;
       event.stopPropagation();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
       cancel.current();
     };
     const onFocusIn = (event: FocusEvent) => {
@@ -106,9 +108,10 @@ export function ConfirmDialog({
   }, [host]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // The dialog's keys are its own: no shortcut of the window behind it (Delete, E, …) runs.
+    event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
-      event.stopPropagation();
       onCancel();
       return;
     }

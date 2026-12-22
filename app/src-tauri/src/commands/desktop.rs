@@ -12,6 +12,7 @@ use tauri::{AppHandle, Manager, Runtime, State, WebviewWindow};
 use tauri_specta::Event;
 
 use super::to_ipc;
+use crate::drafts::DraftSaves;
 use crate::lifecycle::Lifecycle;
 
 /// Whether closing the main window keeps the app running, and the macOS menu-bar icon.
@@ -131,4 +132,32 @@ pub async fn close_main_window<R: Runtime>(
     }
     crate::lifecycle::close_main_window(&app, quit).await;
     Ok(())
+}
+
+/// Stage 31: this window's page listens to `saveDraftsAsked` now; from here on its window closes,
+/// and the app quits, only after it saved its open drafts (or took too long).
+#[tauri::command]
+#[specta::specta]
+pub fn draft_saves_ready<R: Runtime>(app: AppHandle<R>, window: WebviewWindow<R>) {
+    if let Some(saves) = app.try_state::<DraftSaves>() {
+        saves.listens(window.label());
+    }
+}
+
+/// The answer to `saveDraftsAsked`: this window's page has nothing left to save. `failed`: a
+/// draft could not be saved; the shell goes on all the same and logs it.
+#[tauri::command]
+#[specta::specta]
+pub fn drafts_saved<R: Runtime>(
+    app: AppHandle<R>,
+    window: WebviewWindow<R>,
+    request: u32,
+    failed: bool,
+) {
+    if failed {
+        tracing::warn!("a draft could not be saved before its window closed");
+    }
+    if let Some(saves) = app.try_state::<DraftSaves>() {
+        saves.saved(request, window.label());
+    }
 }

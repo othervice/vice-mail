@@ -17,6 +17,7 @@ import {
   type QuoteLanguage,
 } from "../../services/ipc";
 import { openComposer, useComposerStore } from "../../stores/composer";
+import { registerDraftSave } from "../../stores/draftSaves";
 import { useUiStore } from "../../stores/ui";
 import { useAppInfo } from "../app-info/queries";
 import { formatShortcut, shortcutPlatform } from "../actions/shortcuts";
@@ -182,19 +183,28 @@ export function QuickReply({ account, messageId, sender, onLeave }: QuickReplyPr
   };
 
   // Leaving the message: the draft is saved and handed to the server copy, or removed when
-  // nothing was written in the end.
+  // nothing was written in the end. Stage 31: until then it is also saved when the window closes.
   useEffect(
-    () => () => {
-      window.clearTimeout(timer.current);
-      if (!created.current) return;
-      const pending = created.current;
-      const empty = latest.current.text.trim() === "";
-      void (empty
-        ? pending.then((d) => composeIpc.deleteDraft(d.id))
-        : flush().then(() => pending.then((d) => composeIpc.closeDraft(d.id)))
-      ).catch((e: unknown) => {
-        useComposerStore.getState().report("close", toCoreError(e));
-      });
+    () => {
+      const stop = registerDraftSave(() => (dirty.current ? flush() : queue.current));
+      return () => {
+        window.clearTimeout(timer.current);
+        const pending = created.current;
+        if (!pending) {
+          stop();
+          return;
+        }
+        const empty = latest.current.text.trim() === "";
+        if (empty) dirty.current = false;
+        void (empty
+          ? pending.then((d) => composeIpc.deleteDraft(d.id))
+          : flush().then(() => pending.then((d) => composeIpc.closeDraft(d.id)))
+        )
+          .catch((e: unknown) => {
+            useComposerStore.getState().report("close", toCoreError(e));
+          })
+          .finally(stop);
+      };
     },
     // Runs once on unmount; `flush` reads refs only.
     // eslint-disable-next-line react-hooks/exhaustive-deps
