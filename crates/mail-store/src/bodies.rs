@@ -37,6 +37,13 @@ pub(crate) const BODY_FILES: &str = "SELECT file FROM message_body_part WHERE me
 /// Whether any row still refers to a file.
 pub(crate) const FILE_REFERENCED: &str = "SELECT 1 FROM message_body_part WHERE file = ?1 LIMIT 1";
 
+/// Messages with a section in a file that still lie in a mailbox, so the server has them and
+/// they can be fetched again; one row per section.
+pub(crate) const MESSAGES_IN_FILE: &str = "
+    SELECT p.message_id FROM message_body_part p
+    WHERE p.file = ?1
+      AND EXISTS (SELECT 1 FROM message_location l WHERE l.message_id = p.message_id)";
+
 const DELETE_BODY: &str = "DELETE FROM message_body WHERE message_id = ?1";
 
 const INSERT_BODY: &str = "
@@ -382,6 +389,23 @@ pub(crate) fn forget_file(
         update_sizes(conn, message)?;
     }
     Ok((true, !unreferenced(conn, [file.to_owned()])?.is_empty()))
+}
+
+/// [`forget_file`] for every message with a section in `file` (missing on disk) that a mailbox
+/// still holds. A message in no mailbox exists only here, so its row stays as it is. Returns
+/// how many messages were changed.
+pub(crate) fn forget_missing(conn: &Connection, file: &str) -> Result<usize, StoreError> {
+    let messages = conn
+        .prepare_cached(MESSAGES_IN_FILE)?
+        .query_map([file], |r| r.get::<_, i64>(0))?
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    let mut forgotten = 0;
+    for message in messages {
+        if forget_file(conn, MessageId(message), file)?.0 {
+            forgotten += 1;
+        }
+    }
+    Ok(forgotten)
 }
 
 /// Files of the account's orphan messages, before deleting them in the same transaction.

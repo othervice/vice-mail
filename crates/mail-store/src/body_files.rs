@@ -139,7 +139,7 @@ pub(crate) fn remove_account_dir(root: &Path, account_uuid: &str) -> io::Result<
     }
 }
 
-/// What [`sweep`] removed.
+/// What [`sweep`] removed, and what [`crate::Store::sweep_body_files`] repaired.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SweepReport {
     /// Files nothing in the database refers to (including temporary files).
@@ -149,11 +149,15 @@ pub struct SweepReport {
     pub removed_bytes: u64,
     /// Entries that could not be removed (logged).
     pub failed: usize,
+    /// Messages whose body file was missing; they count as not stored now and are fetched again.
+    pub forgotten_bodies: usize,
 }
 
 /// Removes, below `root`, account directories not in `accounts` and files not in `referenced`
 /// (relative paths), but only entries last modified more than `min_age` ago: a file written a
-/// moment ago may be about to be referenced.
+/// moment ago may be about to be referenced. A referenced file is never removed, whatever its
+/// directory is called: an account matched on joining the settings sync takes another UUID,
+/// and its earlier files stay in the directory of the old one.
 pub(crate) fn sweep(
     root: &Path,
     accounts: &HashSet<String>,
@@ -161,6 +165,10 @@ pub(crate) fn sweep(
     min_age: Duration,
 ) -> io::Result<SweepReport> {
     let mut report = SweepReport::default();
+    let in_use: HashSet<&str> = referenced
+        .iter()
+        .filter_map(|file| file.split_once('/').map(|(dir, _)| dir))
+        .collect();
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(report),
@@ -186,7 +194,7 @@ pub(crate) fn sweep(
             }
             continue;
         }
-        if !accounts.contains(&name) {
+        if !accounts.contains(&name) && !in_use.contains(name.as_str()) {
             if old_enough(&meta) {
                 let bytes = dir_size(&entry.path());
                 match fs::remove_dir_all(entry.path()) {
@@ -215,6 +223,30 @@ pub(crate) fn sweep(
         }
     }
     Ok(report)
+}
+
+/// Those of `referenced` that are certainly not on disk. Empty when `root` cannot be read
+/// (before or after the check): a volume that is away for a moment must not make every body
+/// look lost. A file that cannot be checked for another reason counts as present.
+pub(crate) fn missing_files(root: &Path, referenced: &HashSet<String>) -> Vec<String> {
+    let readable = || fs::read_dir(root).is_ok();
+    if !readable() {
+        return Vec::new();
+    }
+    let mut missing: Vec<String> = referenced
+        .iter()
+        .filter(|file| {
+            resolve(root, file)
+                .and_then(fs::metadata)
+                .is_err_and(|err| err.kind() == io::ErrorKind::NotFound)
+        })
+        .cloned()
+        .collect();
+    if !readable() {
+        return Vec::new();
+    }
+    missing.sort();
+    missing
 }
 
 fn remove_counted(path: &Path, bytes: u64, report: &mut SweepReport) {
@@ -385,5 +417,36 @@ mod tests {
         )
         .expect("missing root is fine");
         assert_eq!(missing, SweepReport::default());
+    }
+
+    #[test]
+    fn sweep_keeps_referenced_files_in_the_directory_of_an_unknown_account() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().to_path_buf();
+        for relative in ["old/1-x.zst", "old/2-x.zst", "gone/3-x.zst"] {
+            write_atomically(&root, relative, b"x").expect("write");
+        }
+        let accounts: HashSet<String> = ["new".to_owned()].into();
+        let referenced: HashSet<String> = ["old/1-x.zst".to_owned()].into();
+        let report = sweep(&root, &accounts, &referenced, Duration::ZERO).expect("sweep");
+        assert_eq!((report.removed_files, report.removed_dirs), (1, 1));
+        assert!(root.join("old/1-x.zst").exists());
+        assert!(!root.join("old/2-x.zst").exists());
+        assert!(!root.join("gone").exists());
+    }
+
+    #[test]
+    fn missing_files_are_reported_only_while_the_root_is_readable() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().join("bodies");
+        let referenced: HashSet<String> = ["a/1-x.zst", "a/2-x.zst", "gone/3-x.zst", "../bad"]
+            .map(str::to_owned)
+            .into();
+        assert!(missing_files(&root, &referenced).is_empty(), "no root");
+        write_atomically(&root, "a/1-x.zst", b"x").expect("write");
+        assert_eq!(
+            missing_files(&root, &referenced),
+            ["a/2-x.zst", "gone/3-x.zst"]
+        );
     }
 }

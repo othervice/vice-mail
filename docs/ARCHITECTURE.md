@@ -569,6 +569,10 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   BLOB, database 2.3 MB instead of 57 MB with 460 bodies). Small preloaded mails of an account are
   written in packs of up to 1 MiB. Mails over 2 MiB are fetched partially: header and text parts
   first, attachments on request. If a file is missing or damaged, it is fetched again.
+  Shortly after start a sweep removes files no row refers to (a referenced file stays whatever its
+  directory is called: an account matched on joining the settings sync changes its UUID, its earlier
+  files do not move) and forgets bodies whose file is missing, so prefetch loads them again; not when
+  the directory itself is unreadable, and never for mail that lies in no mailbox.
 
 **Threads**
 - Per account, via Message-ID, In-Reply-To and References. Fallback to the subject only cautiously:

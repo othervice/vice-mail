@@ -637,6 +637,102 @@ async fn sweep_removes_leftovers_but_not_bodies_in_use() {
     );
 }
 
+/// An account matched on joining the settings sync takes another UUID; its body files stay in
+/// the directory of the old one and the sweep must leave them.
+#[tokio::test]
+async fn sweep_keeps_the_bodies_of_an_account_whose_uuid_changed() {
+    let f = fixture().await;
+    let ids = messages(&f, f.inbox, 1, 2).await;
+    for &id in &ids {
+        f.store
+            .store_body(id, raw("kept", 1_000))
+            .await
+            .expect("store");
+    }
+    let kept = files_on_disk(&f.store);
+    f.store
+        .write(|tx| {
+            tx.execute(
+                "UPDATE account SET uuid = '00000000-0000-4000-8000-000000000777'",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("rekey");
+    let report = f
+        .store
+        .sweep_body_files(Duration::ZERO)
+        .await
+        .expect("sweep");
+    assert_eq!(report, SweepReport::default());
+    assert_eq!(files_on_disk(&f.store), kept);
+    for id in ids {
+        assert!(f.store.load_message(id).await.expect("load").is_some());
+    }
+}
+
+/// Installations where the sweep removed such files already: the bodies count as not stored
+/// again, so the prefetch finds them.
+#[tokio::test]
+async fn sweep_forgets_bodies_whose_files_are_missing() {
+    let f = fixture().await;
+    let ids = messages(&f, f.inbox, 1, 3).await;
+    for &id in &ids {
+        f.store
+            .store_body(id, raw("b", 1_000))
+            .await
+            .expect("store");
+    }
+    // The third message lies in no mailbox: it exists only on this device.
+    let local = ids[2].0;
+    f.store
+        .write(move |tx| {
+            tx.execute(
+                "DELETE FROM message_location WHERE message_id = ?1",
+                [local],
+            )?;
+            Ok(())
+        })
+        .await
+        .expect("local only");
+    let account_dir = f.store.bodies_dir().join(f.account.to_string());
+    let away = f.store.bodies_dir().with_extension("away");
+
+    // The whole directory is away: a disk problem, nothing is forgotten.
+    std::fs::rename(f.store.bodies_dir(), &away).expect("away");
+    assert_eq!(
+        f.store
+            .sweep_body_files(Duration::ZERO)
+            .await
+            .expect("sweep"),
+        SweepReport::default()
+    );
+    std::fs::rename(&away, f.store.bodies_dir()).expect("back");
+    assert!(f.store.body_info(ids[0]).await.expect("info").is_some());
+
+    // The account's directory is gone.
+    std::fs::remove_dir_all(&account_dir).expect("remove");
+    let candidates = || f.store.prefetch_candidates(f.account, None, None, 10);
+    assert!(candidates().await.expect("before").is_empty());
+    let report = f
+        .store
+        .sweep_body_files(Duration::ZERO)
+        .await
+        .expect("sweep");
+    assert_eq!(report.forgotten_bodies, 2);
+    assert_eq!(f.store.body_info(ids[0]).await.expect("info"), None);
+    assert!(f.store.body_info(ids[2]).await.expect("info").is_some());
+    let mut again: Vec<MessageId> = candidates()
+        .await
+        .expect("after")
+        .into_iter()
+        .map(|c| c.message_id)
+        .collect();
+    again.sort();
+    assert_eq!(again, ids[..2]);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Previews and reading-pane data
 // ---------------------------------------------------------------------------------------------
