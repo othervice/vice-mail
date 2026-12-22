@@ -633,7 +633,8 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
   non-confidential installed-app secret) from the build environment (`MAIL_APP_OAUTH_*`, read in
   `app/src-tauri/src/oauth.rs`). Without a client ID the provider is not available in this build.
 - Tokens behind `Credentials`: refresh token in the keychain (in pieces of up to 1,000 characters because of
-  Windows), access token in memory, renewed five minutes before expiry and once after a
+  Windows; a new token goes into the piece names the stored one does not use, `#n` or `#bn`, and the
+  entry is switched last, so an interrupted write keeps the earlier token), access token in memory, renewed five minutes before expiry and once after a
   rejection; `invalid_grant` is `oauth_sign_in_required` and stops the account until "Sign in
   again". A token exists only for the provider's servers; `Credentials::get` never hands out such
   entries as a password.

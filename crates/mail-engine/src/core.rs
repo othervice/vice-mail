@@ -428,7 +428,7 @@ impl<C: Connector> AppCore<C> {
         for account in store.accounts().await? {
             let key = CredentialRef::parse(&account.credential_ref)?;
             if key.oauth_provider().is_some() {
-                names.extend((1..crate::oauth::store::MAX_PIECES).map(|n| key.piece(n)));
+                names.extend(key.pieces());
             }
             names.push(key);
         }

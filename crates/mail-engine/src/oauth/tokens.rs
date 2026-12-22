@@ -101,7 +101,8 @@ pub(crate) async fn access_token(
             && new.expose_secret() != refresh_token.expose_secret()
             && let Err(err) = store::save(credentials, key, new).await
         {
-            // The old refresh token usually stays valid for a while; the next refresh retries.
+            // The earlier token is still stored complete and usually stays valid for a while;
+            // the next refresh retries.
             tracing::warn!(code = ?err.code(), error = %err, "the renewed refresh token could not be stored");
         }
         Ok::<_, CoreError>(response)

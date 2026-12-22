@@ -58,6 +58,47 @@ const AI_PROFILE_PREFIX: &str = "ai-profile:";
 /// Name of the keychain entry with the settings sync key (stage 11).
 const SETTINGS_SYNC_KEY: &str = "settings-sync:key";
 
+/// The two sets of names for the pieces of a long refresh token: a new token is written into
+/// the one the stored token does not use (`oauth::store`). Stored as 0 and 1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub(crate) enum PieceSet {
+    #[default]
+    First,
+    Second,
+}
+
+impl PieceSet {
+    pub(crate) const fn is_first(&self) -> bool {
+        matches!(self, Self::First)
+    }
+
+    pub(crate) const fn other(self) -> Self {
+        match self {
+            Self::First => Self::Second,
+            Self::Second => Self::First,
+        }
+    }
+}
+
+impl From<PieceSet> for u8 {
+    fn from(set: PieceSet) -> Self {
+        u8::from(!set.is_first())
+    }
+}
+
+impl TryFrom<u8> for PieceSet {
+    type Error = String;
+
+    fn try_from(value: u8) -> Result<Self, String> {
+        match value {
+            0 => Ok(Self::First),
+            1 => Ok(Self::Second),
+            other => Err(format!("unknown piece set {other}")),
+        }
+    }
+}
+
 /// Name of a keychain entry under the app's service. For accounts it is the account UUID.
 /// Stored in the database instead of the secret.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -89,9 +130,21 @@ impl CredentialRef {
         mail_model::oauth_provider_of_credential_ref(&self.0)
     }
 
-    /// Piece `n` (1…) of a long refresh token (`oauth::store`).
-    pub(crate) fn piece(&self, n: usize) -> Self {
-        Self(format!("{}#{n}", self.0))
+    /// Piece `n` (1…) of a long refresh token in `set` (`oauth::store`).
+    pub(crate) fn piece(&self, set: PieceSet, n: usize) -> Self {
+        match set {
+            PieceSet::First => Self(format!("{}#{n}", self.0)),
+            PieceSet::Second => Self(format!("{}#b{n}", self.0)),
+        }
+    }
+
+    /// Every entry that can hold a piece of this sign-in's refresh token.
+    pub(crate) fn pieces(&self) -> impl Iterator<Item = Self> + '_ {
+        [PieceSet::First, PieceSet::Second]
+            .into_iter()
+            .flat_map(move |set| {
+                (1..crate::oauth::store::MAX_PIECES).map(move |n| self.piece(set, n))
+            })
     }
 
     /// Stage 12: the entry that holds the token of an AI client (MCP), `mcp-client:<id>`. The
@@ -362,8 +415,8 @@ impl Credentials {
     /// `AppCore::remove_account`, which revokes first).
     pub async fn delete(&self, key: &CredentialRef) -> Result<bool, CoreError> {
         if key.oauth_provider().is_some() {
-            for n in 1..crate::oauth::store::MAX_PIECES {
-                self.delete_raw(&key.piece(n)).await?;
+            for piece in key.pieces() {
+                self.delete_raw(&piece).await?;
             }
             if let Some(service) = &self.oauth {
                 service.tokens.forget(key);
