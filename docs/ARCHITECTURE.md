@@ -717,7 +717,12 @@ every view with the way back to a copy and to "Export diagnostics…" (2026-11-2
    such mails are shown as text. It must read the HTML the way html5ever's tokenizer does
    (comments, attributes, raw text only for HTML elements, not in SVG and MathML, CDATA there);
    stage 15 found three differences (`docs/SECURITY_MODEL.md`, C-1), and since then a differential test in
-   `crates/mail-content/tests/fuzz.rs` compares it with the parser.
+   `crates/mail-content/tests/fuzz.rs` compares it with the parser. The pre-check only refuses
+   early; every parse of mail, template and signature HTML also has hard limits (stage 31):
+   `dom.rs`, the only place that starts the parser, counts the nodes, attributes and attribute
+   bytes the parser creates and the open elements it searches, gives it no more tokens beyond
+   the budget (`guard::Budget`, input size plus a fixed allowance), and refuses a tree deeper
+   than the limit. ammonia parses into its own DOM, so the same parse runs within the budget first.
 1. Sanitise in Rust with ammonia: no script, no event attributes, no forms, no
    `meta refresh`, no `base`, no embedded objects or frames.
 2. Replace external addresses in images, `srcset`, backgrounds and CSS with placeholders as long as

@@ -282,7 +282,7 @@ pub(crate) fn html_text(html: &str, with_link_targets: bool) -> String {
 /// The text of `html`; with `visible_only`, without hidden text (counted instead).
 fn html_text_with(html: &str, with_link_targets: bool, visible_only: bool) -> VisibleText {
     let html = &html[..html.floor_char_boundary(MAX_TEXT_BYTES * 2)];
-    if guard::check(html).is_err() {
+    let Ok(dom) = dom::parse_document(html) else {
         // The reading pane shows such a mail as this same text, so nothing in it is hidden.
         let mut out = TextBuilder::default();
         for line in guard::strip_tags(html).split('\n') {
@@ -293,8 +293,7 @@ fn html_text_with(html: &str, with_link_targets: bool, visible_only: bool) -> Vi
             text: out.finish(),
             hidden_chars: 0,
         };
-    }
-    let dom = dom::parse_document(html);
+    };
     let mut visibility = visible_only.then(|| Visibility::new(&dom));
     let mut out = TextBuilder::default();
     // Per open link: its target, where its text starts, and the hidden count at its start.

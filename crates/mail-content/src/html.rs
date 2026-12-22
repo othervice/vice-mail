@@ -568,15 +568,16 @@ pub fn render_html(html: &str, options: &RenderOptions) -> RenderedHtml {
         MailScheme::Light => MailColors::Original,
         MailScheme::Dark => MailColors::Adapted,
     };
-    if guard::check(html).is_err() {
-        return RenderedHtml {
-            srcdoc: text_document(&guard::strip_tags(html), text_colors),
-            truncated,
-            fallback: Some(Fallback::TooComplex),
-            colors: text_colors,
-            ..RenderedHtml::default()
-        };
-    }
+    let too_complex = || RenderedHtml {
+        srcdoc: text_document(&guard::strip_tags(html), text_colors),
+        truncated,
+        fallback: Some(Fallback::TooComplex),
+        colors: text_colors,
+        ..RenderedHtml::default()
+    };
+    let Ok(document) = dom::parse_document(html) else {
+        return too_complex();
+    };
 
     let pipeline = Arc::new(Pipeline {
         options: options.clone(),
@@ -585,7 +586,6 @@ pub fn render_html(html: &str, options: &RenderOptions) -> RenderedHtml {
     });
 
     // 1. Style blocks and body attributes from a full document parse.
-    let document = dom::parse_document(html);
     if options.block_trackers {
         pipeline.state().pixels = pixel_sources(&document);
     }
@@ -627,6 +627,9 @@ pub fn render_html(html: &str, options: &RenderOptions) -> RenderedHtml {
     }
 
     // 2. and 3. ammonia with the rewriting attribute filter.
+    if dom::check_ammonia_input(html).is_err() {
+        return too_complex();
+    }
     let filter = Arc::clone(&pipeline);
     let body = ammonia_builder()
         .attribute_filter(move |element, attribute, value| {
@@ -785,7 +788,9 @@ fn inspect_output(
             .filter(|(t, _)| t == token)
             .map(|(_, index)| index)
     };
-    let dom = dom::parse_body_fragment(body);
+    let Ok(dom) = dom::parse_body_fragment(body) else {
+        return false;
+    };
     // The fragment parser puts the content under an <html> root of its own.
     let root = dom.document.children.borrow().first().cloned();
     let Some(root) = root else {

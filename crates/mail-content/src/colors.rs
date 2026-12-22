@@ -1685,13 +1685,14 @@ mod tests {
         assert_eq!(css_facts("p{color:dark;}"), SchemeFacts::default());
         let doc = dom::parse_document(
             "<html><head><meta name=\"color-scheme\" content=\"light dark\"></head><body>x</body></html>",
-        );
+        ).expect("parses");
         assert!(document_facts(&doc).dark);
         let doc = dom::parse_document(
             "<html><head><meta name=\"supported-color-schemes\" content=\"light only\"></head><body>x</body></html>",
-        );
+        ).expect("parses");
         assert!(document_facts(&doc).only_light);
-        let doc = dom::parse_document("<body style=\"color-scheme: dark light\">x</body>");
+        let doc = dom::parse_document("<body style=\"color-scheme: dark light\">x</body>")
+            .expect("parses");
         assert!(document_facts(&doc).dark);
         assert_eq!(
             decide(

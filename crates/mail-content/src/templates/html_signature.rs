@@ -35,7 +35,6 @@ use super::snippet::{MAX_SNIPPET_INPUT_BYTES, SnippetError};
 use crate::compose::{SignaturePart, content_id_of, document_parts, is_valid_content_id};
 use crate::css;
 use crate::dom::{self, Descend, NodeData, Visit};
-use crate::guard;
 use crate::image::{ImageType, decode_data_url, sniff_image};
 use crate::text::html_to_text;
 
@@ -349,9 +348,6 @@ pub fn clean_html_signature(
             max: MAX_SNIPPET_INPUT_BYTES,
         });
     }
-    if guard::check(source).is_err() {
-        return Err(SnippetError::TooComplex);
-    }
     // Whether the caller kept an address in the network (a preview only); the later passes
     // keep such addresses only then, so nothing stored or sent can gain one.
     let mut kept_remote = false;
@@ -360,7 +356,7 @@ pub fn clean_html_signature(
         kept_remote |= matches!(choice, SignatureImageChoice::PreviewRemote(_));
         choice
     };
-    let (mut html, notes, mut has_colors) = clean_once(source, &mut first);
+    let (mut html, notes, mut has_colors) = clean_once(source, &mut first)?;
     // A tree the parser built (misnested formatting elements, an `<a>` in an `<a>`) or one that
     // lost an element in between may be read differently once written out. Cleaning the output
     // again until it stays the same makes what is stored, sent and shown the same tree: the
@@ -374,7 +370,7 @@ pub fn clean_html_signature(
             }
             _ => SignatureImageChoice::Remove,
         };
-        let (again, _, colors) = clean_once(&html, &mut keep);
+        let (again, _, colors) = clean_once(&html, &mut keep)?;
         if again == html {
             break;
         }
@@ -403,10 +399,11 @@ pub fn clean_html_signature(
 fn clean_once(
     source: &str,
     images: &mut dyn FnMut(usize, &str) -> SignatureImageChoice,
-) -> (String, HtmlSignatureNotes, bool) {
+) -> Result<(String, HtmlSignatureNotes, bool), SnippetError> {
     // Parsed without quirks, as the message that contains it (`<!DOCTYPE html>`) is: a table
     // inside a paragraph is read the same way here and there.
-    let parsed = dom::parse_document(&format!("<!DOCTYPE html>{source}"));
+    let parsed = dom::parse_document(&format!("<!DOCTYPE html>{source}"))
+        .map_err(|_| SnippetError::TooComplex)?;
     let mut builder = Builder::new(images);
     dom::walk(&parsed.document, |visit| match visit {
         Visit::Enter(node) => builder.enter(node),
@@ -421,7 +418,7 @@ fn clean_once(
         has_colors,
         ..
     } = builder;
-    (Printer::print(&nodes), notes, has_colors)
+    Ok((Printer::print(&nodes), notes, has_colors))
 }
 
 /// The plain text of a cleaned signature: [`html_to_text`] (tables row by row), cleaned like a
@@ -440,10 +437,9 @@ fn signature_text(html: &str) -> String {
 /// The Content-IDs a cleaned signature shows, in order, each once.
 pub fn html_signature_content_ids(html: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    if guard::check(html).is_err() {
+    let Ok(parsed) = dom::parse_document(&format!("<!DOCTYPE html>{html}")) else {
         return out;
-    }
-    let parsed = dom::parse_document(&format!("<!DOCTYPE html>{html}"));
+    };
     dom::walk(&parsed.document, |visit| {
         if let Visit::Enter(node) = visit
             && dom::html_name(node) == Some("img")

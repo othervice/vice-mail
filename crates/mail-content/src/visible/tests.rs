@@ -840,7 +840,7 @@ fn random_markup_and_styles_never_panic() {
 
 /// Matching steps the visibility check needs for `html`.
 fn steps(html: &str) -> u64 {
-    let dom = crate::dom::parse_document(html);
+    let dom = crate::dom::parse_document(html).expect("parses");
     let mut visibility = super::Visibility::new(&dom);
     crate::dom::walk(&dom.document, |visit| match visit {
         crate::dom::Visit::Enter(node) => match crate::dom::html_name(node) {

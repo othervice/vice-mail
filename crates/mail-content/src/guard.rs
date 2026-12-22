@@ -14,6 +14,17 @@
 //! implied closings of `p`, `li`, `dd`/`dt`, `option`, `tr`, `td`/`th`). Where the scan read the
 //! input differently from html5ever, nesting could hide behind the difference (stage 15 review,
 //! `docs/SECURITY_MODEL.md`, finding C-1); `tests/fuzz.rs` compares the two.
+//!
+//! The list of active formatting elements is estimated from above too: an entry goes only when
+//! the parser certainly removes it. An end tag does not remove it across a scope boundary
+//! (`<b><table></b>`) or eight or more blocks, and closing a cell clears the list only down to
+//! the last marker, which may belong to an `<object>` inside the cell (stage 31 review).
+//!
+//! An estimate can have gaps: the parser closes elements for many reasons the scan does not model
+//! (`<a>` in an `<a>`, `<h2>` in an `<h1>`), and a later end tag then means something else to the
+//! two. So the scan only refuses early and cheaply. What holds in any case are the hard limits of
+//! each parse ([`Budget`]): `dom.rs` counts what the parser creates and the steps it takes and
+//! stops it there, and measures the depth of the finished tree.
 
 /// More start tags than this are refused (a large newsletter has a few thousand).
 pub(crate) const MAX_START_TAGS: usize = 150_000;
@@ -28,6 +39,39 @@ pub(crate) enum TooComplex {
     StartTags,
     Depth,
     Formatting,
+    /// The parser created more than the input can account for ([`Budget`]); it was stopped.
+    Budget,
+}
+
+/// What one parse may create. Each limit is what the input itself can spell out, plus an
+/// allowance for the copies the parser adds (re-created formatting elements, with all their
+/// attributes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Budget {
+    pub(crate) nodes: usize,
+    pub(crate) attributes: usize,
+    pub(crate) attribute_bytes: usize,
+    /// Open elements looked at (each start and end tag searches the stack of open elements).
+    pub(crate) steps: usize,
+}
+
+impl Budget {
+    /// Nodes no input may exceed: [`MAX_START_TAGS`] elements, a text after every start and end
+    /// tag, and as many copies and comments again.
+    const MAX_NODES: usize = 750_000;
+
+    pub(crate) fn for_input(html: &str) -> Self {
+        let len = html.len();
+        Self {
+            // A node takes at least one byte of input, an attribute two (` a`).
+            nodes: len.saturating_add(100_000).min(Self::MAX_NODES),
+            attributes: (len / 2).saturating_add(300_000),
+            // Character references can decode to slightly more bytes than they take.
+            attribute_bytes: len.saturating_mul(2).saturating_add(16 << 20),
+            // About what [`MAX_START_TAGS`] at a depth of [`MAX_DEPTH`] take.
+            steps: 300_000_000,
+        }
+    }
 }
 
 const VOID: &[&str] = &[
@@ -148,6 +192,7 @@ const SCOPE: &[&str] = &[
     "th",
     "marquee",
     "object",
+    "select",
     "template",
     "mi",
     "mo",
@@ -308,17 +353,28 @@ const MARKERS: &[&str] = &[
     "td", "th", "caption", "marquee", "object", "applet", "template",
 ];
 
+fn is_cell(name: &str) -> bool {
+    matches!(name, "td" | "th" | "caption")
+}
+
 struct Open {
     name: String,
     /// This element opened a formatting frame (see [`MARKERS`]).
     frame: bool,
+    /// A `<table>` the parser closed at the next `<table>`, though it is still on the stack here.
+    closed: bool,
 }
 
-/// Formatting elements opened since the last marker, by name.
+/// Formatting elements opened since the last marker.
 #[derive(Default)]
 struct Frame {
-    counts: std::collections::HashMap<String, usize>,
-    total: usize,
+    /// Name and the lowest place on the stack where the parser may have it open: where it was
+    /// opened, or lower if that part of the stack was closed since (the parser re-creates it
+    /// there). Never decreasing from one entry to the next.
+    entries: Vec<(String, usize)>,
+    /// Holds a start tag from [`MARKERS`] that may or may not have set a marker (a cell outside
+    /// a table, an `<object>` inside SVG): what a later closing clears is not known.
+    unsure: bool,
 }
 
 struct Scanner {
@@ -327,6 +383,9 @@ struct Scanner {
     start_tags: usize,
     work: usize,
     foreign_depth: usize,
+    /// Entries of all frames. The parser re-creates only those behind the last marker, but which
+    /// marker is the last is an estimate.
+    active: usize,
 }
 
 impl Default for Scanner {
@@ -337,59 +396,66 @@ impl Default for Scanner {
             start_tags: 0,
             work: 0,
             foreign_depth: 0,
+            active: 0,
         }
     }
 }
 
 impl Scanner {
-    fn active_formatting(&self) -> usize {
-        self.frames.last().map_or(0, |f| f.total)
-    }
-
     fn event(&mut self, event: Event<'_>) -> Result<(), TooComplex> {
         match event {
-            Event::Text(text) => {
-                if !text.trim().is_empty() {
-                    self.work = self.work.saturating_add(self.active_formatting());
-                }
-            }
+            // White space re-creates formatting elements like any other text.
+            Event::Text(_) => self.work = self.work.saturating_add(self.active),
             Event::Start { name, self_closing } => {
                 self.start_tags += 1;
                 if self.start_tags > MAX_START_TAGS {
                     return Err(TooComplex::StartTags);
                 }
-                self.work = self.work.saturating_add(self.active_formatting());
+                self.work = self.work.saturating_add(self.active);
                 self.implied_close(&name);
+                let height = self.stack.len();
                 if FORMATTING.contains(&name.as_str())
                     && let Some(frame) = self.frames.last_mut()
                 {
-                    *frame.counts.entry(name.clone()).or_default() += 1;
-                    frame.total += 1;
+                    frame.entries.push((name.clone(), height));
+                    self.active += 1;
                 }
                 let foreign_self_closing = self_closing && self.foreign_depth > 0;
-                // The parser creates `html`, `head` and `body` once and ignores repeats.
-                let structural = matches!(name.as_str(), "html" | "head" | "body");
-                if !VOID.contains(&name.as_str()) && !foreign_self_closing && !structural {
+                if !VOID.contains(&name.as_str())
+                    && !foreign_self_closing
+                    && !self.is_ignored(&name)
+                {
                     if name == "svg" || name == "math" {
                         self.foreign_depth += 1;
                     }
-                    let frame = MARKERS.contains(&name.as_str());
+                    if name == "table" {
+                        self.close_table_in_table();
+                    }
+                    self.push_implied_rows(&name);
+                    let marker = MARKERS.contains(&name.as_str());
+                    let frame = marker && self.sets_marker(&name);
                     if frame {
                         self.frames.push(Frame::default());
+                    } else if marker && let Some(last) = self.frames.last_mut() {
+                        last.unsure = true;
                     }
-                    self.stack.push(Open { name, frame });
+                    self.stack.push(Open {
+                        name,
+                        frame,
+                        closed: false,
+                    });
                     if self.stack.len() > MAX_DEPTH {
                         return Err(TooComplex::Depth);
                     }
                 }
             }
             Event::End { name } => {
-                if let Some(frame) = self.frames.last_mut()
-                    && let Some(count) = frame.counts.get_mut(&name)
-                    && *count > 0
-                {
-                    *count -= 1;
-                    frame.total -= 1;
+                // `</br>` is read as `<br>`.
+                if name == "br" {
+                    self.work = self.work.saturating_add(self.active);
+                }
+                if FORMATTING.contains(&name.as_str()) {
+                    self.end_formatting(&name);
                 }
                 self.end_tag(&name);
             }
@@ -400,25 +466,158 @@ impl Scanner {
         Ok(())
     }
 
+    /// Whether the parser opens no element for this start tag: `html`, `head` and `body` exist
+    /// once, and `frameset` replaces the body or is ignored. Table parts are ignored outside a
+    /// table; taking them for open would let their end tag hide what was opened since.
+    fn is_ignored(&self, name: &str) -> bool {
+        match name {
+            "html" | "head" | "body" | "frameset" => true,
+            "caption" | "colgroup" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" => {
+                self.foreign_depth == 0
+                    && !self
+                        .stack
+                        .iter()
+                        .any(|open| matches!(open.name.as_str(), "table" | "template"))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether the parser certainly sets a marker for this start tag from [`MARKERS`]: not inside
+    /// SVG and MathML, and for cells and captions only inside a table (elsewhere it ignores the
+    /// tag) or a template.
+    fn sets_marker(&self, name: &str) -> bool {
+        self.foreign_depth == 0
+            && (!is_cell(name)
+                || self
+                    .stack
+                    .iter()
+                    .any(|open| !open.closed && matches!(open.name.as_str(), "table" | "template")))
+    }
+
+    /// The `tbody` and `tr` the parser adds around a row or cell directly in a table; their end
+    /// tags close the cell.
+    fn push_implied_rows(&mut self, name: &str) {
+        if self.foreign_depth > 0 || !matches!(name, "tr" | "td" | "th") {
+            return;
+        }
+        let context = self.stack.iter().rev().find(|open| {
+            matches!(
+                open.name.as_str(),
+                "table" | "tbody" | "thead" | "tfoot" | "tr" | "td" | "th" | "caption" | "template"
+            )
+        });
+        let implied: &[&str] = match context {
+            Some(open) if open.name == "table" && !open.closed => match name {
+                "tr" => &["tbody"],
+                _ => &["tbody", "tr"],
+            },
+            Some(open) if name != "tr" && matches!(&*open.name, "tbody" | "thead" | "tfoot") => {
+                &["tr"]
+            }
+            _ => &[],
+        };
+        for name in implied {
+            self.stack.push(Open {
+                name: (*name).to_owned(),
+                frame: false,
+                closed: false,
+            });
+        }
+    }
+
+    /// Start tags of table parts close the open cell or caption with everything in it. Inside SVG
+    /// or MathML (an estimate) they may be foreign elements instead that close nothing.
+    fn close_cell(&mut self) {
+        let context = self.stack.iter().rposition(|open| {
+            open.name == "table" || open.frame && (open.name == "template" || is_cell(&open.name))
+        });
+        let Some(index) = context.filter(|index| is_cell(&self.stack[*index].name)) else {
+            return;
+        };
+        if self.foreign_depth == 0 {
+            self.pop_until(index);
+        } else if let Some(frame) = self.frames.last_mut() {
+            frame.unsure = true;
+        }
+    }
+
+    /// `<table>` directly in a table (not in a cell or caption) closes that table first.
+    fn close_table_in_table(&mut self) {
+        for open in self.stack.iter_mut().rev() {
+            if open.name == "table" {
+                open.closed = true;
+                return;
+            }
+            if open.frame && (is_cell(&open.name) || open.name == "template") {
+                return;
+            }
+        }
+    }
+
+    /// An end tag of a formatting element (the "adoption agency"): the parser removes the last
+    /// entry of that name behind the last marker, but keeps it when a scope boundary lies above
+    /// the open element, and moves it past at most eight blocks, copying up to four elements
+    /// each time.
+    fn end_formatting(&mut self, name: &str) {
+        let Some(frame) = self.frames.last_mut() else {
+            return;
+        };
+        let Some(entry) = frame.entries.iter().rposition(|(open, _)| open == name) else {
+            return;
+        };
+        let above = self.stack.get(frame.entries[entry].1..).unwrap_or_default();
+        let mut blocks = 0;
+        let mut in_scope = true;
+        for open in above {
+            in_scope &= !SCOPE.contains(&open.name.as_str());
+            blocks += usize::from(SPECIAL.contains(&open.name.as_str()));
+        }
+        self.work = self.work.saturating_add(4 * blocks.min(8));
+        if in_scope && blocks < 8 {
+            frame.entries.remove(entry);
+            self.active -= 1;
+        }
+    }
+
     fn top(&self) -> Option<&str> {
         self.stack.last().map(|open| open.name.as_str())
     }
 
-    fn pop(&mut self) {
-        if let Some(open) = self.stack.pop() {
+    /// Closes everything from `index` up, as one step of the parser. However many markers were
+    /// set inside, closing a cell, a caption or the element that set a marker clears the list of
+    /// active formatting elements only down to the last one; any other closing clears nothing.
+    fn pop_until(&mut self, index: usize) {
+        let clears = self
+            .stack
+            .iter()
+            .skip(index)
+            .enumerate()
+            .any(|(n, open)| open.frame && (n == 0 || is_cell(&open.name)));
+        for open in self.stack.drain(index.min(self.stack.len())..) {
             if open.name == "svg" || open.name == "math" {
                 self.foreign_depth = self.foreign_depth.saturating_sub(1);
             }
-            if open.frame && self.frames.len() > 1 {
-                self.frames.pop();
+        }
+        if clears
+            && self.frames.len() > 1
+            && let Some(frame) = self.frames.pop_if(|frame| !frame.unsure)
+        {
+            self.active -= frame.entries.len();
+        }
+        let height = self.stack.len();
+        for frame in self.frames.iter_mut().rev() {
+            for (_, at) in frame.entries.iter_mut().rev() {
+                if *at <= height {
+                    return;
+                }
+                *at = height;
             }
         }
     }
 
-    fn pop_until(&mut self, index: usize) {
-        while self.stack.len() > index {
-            self.pop();
-        }
+    fn pop(&mut self) {
+        self.pop_until(self.stack.len().saturating_sub(1));
     }
 
     /// Index of the nearest open element named `name`, searching from the top and stopping at
@@ -465,7 +664,8 @@ impl Scanner {
                     self.pop();
                 }
             }
-            "tr" | "td" | "th" | "tbody" | "thead" | "tfoot" => {
+            "tr" | "td" | "th" | "tbody" | "thead" | "tfoot" | "caption" | "col" | "colgroup" => {
+                self.close_cell();
                 while matches!(self.top(), Some("td" | "th")) {
                     self.pop();
                 }
@@ -490,6 +690,14 @@ impl Scanner {
         if matches!(name, "body" | "html" | "head" | "br") {
             return;
         }
+        // `</template>` closes everything inside the template, tables included.
+        if name == "template"
+            && let Some(index) = self.stack.iter().rposition(|open| open.name == name)
+            && self.stack[index].frame
+        {
+            self.pop_until(index);
+            return;
+        }
         let special = SPECIAL.contains(&name);
         let index = if special {
             let mut stop: Vec<&str> = match name {
@@ -512,9 +720,9 @@ impl Scanner {
             return;
         };
         if name == "form" {
-            let open = self.stack.remove(index);
-            if open.frame && self.frames.len() > 1 {
-                self.frames.pop();
+            self.stack.remove(index);
+            for (_, at) in self.frames.iter_mut().flat_map(|f| f.entries.iter_mut()) {
+                *at -= usize::from(*at > index);
             }
             return;
         }
@@ -1000,6 +1208,11 @@ mod tests {
         }
         bomb.push_str("</p>");
         bomb.push_str(&"<p>x</p>".repeat(3_000));
+        // Table parts outside a table are ignored, their end tags too.
+        assert_eq!(
+            check(&"<td><div></td>".repeat(MAX_DEPTH + 1)),
+            Err(TooComplex::Depth)
+        );
         // The form end tag removes only the form; `</body>` closes nothing.
         assert_eq!(
             check(&"<form><div></form>".repeat(MAX_DEPTH + 1)),
@@ -1094,4 +1307,239 @@ mod tests {
             "\na & b\nc dAB&bogus;\n"
         );
     }
+
+    /// The nodes the scanner allows the parser for `html`, or the reason to refuse it.
+    fn allowed_nodes(html: &str) -> Result<usize, TooComplex> {
+        let mut scanner = Scanner::default();
+        let (mut events, mut result) = (0, Ok(()));
+        let complete = scan(html, &mut |event| {
+            events += 1;
+            result = scanner.event(event);
+            result.is_ok()
+        });
+        result?;
+        if !complete {
+            return Err(TooComplex::Depth);
+        }
+        // Per tag at most the element, a text and the implied `tbody`, `tr` and `colgroup`; per
+        // comment a node and a text; per document `html`, `head` and `body`.
+        Ok(scanner.work + 4 * events + 2 * html.matches("<!").count() + 3)
+    }
+
+    /// Stage 31 review: formatting elements the parser keeps and re-creates in every paragraph,
+    /// while the scan took them for closed or forgotten. `#` is a running number (more than
+    /// three equal elements are not kept).
+    #[test]
+    fn formatting_the_parser_keeps_is_counted() {
+        for (before, open, after) in [
+            // A scope boundary above the element: the end tag is ignored.
+            ("<div>", "<b id=#><table></b></table>", "</div>"),
+            ("<div>", "<b id=#><object></b></object>", "</div>"),
+            (
+                "<div><p>",
+                "<b id=#></p>x<table></b></table><p>",
+                "</p></div>",
+            ),
+            // The end tag moves the element past eight blocks at most and keeps it.
+            (
+                "<div>",
+                "<b id=#><div><div><div><div><div><div><div><div><div></b>\
+                 </div></div></div></div></div></div></div></div></div>",
+                "</div>",
+            ),
+            // Cells and captions outside a table are ignored and set no marker.
+            ("<p>", "<b id=#>", "</p><td>"),
+            ("<td><p>", "<b id=#>", "</p></td>"),
+            ("<p>", "<b id=#>", "</p><caption>"),
+            ("<p>", "<b id=#>", "</p><table><table></table><td>"),
+            ("<p>", "<b id=#>", "</p><template><table></template><td>"),
+            // `select` is a scope boundary too.
+            ("<div>", "<b id=#><select></b></select>", "</div>"),
+            // `</tbody>` closes the cell also where the parser added the `tbody`.
+            ("<table><td></tbody>", "<b id=#>", "</td></table>"),
+            // So do the start tags of rows and cells, whatever is open in the cell.
+            ("<table><td><i><tbody>", "<b id=#>", "</table>"),
+            // Closing the cell clears the list down to the marker of the `object` only.
+            ("<table><td>", "<b id=#>", "<object></td></table>"),
+            ("<table><caption>", "<b id=#>", "<object></caption></table>"),
+            ("<table><object>", "<b id=#>", "</table>"),
+            // The same with an `object` the scan cannot place (inside SVG).
+            (
+                "<table><td>",
+                "<b id=#>",
+                "<svg><foreignObject><object></td></table>",
+            ),
+        ] {
+            let build = |count: usize| {
+                let mut html = String::from(before);
+                for id in 0..count {
+                    html.push_str(&open.replace('#', &id.to_string()));
+                }
+                html.push_str(after);
+                html
+            };
+            // Small: the estimate covers what the parser creates.
+            let small = format!("{}{}", build(20), "<p>x".repeat(50));
+            let created = crate::dom::created_nodes(&small).expect("small");
+            assert!(created >= 1_000, "{before}{open}{after}: {created}");
+            assert!(
+                allowed_nodes(&small).expect("small") >= created,
+                "{before}{open}{after}"
+            );
+            // Large: refused before it is parsed (the scan alone, so no memory is needed).
+            let large = format!("{}{}", build(130), "<p>x".repeat(30_000));
+            assert!(check(&large).is_err(), "{before}{open}{after}");
+        }
+        // White space re-creates formatting elements too, and so does `</br>`.
+        for close in [" </div>", "</br></div>"] {
+            let mut html = "<div>".repeat(200);
+            html.push_str("<p>");
+            for id in 0..50 {
+                html.push_str(&format!("<b id={id}>"));
+            }
+            html.push_str("</p>");
+            html.push_str(&close.repeat(200));
+            let created = crate::dom::created_nodes(&html).expect("small");
+            assert!(created > 10_000);
+            assert!(allowed_nodes(&html).expect("small") >= created, "{close}");
+        }
+    }
+
+    /// The estimate against html5ever, on random small documents: wherever the scan lets the
+    /// parser run, the parser creates no more nodes than the scan accounts for.
+    #[test]
+    fn the_estimate_covers_the_nodes_the_parser_creates() {
+        const TOKENS: &[&str] = &[
+            "<b id=#>",
+            "<b id=#>",
+            "<i id=#>",
+            "<a id=#>",
+            "<nobr id=#>",
+            "<font color=#>",
+            "<font class=#>",
+            "</b>",
+            "</b>",
+            "</i>",
+            "</a>",
+            "</nobr>",
+            "</font>",
+            "<p>",
+            "</p>",
+            "<div>",
+            "<div>",
+            "</div>",
+            "</div>",
+            "<table>",
+            "<table>",
+            "</table>",
+            "</table>",
+            "<tr>",
+            "</tr>",
+            "<td>",
+            "<td>",
+            "</td>",
+            "</td>",
+            "<th>",
+            "<caption>",
+            "</caption>",
+            "<col>",
+            "<tbody>",
+            "</tbody>",
+            "<object>",
+            "</object>",
+            "<marquee>",
+            "</marquee>",
+            "<template>",
+            "</template>",
+            "<svg>",
+            "</svg>",
+            "<math>",
+            "</math>",
+            "<mi>",
+            "</mi>",
+            "<foreignObject>",
+            "</foreignObject>",
+            "<desc>",
+            "<title>",
+            "</title>",
+            "<select>",
+            "</select>",
+            "<option>",
+            "<button>",
+            "</button>",
+            "<form>",
+            "</form>",
+            "<li>",
+            "<ul>",
+            "</ul>",
+            "<span>",
+            "</span>",
+            "<h1>",
+            "</h2>",
+            "<br>",
+            "</br>",
+            "<img>",
+            "<style>",
+            "</style>",
+            "<!---->",
+            "</body>",
+            "</html>",
+            "<body>",
+            "x",
+            " ",
+        ];
+        let mut state: u64 = 0x31_5EED;
+        let mut next = |below: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % below as u64) as usize
+        };
+        let mut parsed = 0;
+        for _ in 0..FUZZ_CASES {
+            // Many formatting elements, each with the same few random tags around it, then
+            // paragraphs. Few different tags per document, so that openings meet their closings.
+            let some: Vec<&str> = (0..5).map(|_| TOKENS[next(TOKENS.len())]).collect();
+            let mut html = String::new();
+            let mut id = 0;
+            let mut push = |token: &str| {
+                id += 1;
+                html.push_str(&token.replace('#', &id.to_string()));
+            };
+            push(["<div>", "<p>", "<table><td>", ""][next(4)]);
+            for _ in 0..next(3) {
+                push(some[next(some.len())]);
+            }
+            let mut block = vec!["<b id=#>"];
+            block.extend((0..next(7)).map(|_| match next(4) {
+                0 => "</b>",
+                _ => some[next(some.len())],
+            }));
+            for _ in 0..25 {
+                block.iter().for_each(|token| push(token));
+            }
+            for _ in 0..next(4) {
+                push(some[next(some.len())]);
+            }
+            push(["</div>", "</p>", "</td></table>", ""][next(4)]);
+            for _ in 0..next(3) {
+                push(some[next(some.len())]);
+            }
+            for _ in 0..40 {
+                push("<p>x");
+            }
+            let Ok(allowed) = allowed_nodes(&html) else {
+                continue;
+            };
+            parsed += 1;
+            let created = crate::dom::created_nodes(&html).unwrap_or(usize::MAX);
+            assert!(
+                created <= allowed,
+                "{created} nodes, {allowed} allowed: {html}"
+            );
+        }
+        assert!(parsed > FUZZ_CASES / 4, "{parsed} parsed");
+    }
+
+    const FUZZ_CASES: usize = 2_000;
 }

@@ -64,7 +64,7 @@ fn assert_allowlisted(html: &str) {
     for banned in [" class=", " id=", "<script", "<iframe", "<style", "<svg"] {
         assert!(!lower.contains(banned), "{banned:?} in {html}");
     }
-    let parsed = dom::parse_document(html);
+    let parsed = dom::parse_document(html).expect("parses");
     dom::walk(&parsed.document, |visit| {
         if let Visit::Enter(node) = visit
             && let NodeData::Element { name, attrs, .. } = &node.data
@@ -1361,7 +1361,7 @@ fn headings_and_alignment_of_the_composer_survive() {
 /// text or background colour.
 fn text_and_background_colours(html: &str) -> Vec<String> {
     let mut found = Vec::new();
-    let parsed = dom::parse_document(html);
+    let parsed = dom::parse_document(html).expect("parses");
     dom::walk(&parsed.document, |visit| {
         if let Visit::Enter(node) = visit
             && let NodeData::Element { attrs, .. } = &node.data
