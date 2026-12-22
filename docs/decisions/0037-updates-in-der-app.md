@@ -128,3 +128,17 @@ Die einmalige Frage steht jetzt im Schritt „Optional“ des geführten ersten 
 wird, auch ohne Konto. Die Karte nach dem ersten Konto bleibt als Rückfall für alle, die diesen
 Schritt nie gesehen haben (vorher übersprungen, Installationen von vor dem ersten Start). Beide
 Stellen setzen dieselbe Antwort, gefragt wird also nie zweimal. Begründung in 0044.
+
+## Nachtrag 22.12.2026 (Stufe 31): Schlüssel nicht mehr in der Umgebung des Builds
+
+Bisher stand der private Schlüssel samt Passwort während `cargo build`, `pnpm build` und
+`tauri build` in der Umgebung; jedes `build.rs`, jedes Prozedur-Makro und jedes Vite-Plugin konnte
+ihn lesen. Jetzt lesen die Build-Skripte ihn vor dem Build nur in nicht exportierte Variablen (ein
+gesperrter Schlüsselbund fällt so gleich auf), bauen ohne `createUpdaterArtifacts` und signieren
+danach mit `tauri signer sign --app-version`; nur dieser eine Aufruf bekommt den Schlüssel. Das
+macOS-Archiv packt `build-macos.sh` jetzt in jedem Modus selbst, wie vorher schon bei notarisierten
+Builds. Dateinamen, `.sig`, `latest.json` und die Prüfung durch installierte Apps bleiben gleich.
+
+Grenze: Schadcode im Build läuft weiter als derselbe Benutzer und könnte bei entsperrtem
+Schlüsselbund `security` selbst aufrufen. Dagegen hülfe nur Signieren unter einem anderen Benutzer
+oder auf einem anderen Gerät.

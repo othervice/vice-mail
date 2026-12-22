@@ -27,7 +27,9 @@ On the build Mac, in the **login keychain**, as three generic passwords of the s
 
 Nowhere else: not in the repository, not in a file, not in an environment file, not in a log.
 The build scripts read it only when `VICEMAIL_UPDATER=1` is set (`scripts/updater-signing.sh`),
-and only into the environment of that build. `scripts/updater-key.sh check` confirms that both
+into variables that are not exported: the build itself (cargo with its build scripts and
+procedural macros, pnpm, Vite) runs without the key in its environment. Only `tauri signer sign`,
+called for the finished file, gets it. `scripts/updater-key.sh check` confirms that both
 secret items are readable and that the public key matches `tauri.conf.json`.
 
 ### Back it up now
@@ -280,9 +282,10 @@ On the build Mac (Apple silicon), from a clean checkout of the release commit:
 VICEMAIL_UPDATER=1 VICEMAIL_RELEASE_NOTES=notes.txt scripts/release-local.sh 0.2.0
 ```
 
-- `scripts/build-macos.sh` and `scripts/build-windows.sh` run with `createUpdaterArtifacts`; the
-  Tauri CLI signs the macOS `.app.tar.gz` and the Windows `-setup.exe` and binds each signature to
-  the version. Each script checks the new signature against `plugins.updater.pubkey` with
+- `scripts/build-macos.sh` and `scripts/build-windows.sh` build without the update key, then pack
+  the macOS `.app.tar.gz` and sign it and the Windows `-setup.exe` with `tauri signer sign
+  --app-version`, which binds each signature to the version (not with `createUpdaterArtifacts`,
+  which needs the key during the build). Each script checks the new signature against `plugins.updater.pubkey` with
   `scripts/updater-manifest.mjs verify` and stops if it does not verify.
 - With a Developer ID identity and the notarytool profile in the keychain, the macOS build is
   signed, notarised and stapled, and the update archive holds the notarised app (section above).
