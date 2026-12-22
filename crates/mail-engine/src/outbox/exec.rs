@@ -160,7 +160,9 @@ fn refusal(err: BackendError) -> Result<IpcError, StepError> {
         | BackendError::InvalidState(_)
         | BackendError::Unsupported(_)
         | BackendError::ReadOnly(_)
-        | BackendError::MailboxNotFound(_) => Ok(IpcError::from(CoreError::Mail(err))),
+        | BackendError::MailboxNotFound(_)
+        // Stage 20 (decision 0060): the mailbox is full; another connection does not change that.
+        | BackendError::OverQuota(_) => Ok(IpcError::from(CoreError::Mail(err))),
         other => Err(StepError::Connection(other)),
     }
 }
@@ -1082,6 +1084,8 @@ mod tests {
     fn refusals_fail_the_operation_and_broken_connections_end_the_step() {
         assert!(refusal(BackendError::Rejected("NO".into())).is_ok());
         assert!(refusal(BackendError::MailboxNotFound("X".into())).is_ok());
+        let full = refusal(BackendError::OverQuota("NO [OVERQUOTA]".into())).expect("a refusal");
+        assert_eq!(full.code, mail_model::ErrorCode::OverQuota);
         assert!(matches!(
             refusal(BackendError::ConnectionLost("eof".into())),
             Err(StepError::Connection(_))

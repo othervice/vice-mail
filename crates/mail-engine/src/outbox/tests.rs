@@ -939,6 +939,34 @@ async fn refusals_fail_and_revert_and_can_be_retried() {
 }
 
 #[tokio::test]
+async fn a_full_mailbox_fails_at_once_with_its_own_error() {
+    let bed = Bed::new(1, false).await;
+    lock(&bed.server).refuse.insert(
+        "UID COPY",
+        BackendError::OverQuota("UID COPY: NO [OVERQUOTA] full".into()),
+    );
+    let at = bed.inbox_ref(1).await;
+    let result = bed
+        .outbox
+        .apply(MailAction::Archive, vec![at])
+        .await
+        .expect("apply");
+    let op = bed.op_of(result.batch).await;
+    let failed = bed.wait(op.id, OperationState::Failed).await;
+    assert_eq!(
+        failed.last_error.map(|e| e.code),
+        Some(mail_model::ErrorCode::OverQuota)
+    );
+    assert_eq!(bed.inbox_ref(1).await, at, "back in the inbox locally");
+    {
+        let server = lock(&bed.server);
+        assert_eq!(server.count("UID COPY"), 1, "{:?}", server.log);
+        assert_eq!(server.logins, 1, "the connection stays");
+    }
+    bed.outbox.shutdown().await;
+}
+
+#[tokio::test]
 async fn read_only_accounts_record_nothing_and_never_connect() {
     let bed = Bed::new(1, true).await;
     bed.outbox
