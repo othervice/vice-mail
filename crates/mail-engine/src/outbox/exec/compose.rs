@@ -13,7 +13,9 @@
 //!
 //! **Append.** Before the command the target's UIDNEXT is recorded (`mark`), and for drafts the
 //! version it replaces. After a crash, a copy with the Message-ID at or above the mark is this
-//! operation's copy; the APPEND is repeated only if there is none. The replaced version is
+//! operation's copy; the APPEND is repeated only if there is none, and for a draft only while it
+//! is still the one the version was recorded for (same account and Message-ID, not deleted, not
+//! frozen for sending). The replaced version is
 //! removed after the new one is on the server, and only if its UID still holds the draft's
 //! Message-ID (never someone else's mail).
 
@@ -363,6 +365,7 @@ impl<W: MailWriter> Step<'_, W> {
         &mut self,
         op: &StoredOperation,
         source: &AppendSource,
+        message_id_header: &str,
     ) -> Result<Option<(Vec<u8>, AppendSource, Option<ServerCopy>)>, StepError> {
         let root = files::compose_dir(self.store);
         match source {
@@ -385,16 +388,21 @@ impl<W: MailWriter> Step<'_, W> {
                 }
             }
             AppendSource::Draft { draft, .. } => {
-                let Some(stored) = self.store.draft(draft.clone()).await? else {
-                    // Discarded meanwhile: nothing to save.
-                    self.appended(op, None);
+                // Only the draft this version was recorded for: not one discarded meanwhile,
+                // moved to another account or written on under a new Message-ID (0097), deleted
+                // as a message (0095), or frozen for sending. Such an operation ends without
+                // effect, also on the draft's record of its copy: the send removes that copy.
+                let current = self.store.draft(draft.clone()).await?.filter(|stored| {
+                    stored.account == op.account
+                        && stored.message_id_header == message_id_header
+                        && stored.deleted.is_none()
+                        && stored.state == DraftState::Editing
+                });
+                let Some(stored) = current else {
+                    tracing::info!(account = %self.account, operation = %op.id, "the draft version is no longer wanted; nothing appended");
+                    self.confirm(op, None, None, None);
                     return Ok(None);
                 };
-                if stored.state != DraftState::Editing {
-                    // Frozen for sending: its copy is removed once it is sent.
-                    self.appended(op, None);
-                    return Ok(None);
-                }
                 let identities = self.store.compose_identities(stored.account).await?;
                 let Some(sender) = build::sender_of(&stored, &identities)
                     .or_else(|| build::default_sender(&identities))
@@ -479,7 +487,9 @@ impl<W: MailWriter> Step<'_, W> {
             _ if draft_flag => vec![Flag::Seen, Flag::Draft],
             _ => vec![Flag::Seen],
         };
-        let Some((bytes, source, replace)) = self.append_bytes(&op, &source).await? else {
+        let Some((bytes, source, replace)) =
+            self.append_bytes(&op, &source, &message_id_header).await?
+        else {
             return Ok(());
         };
         let mark = match self.target_mark(&target).await {

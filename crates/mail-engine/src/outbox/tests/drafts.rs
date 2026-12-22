@@ -1,10 +1,14 @@
 //! Draft versions on the server (decision 0018) against the in-memory server: a copy that could
-//! not be removed is a failed operation.
+//! not be removed is a failed operation, and a version that did not reach the server is only sent
+//! again while the draft is still the one it was recorded for.
+
+use std::sync::atomic::Ordering;
 
 use mail_model::{
-    BackendError, ComposeFormat, DraftId, DraftKind, OperationKind, OperationState, QuotePosition,
+    AccountId, BackendError, ComposeFormat, DraftId, DraftKind, MailAction, OperationKind,
+    OperationState, QuotePosition, SendJob, SendPhase, ServerSettings,
 };
-use mail_store::{DraftContent, NewDraftRow, StoredDraft, StoredOperation};
+use mail_store::{DraftContent, NewAccount, NewDraftRow, StoredDraft, StoredOperation};
 
 use super::{Bed, FakeBox, lock};
 
@@ -74,6 +78,180 @@ async fn save(bed: &Bed, draft: &StoredDraft, request: &str) -> StoredOperation 
         .expect("queued");
     bed.outbox.changed(&change);
     change.operations[0].clone()
+}
+
+async fn stored(bed: &Bed, draft: &StoredDraft) -> StoredDraft {
+    bed.store
+        .draft(draft.id.clone())
+        .await
+        .expect("read")
+        .expect("draft")
+}
+
+/// A saved first version, and a second one whose connection breaks before the server stored it:
+/// in flight, the server offline.
+async fn cut_second_version(bed: &Bed) -> (StoredDraft, StoredOperation) {
+    let draft = draft(bed).await;
+    let first = save(bed, &draft, "save-1").await;
+    bed.wait(first.id, OperationState::Confirmed).await;
+    let edited = bed
+        .store
+        .save_draft(draft.id.clone(), content("two"))
+        .await
+        .expect("edit");
+    lock(&bed.server).cut_before = Some("APPEND");
+    let second = save(bed, &edited, "save-2").await;
+    bed.wait(second.id, OperationState::InFlight).await;
+    (edited, second)
+}
+
+/// The server is back; the version in flight is decided.
+async fn decided(bed: &Bed, op: &StoredOperation) {
+    bed.offline.store(false, Ordering::SeqCst);
+    bed.outbox.wake(bed.account);
+    bed.wait(op.id, OperationState::Confirmed).await;
+}
+
+#[tokio::test]
+async fn a_version_that_did_not_arrive_is_sent_again_for_the_same_draft() {
+    let bed = bed().await;
+    let (draft, second) = cut_second_version(&bed).await;
+    decided(&bed, &second).await;
+    assert_eq!(
+        lock(&bed.server).find("draft@fake"),
+        [("Drafts".to_owned(), 2)],
+        "the new version instead of the old one"
+    );
+    let now = stored(&bed, &draft).await;
+    assert_eq!(now.server_copy.map(|c| c.uid), Some(2));
+    bed.outbox.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_version_of_a_draft_moved_meanwhile_never_reaches_the_old_account() {
+    let bed = bed().await;
+    let (draft, second) = cut_second_version(&bed).await;
+    let settings: ServerSettings = bed
+        .store
+        .account(bed.account)
+        .await
+        .expect("read")
+        .expect("account")
+        .imap;
+    let other = AccountId::from_uuid(uuid::Uuid::new_v4());
+    bed.store
+        .insert_account(NewAccount {
+            id: other,
+            email: "b@fake.test".into(),
+            display_name: "B".into(),
+            imap: settings.clone(),
+            smtp: settings,
+            credential_ref: crate::credentials::CredentialRef::for_account(other).to_string(),
+        })
+        .await
+        .expect("account");
+    bed.store
+        .set_writes_enabled(other, true)
+        .await
+        .expect("writes on");
+    let identity = bed.store.identities(other).await.expect("identities")[0].id;
+    bed.store
+        .move_draft(
+            draft.id.clone(),
+            identity,
+            "moved@fake".into(),
+            "move".into(),
+        )
+        .await
+        .expect("move");
+
+    decided(&bed, &second).await;
+    {
+        let server = lock(&bed.server);
+        assert!(server.find("moved@fake").is_empty(), "{:?}", server.boxes);
+        assert_eq!(server.count("APPEND"), 2, "only the one that was cut");
+    }
+    let now = stored(&bed, &draft).await;
+    assert_eq!((now.account, now.server_copy), (other, None));
+    bed.outbox.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_version_of_a_draft_deleted_meanwhile_does_not_bring_it_back() {
+    let bed = bed().await;
+    let (_, second) = cut_second_version(&bed).await;
+    // The first version, deleted from the Drafts folder as a message.
+    let drafts = bed.mailbox("Drafts").await;
+    bed.sync().await;
+    let copy = bed
+        .store
+        .list_messages(drafts, None, 10)
+        .await
+        .expect("list")
+        .items[0]
+        .id;
+    bed.outbox
+        .apply(
+            MailAction::Delete,
+            vec![mail_model::MessageRef {
+                mailbox_id: drafts,
+                message_id: copy,
+            }],
+        )
+        .await
+        .expect("delete");
+
+    decided(&bed, &second).await;
+    assert_eq!(lock(&bed.server).count("APPEND"), 2);
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lock(&bed.server).find("draft@fake") != [("Trash".to_owned(), 1)] {
+        assert!(tokio::time::Instant::now() < deadline, "not in the trash");
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    bed.outbox.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_version_of_a_draft_being_sent_keeps_the_record_of_the_older_copy() {
+    let bed = bed().await;
+    let (draft, second) = cut_second_version(&bed).await;
+    let before = stored(&bed, &draft).await.server_copy;
+    assert_eq!(before.as_ref().map(|c| c.uid), Some(1));
+    // Scheduled: far in the future.
+    let job = SendJob {
+        draft: draft.id.clone(),
+        message_id_header: draft.message_id_header.clone(),
+        from: "u@fake.test".into(),
+        recipients: vec!["x@fake.test".into()],
+        file: "outgoing/x/message.eml".into(),
+        sent_file: "outgoing/x/sent.eml".into(),
+        subject: "Plan".into(),
+        to: Vec::new(),
+        recipient_count: 1,
+        server_saves_sent: false,
+        original: None,
+        phase: SendPhase::Submit,
+        checks: 0,
+        scheduled: true,
+        archive_original: false,
+        archive_missing: false,
+        receipt_for: None,
+        follow_up_at: None,
+        redirect: false,
+    };
+    bed.store
+        .enqueue_send(draft.id.clone(), job, Some(i64::MAX), "send".into())
+        .await
+        .expect("send");
+
+    decided(&bed, &second).await;
+    assert_eq!(lock(&bed.server).count("APPEND"), 2, "nothing appended");
+    assert_eq!(
+        stored(&bed, &draft).await.server_copy,
+        before,
+        "still known, so it is removed after sending"
+    );
+    bed.outbox.shutdown().await;
 }
 
 #[tokio::test]
