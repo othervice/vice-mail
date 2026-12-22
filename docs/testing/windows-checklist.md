@@ -840,6 +840,17 @@ Ein Testkonto mit Schreibzugriff; unter Einstellungen → Mitteilungen „Neue M
   Menü. Beim Verkleinern bleibt das offene Menü im Fenster.
 - **Ergebnis:**
 
+## 31. Fehler aus dem Code-Review (Stufe 31, 0099)
+
+- **31.1 Text beim Schließen:** Im Composer tippen und sofort (unter 3 s) das Fenster schließen,
+  danach dasselbe mit „Beenden“ im Tray-Menü und mit dem Composer im eigenen Fenster. Der Text
+  steht jeweils vollständig im Entwurf, und die App beendet sich ohne spürbares Warten.
+- **31.2 Update:** Mit offenem Fenster „Neu starten und installieren“. Nach dem Installer kommt die
+  App mit Fenster zurück, ein vorher geöffneter `mailto:`-Link öffnet sich nicht noch einmal.
+- **31.3 Großer Anhang:** Eine große Datei in den Composer ziehen und sofort senden. Die Mail geht
+  erst mit dem Anhang raus.
+- **Ergebnis:**
+
 ## Notizen und „Wartet auf“
 
 _Platz für alles, was nicht in die Schritte passt._

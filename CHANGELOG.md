@@ -7,6 +7,62 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-22
+
+A bug-fix release after a review of the whole code.
+
+### Fixed
+
+Writing and sending:
+
+- Pressing Enter soon after typing an address could add an earlier suggestion instead of what you
+  typed. Suggestions now always belong to the current text, and a complete address you typed wins.
+- Sending waits for files that are still being added, for the members of a contact group and for a
+  change of the sender. If one of them fails, nothing is sent and the composer says why. Before, the
+  mail could go out without the file or the group, or from the previous address.
+- Text typed in the last seconds before closing a window, quitting or restarting for an update is
+  saved. A composer whose text could not be saved stays open instead of closing.
+- A send or close that finishes late no longer closes a composer you opened meanwhile.
+- Drafts that were moved to another account, deleted or already sent no longer come back in the
+  Drafts folder after a lost connection. A draft copy that can't be removed is reported.
+- JMAP accounts: an unclear answer of the server to a send no longer sends the mail a second time.
+
+Getting mail:
+
+- "Too many connections" and other temporary refusals no longer count as a wrong password: the
+  account keeps trying instead of stopping. After a password change at the provider, the app no
+  longer repeats the refused login every minute.
+- Mail could stay hidden in a folder when the server refused a move for a moment. Such mail is
+  found again, also in existing installations.
+- A single message the server can't deliver no longer stops the other folders.
+- A full mailbox is reported at once. Moving messages between accounts no longer blocks sending.
+
+Reading and organising:
+
+- Keys pressed in a confirmation dialog no longer act on the message behind it.
+- "Move to…" and tags work for every message of a conversation. In the unified inbox and search, a
+  missing archive or trash folder is asked for instead of being ignored. A failed "Undo" is shown.
+
+Settings sync, AI and updates:
+
+- Joining the settings sync could remove the offline copies of an account's mail at the next start.
+  They are kept now, and missing ones are loaded again. Mail on the server was never affected.
+- An older app version no longer overwrites synced settings written by a newer one (from this
+  version on). A server change is only applied as it was shown to you.
+- An interrupted save of a long sign-in token no longer signs you out. AI access keeps working after
+  an account was matched, and AI summaries of long conversations load only the mail they use.
+- After an update, the app comes back with its window if one was open. If the Windows installer
+  can't start, the app starts again instead of staying hidden.
+- Closing the new-mail popup no longer quits an app that was started in the background, and the
+  login item is no longer set to an app on a disk image.
+
+### Security
+
+- A crafted HTML mail could make the app use up the memory. The limits now follow the parser more
+  closely, and a hard limit stops the building of the document.
+- lettre 0.11.26 (RUSTSEC-2026-0665 to RUSTSEC-2026-0669). The app did not use the affected parts.
+- Release builds no longer expose the update signing key to the build of the dependencies.
+
 ## [0.1.8] - 2026-12-09
 
 ### Added
@@ -521,7 +577,8 @@ were never published. How each part was built and tested is recorded per stage i
 - Not planned for version 1: PGP and S/MIME, calendar and contact sync, POP3, encryption of the
   local database (use FileVault or BitLocker).
 
-[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/othervice/vice-mail/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/othervice/vice-mail/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/othervice/vice-mail/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/othervice/vice-mail/compare/v0.1.6...v0.1.7
 [0.1.6]: https://github.com/othervice/vice-mail/compare/v0.1.5...v0.1.6
